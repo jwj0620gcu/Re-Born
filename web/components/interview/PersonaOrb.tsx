@@ -1,9 +1,36 @@
 "use client";
 
+import { useState, type CSSProperties } from "react";
+
+/** 각 애니메이션 주기(ms) — 아래 CSS의 animation 시간과 같아야 한다 */
+const PERIODS = { float: 4500, thinking: 3200, breath: 6000, a: 7000, b: 8000, c: 9000 } as const;
+
+/**
+ * 모든 구슬이 같은 시계에 맞춰 같은 박자로 움직이도록, 생겨난 시점과 상관없이
+ * "지금 시각 기준 몇 번째 박자인지"만큼 애니메이션을 앞당겨(음수 delay) 시작한다.
+ */
+function syncDelays(): CSSProperties {
+  const now = Date.now();
+  const d = (ms: number) => `-${now % ms}ms`;
+  return {
+    ["--d-float" as string]: d(PERIODS.float),
+    ["--d-thinking" as string]: d(PERIODS.thinking),
+    ["--d-breath" as string]: d(PERIODS.breath),
+    ["--d-a" as string]: d(PERIODS.a),
+    ["--d-b" as string]: d(PERIODS.b),
+    ["--d-c" as string]: d(PERIODS.c),
+  };
+}
+
 /** AI 페르소나 아바타: 브랜드(블루+앰버)로 빛나는 그라데이션 오브. 은은하게 숨 쉬듯 움직인다. */
 export default function PersonaOrb({ size = 112, thinking = false }: { size?: number; thinking?: boolean }) {
+  const [delays] = useState(syncDelays);
   return (
-    <div className={["orb-float", thinking ? "is-thinking" : ""].join(" ")} style={{ width: size, height: size }} aria-hidden>
+    <div
+      className={["orb-float", thinking ? "is-thinking" : ""].join(" ")}
+      style={{ width: size, height: size, ...delays }}
+      aria-hidden
+    >
       <div className="persona-orb">
         <span className="orb-blob orb-blob-a" />
         <span className="orb-blob orb-blob-b" />
@@ -15,9 +42,11 @@ export default function PersonaOrb({ size = 112, thinking = false }: { size?: nu
         .orb-float {
           flex: none;
           animation: orbFloat 4.5s ease-in-out infinite;
+          animation-delay: var(--d-float, 0ms);
         }
         .is-thinking {
-          animation: orbFloat 1.8s ease-in-out infinite;
+          animation: orbFloat 3.2s ease-in-out infinite;
+          animation-delay: var(--d-thinking, 0ms);
         }
         .persona-orb {
           position: relative;
@@ -30,6 +59,7 @@ export default function PersonaOrb({ size = 112, thinking = false }: { size?: nu
             0 22px 55px -12px rgb(37 99 235 / 0.5),
             0 6px 18px -6px rgb(255 216 96 / 0.55);
           animation: orbBreath 6s ease-in-out infinite;
+          animation-delay: var(--d-breath, 0ms);
         }
         .orb-blob {
           position: absolute;
@@ -43,6 +73,7 @@ export default function PersonaOrb({ size = 112, thinking = false }: { size?: nu
           height: 66%;
           background: radial-gradient(circle, rgb(147 197 253 / 0.95), transparent 64%);
           animation: orbA 7s ease-in-out infinite;
+          animation-delay: var(--d-a, 0ms);
         }
         .orb-blob-b {
           right: -4%;
@@ -51,6 +82,7 @@ export default function PersonaOrb({ size = 112, thinking = false }: { size?: nu
           height: 64%;
           background: radial-gradient(circle, rgb(255 216 96 / 0.95), rgb(255 216 96 / 0.45) 42%, transparent 68%);
           animation: orbB 8s ease-in-out infinite;
+          animation-delay: var(--d-b, 0ms);
         }
         .orb-blob-c {
           left: 22%;
@@ -59,6 +91,7 @@ export default function PersonaOrb({ size = 112, thinking = false }: { size?: nu
           height: 56%;
           background: radial-gradient(circle, rgb(96 165 250 / 0.85), transparent 66%);
           animation: orbC 9s ease-in-out infinite;
+          animation-delay: var(--d-c, 0ms);
         }
         .orb-sheen {
           position: absolute;
