@@ -13,17 +13,41 @@ interface Question {
   ctx?: string;
   /** 답변 확인 규칙 (lib/interviewCheck.ts) */
   kind: QuestionKind;
+  /** kind="confirm"일 때 제안한 조사 쟁점 (확정 화면 정리에 쓴다) */
+  issue?: string;
 }
 interface Msg {
   role: "ai" | "user";
   text: string;
   ctx?: string;
 }
+
+/** 인터뷰에서 확인한 한 쌍 (질문 종류를 함께 남겨 확정 화면에서 항목별로 정리한다) */
+export interface QA {
+  q: string;
+  a: string;
+  kind: QuestionKind;
+  issue?: string;
+}
+
+/** 단계를 오가도 대화가 이어지도록 상위(IntakeFlow)에 보관하는 인터뷰 상태 */
+export interface InterviewState {
+  idx: number;
+  qa: QA[];
+  messages: Msg[];
+  startedAt: string;
+}
+
 interface InterviewStepProps {
   extracted: Extracted | null;
-  onFinish: (qa: { q: string; a: string }[]) => void;
+  /** 이전에 나눈 대화 (없으면 처음부터) */
+  saved: InterviewState | null;
+  onSave: (state: InterviewState) => void;
+  onFinish: (qa: QA[]) => void;
   onBack?: () => void;
 }
+
+const EXTRA_Q = "추가로 알려 주신 내용";
 
 /** 업로드 자료의 빈틈·모호한 점을 확인하는 대화로 질문을 구성한다. 이미 확인된 기본 정보는 다시 묻지 않는다. */
 function buildQuestions(ex: Extracted | null): Question[] {
@@ -45,10 +69,12 @@ function buildQuestions(ex: Extracted | null): Question[] {
     qs.push({ q: "핵심 사건이 언제 있었나요? 시기를 특정할 수 있을까요?", ctx: "자료에서 시점이 분명하지 않았어요.", kind: "time" });
 
   for (const r of ex.risks.slice(0, 3)) {
+    const issue = `${where}의 ${r.risk} 실태${r.actor ? ` (${r.actor}에 의한)` : ""}`;
     qs.push({
-      q: `이번 조사에서 ${where}의 ${r.risk} 실태${r.actor ? ` (${r.actor}에 의한)` : ""}를 우선 확인하면 될까요?`,
+      q: `이번 조사에서 ${issue}를 우선 확인하면 될까요?`,
       ctx: `자료에 ‘${r.risk}’ 관련 정황이 있어요.`,
       kind: "confirm",
+      issue,
     });
   }
   if (ex.needsConfirm.some((n) => n.includes("위험")))
@@ -59,20 +85,35 @@ function buildQuestions(ex: Extracted | null): Question[] {
 }
 
 /** ⑤ 파일 기반 인터뷰. AI 페르소나가 먼저 말을 걸고, 한 번에 하나씩 문서 맥락을 덧붙여 묻는다. */
-export default function InterviewStep({ extracted, onFinish, onBack }: InterviewStepProps) {
+export default function InterviewStep({ extracted, saved, onSave, onFinish, onBack }: InterviewStepProps) {
   const questions = useMemo(() => buildQuestions(extracted), [extracted]);
-  const [idx, setIdx] = useState(0);
+  const [idx, setIdx] = useState(() => saved?.idx ?? 0);
   const [value, setValue] = useState("");
-  const [qa, setQa] = useState<{ q: string; a: string }[]>([]);
-  const [messages, setMessages] = useState<Msg[]>(() => [
-    { role: "ai", text: questions[0].q, ctx: questions[0].ctx },
-  ]);
+  const [qa, setQa] = useState<QA[]>(() => saved?.qa ?? []);
+  const [messages, setMessages] = useState<Msg[]>(() => {
+    if (!saved) return [{ role: "ai", text: questions[0].q, ctx: questions[0].ctx }];
+    // 확정 화면에서 돌아왔다면 이어서 말을 건다
+    if (saved.idx >= questions.length)
+      return [
+        ...saved.messages,
+        {
+          role: "ai",
+          text: "다시 오셨네요. 더 알려 주실 내용이 있으면 이어서 적어 주세요. 다 됐으면 ‘다음 단계’를 눌러 주세요.",
+        },
+      ];
+    return saved.messages;
+  });
+  const [startedAt] = useState(() => saved?.startedAt ?? new Date().toISOString());
   const endRef = useRef<HTMLDivElement>(null);
-  const startAt = useRef(new Date());
 
   const finished = idx >= questions.length;
   const started = messages.length > 1; // 첫 답변 전에는 히어로(오브) 화면
-  const timeLabel = startAt.current.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+  const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+
+  // 단계를 오가도 대화가 남도록 상위에 저장
+  useEffect(() => {
+    onSave({ idx, qa, messages, startedAt });
+  }, [idx, qa, messages, startedAt, onSave]);
 
   useEffect(() => {
     if (started) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -80,7 +121,23 @@ export default function InterviewStep({ extracted, onFinish, onBack }: Interview
 
   function send(answer: string) {
     const a = answer.trim();
-    if (!a || finished) return;
+    if (!a) return;
+
+    // 질문을 다 마친 뒤에도 추가로 적을 수 있다
+    if (finished) {
+      const check = checkAnswer("open", a);
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", text: a },
+        check.ok
+          ? { role: "ai", text: "추가 내용도 반영할게요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요." }
+          : { role: "ai", text: `답변을 이해하지 못했어요. ${check.hint ?? "다시 한 번 적어 주세요."}` },
+      ]);
+      if (check.ok) setQa((prev) => [...prev, { q: EXTRA_Q, a, kind: "open" }]);
+      setValue("");
+      return;
+    }
+
     const current = questions[idx];
 
     // 동문서답이면 같은 질문을 다시 묻는다 (답변은 기록하지 않음)
@@ -100,11 +157,11 @@ export default function InterviewStep({ extracted, onFinish, onBack }: Interview
     }
 
     const next = idx + 1;
-    setQa((prev) => [...prev, { q: current.q, a }]);
+    setQa((prev) => [...prev, { q: current.q, a, kind: current.kind, issue: current.issue }]);
     setMessages((prev) => {
       const out: Msg[] = [...prev, { role: "user", text: a }];
       if (next < questions.length) out.push({ role: "ai", text: questions[next].q, ctx: questions[next].ctx });
-      else out.push({ role: "ai", text: "확인 고맙습니다. 아래에서 조사할 쟁점을 정리해 확정할게요." });
+      else out.push({ role: "ai", text: "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요." });
       return out;
     });
     setIdx(next);
@@ -126,7 +183,7 @@ export default function InterviewStep({ extracted, onFinish, onBack }: Interview
       onBack={
         onBack
           ? () => {
-              if (qa.length > 0 && !window.confirm("지금까지 입력한 답변이 사라져요. 이전 단계로 돌아갈까요?")) return;
+              if (qa.length > 0 && !window.confirm("이전 단계에서 자료를 다시 분석하거나 새로 시작하면 지금까지의 대화가 초기화돼요. 돌아갈까요?")) return;
               onBack();
             }
           : undefined
@@ -207,12 +264,15 @@ export default function InterviewStep({ extracted, onFinish, onBack }: Interview
           )}
         </div>
 
-        {/* 입력창 — 인터뷰가 끝나면 사라지고, 하단 줄의 "다음 단계"로 넘어간다 */}
-        {!finished && (
-          <div className="flex-none pt-3">
-            <Composer value={value} onChange={setValue} placeholder="답변을 입력하세요" onSend={send} />
-          </div>
-        )}
+        {/* 입력창 — 질문을 다 마친 뒤에도 추가 내용을 적을 수 있다. 다 됐으면 하단 줄의 "다음 단계" */}
+        <div className="flex-none pt-3">
+          <Composer
+            value={value}
+            onChange={setValue}
+            placeholder={finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"}
+            onSend={send}
+          />
+        </div>
       </div>
     </StepShell>
   );

@@ -86,6 +86,21 @@ function mentionsCountry(a: string) {
   return COUNTRY_KO_RE.test(a) || COUNTRIES_EN.test(a);
 }
 
+/** "모름/미상" 류 답변 */
+export function isUnknownAnswer(a: string) {
+  return UNKNOWN.test(a.trim());
+}
+
+/** "~를 우선 확인하면 될까요?"에 대한 거절 */
+export function isNoAnswer(a: string) {
+  return /^(아니|아뇨|no\b|필요\s*없|빼|제외|안\s*해)/i.test(a.trim());
+}
+
+/** "없음/없어요" 류 (마지막 보완 질문에 더 할 말이 없을 때) */
+export function isNothingAnswer(a: string) {
+  return /^(없|없음|없어|없습니다|딱히|특별히\s*없|no\b|none|nothing)/i.test(a.trim());
+}
+
 export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
   const a = answer.trim();
   if (!a) return { ok: false };

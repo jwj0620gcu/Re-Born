@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { detectMasks, type Extracted, type Mask } from "@/lib/deid";
 import type { StepKey } from "./StepShell";
 import UploadStep from "./UploadStep";
 import DeidStep from "./DeidStep";
 import AnalyzeStep from "./AnalyzeStep";
-import InterviewStep from "./InterviewStep";
+import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
 import ConfirmStep from "./ConfirmStep";
 
 /**
@@ -22,7 +22,11 @@ export default function IntakeFlow() {
   const [masks, setMasks] = useState<Mask[]>([]);
   const [maskedText, setMaskedText] = useState("");
   const [extracted, setExtracted] = useState<Extracted | null>(null);
-  const [qa, setQa] = useState<{ q: string; a: string }[]>([]);
+  const [qa, setQa] = useState<QA[]>([]);
+  // 인터뷰 대화: 확정 화면에서 돌아와도 이어서 대화할 수 있게 여기 보관한다.
+  // 자료를 새로 분석하거나 '파일 없이'로 다시 시작하면 초기화된다.
+  const [interview, setInterview] = useState<InterviewState | null>(null);
+  const saveInterview = useCallback((s: InterviewState) => setInterview(s), []);
 
   function reset() {
     setRawText("");
@@ -32,6 +36,7 @@ export default function IntakeFlow() {
     setMaskedText("");
     setExtracted(null);
     setQa([]);
+    setInterview(null);
     setStep("upload");
   }
 
@@ -48,6 +53,7 @@ export default function IntakeFlow() {
           }}
           onSkip={() => {
             setExtracted(null);
+            setInterview(null);
             setStep("interview");
           }}
         />
@@ -75,6 +81,7 @@ export default function IntakeFlow() {
           maskCount={masks.filter((m) => m.enabled).length}
           onDone={(ex) => {
             setExtracted(ex);
+            setInterview(null);
             setStep("interview");
           }}
           onBack={() => setStep("deid")}
@@ -85,6 +92,8 @@ export default function IntakeFlow() {
       return (
         <InterviewStep
           extracted={extracted}
+          saved={interview}
+          onSave={saveInterview}
           onFinish={(pairs) => {
             setQa(pairs);
             setStep("confirm");
@@ -97,7 +106,6 @@ export default function IntakeFlow() {
       return (
         <ConfirmStep
           extracted={extracted}
-          adoptedIssues={[]}
           qa={qa}
           onBack={() => setStep("interview")}
           onRestart={reset}
