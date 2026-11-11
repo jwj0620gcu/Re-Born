@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import StepShell, { PrimaryButton } from "./StepShell";
+import StepShell from "./StepShell";
+import ArrowButton from "@/components/ui/ArrowButton";
 import { extract, type Extracted } from "@/lib/deid";
 
 interface AnalyzeStepProps {
   maskedText: string;
   maskCount: number;
   onDone: (extracted: Extracted) => void;
+  onBack?: () => void;
 }
 
 interface Line {
@@ -20,7 +22,7 @@ interface Line {
  * 추출은 extract()로 '실제로' 끝낸 뒤, 각 줄은 그 결과를 순서대로 공개한다.
  * 체크 = 해당 처리가 끝났다는 의미일 뿐, 진술의 사실 여부 검증이 아니다.
  */
-export default function AnalyzeStep({ maskedText, maskCount, onDone }: AnalyzeStepProps) {
+export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: AnalyzeStepProps) {
   const [extracted] = useState<Extracted>(() => extract(maskedText));
   const [visible, setVisible] = useState(0); // 공개된 줄 수
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -63,9 +65,12 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone }: AnalyzeSt
       title={<>자료를 읽고 있어요</>}
       subtitle="문서를 읽고 조사에 필요한 정보를 정리하는 중입니다."
       maxWidth={640}
+      arrowFooter
+      onBack={onBack}
+      backPosition="footer"
       footer={
         allDone ? (
-          <PrimaryButton onClick={() => onDone(extracted)}>사건 정보 요약 보기 →</PrimaryButton>
+          <ArrowButton direction="next" label="사건 정보 요약 보기" onClick={() => onDone(extracted)} />
         ) : undefined
       }
     >

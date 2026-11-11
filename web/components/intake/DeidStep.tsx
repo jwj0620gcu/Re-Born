@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import StepShell from "./StepShell";
-import Button from "@/components/ui/Button";
+import ArrowButton from "@/components/ui/ArrowButton";
+import { SOFT_BTN } from "@/components/ui/outlineButton";
 import ScanMaskPreview from "./ScanMaskPreview";
 import PdfMaskPreview from "./PdfMaskPreview";
 import { applyMasks, makeManualMask, type Mask } from "@/lib/deid";
@@ -64,10 +65,9 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
       }
       onBack={onBack}
       maxWidth={1080}
+      arrowFooter
       footer={
-        <Button size="lg" onClick={() => onConfirm(masked)}>
-          확인하고 분석하기 ({activeCount}곳 가림) →
-        </Button>
+        <ArrowButton direction="next" label="분석하기" onClick={() => onConfirm(masked)} />
       }
     >
       <div className="grid gap-12 md:grid-cols-[320px_1fr]">
@@ -85,7 +85,7 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
               type="button"
               onClick={addManual}
               disabled={!term.trim()}
-              className="flex-none cursor-pointer rounded-lg bg-gray-800 px-3 py-2 text-[0.85rem] font-medium text-white hover:bg-gray-700 disabled:opacity-40"
+              className={SOFT_BTN}
             >
               추가
             </button>
@@ -93,7 +93,9 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
 
           {masks.length === 0 ? (
             <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-[0.85rem] text-gray-400">
-              자동으로 탐지된 항목이 없습니다. 가릴 내용이 있으면 직접 추가하세요.
+              자동으로 탐지된 항목이 없습니다.
+              <br />
+              가릴 내용이 있으면 직접 추가하세요.
             </p>
           ) : (
             <ul className="flex flex-col gap-3">

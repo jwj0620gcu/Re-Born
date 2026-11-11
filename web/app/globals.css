@@ -10,6 +10,11 @@ body {
   height: 100%;
 }
 
+/* 스크롤바를 항상 표시 → 화면마다 보이는 가장자리가 같아서 ←/→ 버튼의 좌우 여백이 대칭으로 유지된다 */
+html {
+  overflow-y: scroll;
+}
+
 body {
   margin: 0;
   background: var(--color-gray-100);

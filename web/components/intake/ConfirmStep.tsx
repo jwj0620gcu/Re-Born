@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import StepShell, { PrimaryButton } from "./StepShell";
+import { SOFT_BTN } from "@/components/ui/outlineButton";
 import type { Extracted } from "@/lib/deid";
 
 interface ConfirmStepProps {
@@ -60,6 +61,7 @@ export default function ConfirmStep({ extracted, adoptedIssues, qa, onBack, onRe
       subtitle="이 목록이 조사 에이전트에 전달됩니다. 추가·수정·삭제할 수 있어요."
       onBack={onBack}
       maxWidth={720}
+      arrowFooter
       footer={
         <PrimaryButton disabled={issues.length === 0} onClick={() => setStarted(true)}>
           COI 조사 시작하기 →
@@ -114,7 +116,7 @@ export default function ConfirmStep({ extracted, adoptedIssues, qa, onBack, onRe
                 setDraft("");
               }
             }}
-            className="flex-none cursor-pointer rounded-lg bg-gray-800 px-3 py-2 text-[0.85rem] font-medium text-white hover:bg-gray-700"
+            className={SOFT_BTN}
           >
             추가
           </button>

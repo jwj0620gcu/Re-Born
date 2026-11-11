@@ -2,8 +2,10 @@
 
 import { useRef, useState } from "react";
 import StepShell from "./StepShell";
-import Button from "@/components/ui/Button";
 import { readFileText } from "@/lib/deid";
+import ArrowButton from "@/components/ui/ArrowButton";
+import { OUTLINE_BTN } from "@/components/ui/outlineButton";
+
 
 interface UploadStepProps {
   onText: (text: string, fileName: string, files: File[]) => void;
@@ -83,17 +85,12 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
       maxWidth={640}
       title={
         <>
-          COI 조사에 도움이 되는 <strong>파일을 보내주세요!</strong>
+          COI 조사에 도움이 되는
+          <br />
+          <strong>파일을 보내주세요!</strong>
         </>
       }
-      subtitle="사건 경위서, 상담 기록, 기존 서면 등 관련 자료를 올려주시면 내용을 정리하고, 조사에 필요한 질문을 이어갈게요."
-      footer={
-        items.length > 0 ? (
-          <Button onClick={proceed} disabled={!canProceed}>
-            {reading ? "읽는 중…" : "다음 →"}
-          </Button>
-        ) : undefined
-      }
+      subtitle="사건 경위서, 상담 기록, 기존 서면 등 관련 자료를 올려주시면 내용을 정리하고 조사에 필요한 질문을 이어갈게요."
     >
       <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4 text-left">
         {/* 드롭존 */}
@@ -218,16 +215,38 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
           서버·AI로 보내기 전에 브라우저에서 개인정보를 마스킹합니다
         </p>
 
-        <div className="text-center">
+        {/* 파일 없이 시작 — 업로드 대신 고를 수 있는 두 번째 길 */}
+        <div className="flex flex-col items-center gap-3">
+          <div aria-hidden="true" className="flex w-full max-w-[280px] items-center gap-3 text-[0.78rem] font-medium text-gray-400">
+            <span className="h-px flex-1 bg-gray-200" />
+            또는
+            <span className="h-px flex-1 bg-gray-200" />
+          </div>
           <button
             type="button"
             onClick={onSkip}
-            className="cursor-pointer text-[0.9rem] font-medium text-brand-blue/80 underline-offset-2 hover:text-brand-blue hover:underline"
+            className={`group ${OUTLINE_BTN}`}
           >
-            파일 없이 인터뷰 시작하기 →
+            <svg className="size-[18px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12Z" />
+            </svg>
+            파일 없이 인터뷰 시작하기
+            <span aria-hidden="true" className="transition-transform group-hover:translate-x-0.5">→</span>
           </button>
         </div>
       </div>
+
+      {/* 다음 — 넓은 화면은 상단 "3 분석" 원과 세로 정렬(진행 표시: 원 44px + 선 24px 기준), 페이지 오른쪽 아래(스크롤과 함께 움직임), 좁은 화면은 본문 끝 오른쪽 */}
+      {items.length > 0 && (
+        <div className="mt-6 flex justify-end lg:absolute lg:bottom-4 lg:right-[calc(clamp(1rem,4vw,2.5rem)+134px)] lg:mt-0">
+          <ArrowButton
+            direction="next"
+            label={reading ? "파일 읽는 중" : "다음"}
+            onClick={proceed}
+            disabled={!canProceed}
+          />
+        </div>
+      )}
     </StepShell>
   );
 }

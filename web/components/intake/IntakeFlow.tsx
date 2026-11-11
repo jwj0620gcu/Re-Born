@@ -77,6 +77,7 @@ export default function IntakeFlow() {
             setExtracted(ex);
             setStep("interview");
           }}
+          onBack={() => setStep("deid")}
         />
       );
 
@@ -88,6 +89,7 @@ export default function IntakeFlow() {
             setQa(pairs);
             setStep("confirm");
           }}
+          onBack={() => setStep(extracted ? "deid" : "upload")}
         />
       );
 

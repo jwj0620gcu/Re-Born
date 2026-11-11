@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, useEffect } from "react";
 import StepShell from "./StepShell";
+import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import type { Extracted } from "@/lib/deid";
@@ -18,6 +19,7 @@ interface Msg {
 interface InterviewStepProps {
   extracted: Extracted | null;
   onFinish: (qa: { q: string; a: string }[]) => void;
+  onBack?: () => void;
 }
 
 /** 업로드 자료의 빈틈·모호한 점을 확인하는 대화로 질문을 구성한다. 이미 확인된 기본 정보는 다시 묻지 않는다. */
@@ -53,7 +55,7 @@ function buildQuestions(ex: Extracted | null): Question[] {
 }
 
 /** ⑤ 파일 기반 인터뷰. AI 페르소나가 먼저 말을 걸고, 한 번에 하나씩 문서 맥락을 덧붙여 묻는다. */
-export default function InterviewStep({ extracted, onFinish }: InterviewStepProps) {
+export default function InterviewStep({ extracted, onFinish, onBack }: InterviewStepProps) {
   const questions = useMemo(() => buildQuestions(extracted), [extracted]);
   const [idx, setIdx] = useState(0);
   const [value, setValue] = useState("");
@@ -89,7 +91,19 @@ export default function InterviewStep({ extracted, onFinish }: InterviewStepProp
   }
 
   return (
-    <StepShell current="interview" title={null} maxWidth={760}>
+    <StepShell
+      current="interview"
+      title={null}
+      maxWidth={760}
+      onBack={
+        onBack
+          ? () => {
+              if (qa.length > 0 && !window.confirm("지금까지 입력한 답변이 사라져요. 이전 단계로 돌아갈까요?")) return;
+              onBack();
+            }
+          : undefined
+      }
+    >
       <div className="flex min-h-[calc(100dvh-150px)] flex-col">
         {/* 대화 영역 (오브가 위로 떠도 잘리지 않게 상단 여백) */}
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-visible px-1 pt-4">
@@ -168,13 +182,15 @@ export default function InterviewStep({ extracted, onFinish }: InterviewStepProp
         {/* 하단 고정: 입력창 → 인터뷰가 끝나면 다음 단계 버튼 */}
         <div className="flex-none pt-3">
           {finished ? (
-            <button
-              type="button"
-              onClick={() => onFinish(qa)}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-brand-blue px-5 py-3.5 text-[1rem] font-bold text-white transition-colors hover:bg-secondary-700"
-            >
-              인터뷰 마치고 쟁점 정리 →
-            </button>
+            // 넓은 화면: 다른 단계의 →처럼 상단 "3 분석" 원과 같은 세로선(오른쪽 끝에서 여백+134px)
+            <div className="flex h-12 justify-end">
+              <ArrowButton
+                direction="next"
+                label="인터뷰 마치고 쟁점 정리"
+                onClick={() => onFinish(qa)}
+                className="lg:absolute lg:right-[calc(clamp(1rem,4vw,2.5rem)+134px)]"
+              />
+            </div>
           ) : (
             <Composer value={value} onChange={setValue} placeholder="답변을 입력하세요" onSend={send} />
           )}
