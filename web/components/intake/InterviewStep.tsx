@@ -104,7 +104,6 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
     return saved.messages;
   });
   const [startedAt] = useState(() => saved?.startedAt ?? new Date().toISOString());
-  const endRef = useRef<HTMLDivElement>(null);
 
   const finished = idx >= questions.length;
   const started = messages.length > 1; // 첫 답변 전에는 히어로(오브) 화면
@@ -115,8 +114,12 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
     onSave({ idx, qa, messages, startedAt });
   }, [idx, qa, messages, startedAt, onSave]);
 
+  // 채팅은 자기 영역 안에서만 스크롤된다. 새 말풍선이 오면 그 영역의 맨 아래로 내린다
+  // (effect는 화면이 그려진 뒤 실행되므로 바로 이동한다)
+  const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (started) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const el = listRef.current;
+    if (started && el) el.scrollTop = el.scrollHeight;
   }, [messages, started]);
 
   function send(answer: string) {
@@ -173,12 +176,23 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
       current="interview"
       title={null}
       maxWidth={760}
+      fillViewport
       arrowFooter
       backPosition="footer"
       footer={
         finished ? (
           <ArrowButton direction="next" label="인터뷰 마치고 쟁점 정리" onClick={() => onFinish(qa)} />
         ) : undefined
+      }
+      // 입력창은 화면 아래에 고정 — 대화가 길어져도 움직이지 않는다.
+      // 질문을 다 마친 뒤에도 추가 내용을 적을 수 있고, 다 됐으면 바로 아래 줄의 "다음 단계".
+      dock={
+        <Composer
+          value={value}
+          onChange={setValue}
+          placeholder={finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"}
+          onSend={send}
+        />
       }
       onBack={
         onBack
@@ -189,11 +203,10 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
           : undefined
       }
     >
-      <div className="flex min-h-[calc(100dvh-250px)] flex-col">
-        {/* 대화 영역 (오브가 위로 떠도 잘리지 않게 상단 여백) */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-visible px-1 pt-4">
-          {!started ? (
-            /* 히어로: AI 페르소나 오브가 먼저 말을 건다 */
+      {!started ? (
+        // 히어로는 스크롤 영역 밖에 둔다 → 구슬의 빛·움직임이 잘리지 않는다
+        <div className="flex min-h-0 flex-1 flex-col overflow-visible pt-4">
+          {/* 히어로: AI 페르소나 오브가 먼저 말을 건다 */}
             <div className="flex flex-1 flex-col items-center justify-center text-center">
               <PersonaOrb size={132} />
               <p className="mt-9 text-[0.9rem] font-semibold tracking-wide text-brand-blue">COI 리서치 어시스턴트</p>
@@ -223,15 +236,17 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
                 }
               `}</style>
             </div>
-          ) : (
-            /* 대화 모드 (웹 메신저 스타일) */
-            <div className="flex flex-col pb-4">
-              {/* 대화 시작 구분선 */}
-              <div className="mb-3 flex flex-col items-center gap-0.5 text-center">
-                <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
-                <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
-              </div>
-
+        </div>
+      ) : (
+        /* 대화 모드 (웹 메신저 스타일): "대화 시작"은 위에 고정, 말풍선만 이 영역 안에서 스크롤 */
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-none flex-col items-center gap-0.5 pb-2 text-center">
+            <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
+            <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
+          </div>
+          {/* 스크롤 영역을 좌우로 64px씩 넓히고(-mx-16) 같은 만큼 안쪽 여백(px-16)을 줘서, 말풍선 위치는 그대로 두고
+              아바타 구슬의 빛(아래 22px·흐림 55px)과 떠다니는 움직임(최대 11px)이 영역 안에 들어오게 한다 */}
+          <div ref={listRef} className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-20 pt-8">
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
                 const firstOfGroup = !prev || prev.role !== m.role;
@@ -259,21 +274,9 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
                   </div>
                 );
               })}
-              <div ref={endRef} />
-            </div>
-          )}
+          </div>
         </div>
-
-        {/* 입력창 — 질문을 다 마친 뒤에도 추가 내용을 적을 수 있다. 다 됐으면 하단 줄의 "다음 단계" */}
-        <div className="flex-none pt-3">
-          <Composer
-            value={value}
-            onChange={setValue}
-            placeholder={finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"}
-            onSend={send}
-          />
-        </div>
-      </div>
+      )}
     </StepShell>
   );
 }

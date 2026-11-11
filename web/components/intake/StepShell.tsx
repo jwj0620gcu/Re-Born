@@ -21,6 +21,8 @@ interface StepShellProps {
   subtitle?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  /** 하단 고정 줄 위에 함께 붙는 영역 (예: 인터뷰 입력창). 스크롤해도 화면 아래에 고정된다 */
+  dock?: ReactNode;
   onBack?: () => void;
   /** 뒤로 버튼 위치. 기본: 하단 액션 줄이 있으면 footer, 없으면 top(동그라미 ←) */
   backPosition?: "top" | "footer";
@@ -31,6 +33,8 @@ interface StepShellProps {
   align?: "left" | "center";
   /** 히어로: 본문을 화면 세로 중앙에 두고 제목을 크게 — 메인(①) 화면용 */
   hero?: boolean;
+  /** 화면 높이에 딱 맞춤: 페이지는 스크롤되지 않고 본문(children)이 남은 높이를 채운다 — 인터뷰(채팅 내부 스크롤)용 */
+  fillViewport?: boolean;
 }
 
 /** 모든 위자드 단계가 공유하는 풀블리드 프레임: 상단 진행 표시 + 가운데 본문 + 하단 고정 액션. */
@@ -40,19 +44,21 @@ export default function StepShell({
   subtitle,
   children,
   footer,
+  dock,
   onBack,
   maxWidth = 820,
   arrowFooter = false,
   align = "left",
   hero = false,
   backPosition,
+  fillViewport = false,
 }: StepShellProps) {
   const backAt = backPosition ?? (footer ? "footer" : "top");
   const currentIdx = STEPS.findIndex((s) => s.key === current);
   const centered = align === "center";
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-clip bg-white">
+    <div className={["relative flex flex-col overflow-clip bg-white", fillViewport ? "h-dvh" : "min-h-dvh"].join(" ")}>
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_62%_44%_at_50%_86%,rgb(255_216_96/0.22),rgb(255_216_96/0.08)_46%,transparent_72%)]"
@@ -116,13 +122,13 @@ export default function StepShell({
       {/* 본문 */}
       <main
         className={[
-          "relative z-[1] flex flex-1 flex-col px-[clamp(1rem,4vw,2.5rem)]",
+          "relative z-[1] flex min-h-0 flex-1 flex-col px-[clamp(1rem,4vw,2.5rem)]",
           hero ? "justify-center py-10" : "py-6",
         ].join(" ")}
       >
         <div
           className={[
-            "mx-auto flex w-full flex-col",
+            "mx-auto flex min-h-0 w-full flex-col",
             hero ? "" : "flex-1",
             centered ? "items-center text-center" : "",
           ].join(" ")}
@@ -166,26 +172,36 @@ export default function StepShell({
           </div>
           )}
 
-          <div className={hero ? "w-full" : "flex-1"}>{children}</div>
+          <div className={hero ? "w-full" : fillViewport ? "flex min-h-0 flex-1 flex-col" : "flex-1"}>{children}</div>
         </div>
       </main>
 
       {/* 하단 액션 */}
-      {(footer || (onBack && backAt === "footer")) && (
+      {(footer || dock || (onBack && backAt === "footer")) && (
         <footer className="sticky bottom-0 z-[2] bg-gradient-to-t from-white via-white/95 to-transparent pt-6">
           <div
             className={[
-              "mx-auto flex w-full items-center justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4",
+              "mx-auto flex w-full flex-wrap items-center justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4",
               // 진행 표시 기준: 원 44px + 선 24px → "3 분석" 원 중심이 오른쪽 여백에서 158px, 152px 버튼(ArrowButton)이면 오른쪽 끝은 82px.
               // "이전 단계"도 왼쪽에서 같은 거리에 둬서 좌우 여백을 맞춘다.
               arrowFooter ? "lg:px-[calc(clamp(1rem,4vw,2.5rem)+82px)]" : "",
             ].join(" ")}
             style={arrowFooter ? undefined : { maxWidth }}
           >
-            <div>
+            <div className={dock ? "lg:w-[152px] lg:flex-none" : ""}>
               {onBack && backAt === "footer" && <ArrowButton direction="back" onClick={onBack} />}
             </div>
-            <div className="flex items-center gap-2">{footer}</div>
+            {/* dock(예: 인터뷰 입력창): 넓은 화면에서는 이전/다음 단계 버튼과 같은 줄 가운데, 좁은 화면에서는 버튼 위 한 줄 */}
+            {dock && (
+              <div className="order-first w-full lg:order-none lg:w-auto lg:min-w-0 lg:flex-1">
+                <div className="mx-auto w-full" style={{ maxWidth }}>
+                  {dock}
+                </div>
+              </div>
+            )}
+            <div className={["flex items-center gap-2", dock ? "lg:w-[152px] lg:flex-none lg:justify-end" : ""].join(" ")}>
+              {footer}
+            </div>
           </div>
         </footer>
       )}
