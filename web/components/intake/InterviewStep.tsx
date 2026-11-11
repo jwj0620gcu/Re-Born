@@ -6,10 +6,13 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import type { Extracted } from "@/lib/deid";
+import { checkAnswer, type QuestionKind } from "@/lib/interviewCheck";
 
 interface Question {
   q: string;
   ctx?: string;
+  /** 답변 확인 규칙 (lib/interviewCheck.ts) */
+  kind: QuestionKind;
 }
 interface Msg {
   role: "ai" | "user";
@@ -26,31 +29,32 @@ interface InterviewStepProps {
 function buildQuestions(ex: Extracted | null): Question[] {
   if (!ex) {
     return [
-      { q: "신청인의 출신 국가와 출신 지역(도·주 단위)은 어디인가요?" },
-      { q: "어떤 박해를 경험했거나 두려워하나요? 누구에 의한 것인가요?" },
-      { q: "이번 조사에서 가장 먼저 확인하고 싶은 쟁점은 무엇인가요?" },
+      { q: "신청인의 출신 국가와 출신 지역(도·주 단위)은 어디인가요?", kind: "countryRegion" },
+      { q: "어떤 박해를 경험했거나 두려워하나요? 누구에 의한 것인가요?", kind: "persecution" },
+      { q: "이번 조사에서 가장 먼저 확인하고 싶은 쟁점은 무엇인가요?", kind: "issue" },
     ];
   }
   const where = ex.country ?? "출신국";
   const qs: Question[] = [];
 
   if (ex.needsConfirm.includes("출신 국가"))
-    qs.push({ q: "신청인의 출신 국가는 어디인가요?", ctx: "자료에서 국가가 명확히 확인되지 않았어요." });
+    qs.push({ q: "신청인의 출신 국가는 어디인가요?", ctx: "자료에서 국가가 명확히 확인되지 않았어요.", kind: "country" });
   if (ex.needsConfirm.some((n) => n.includes("지역")))
-    qs.push({ q: "출신 지역을 도·주 단위로 알려주시겠어요?", ctx: "조사 범위를 좁히려면 지역이 필요해요." });
+    qs.push({ q: "출신 지역을 도·주 단위로 알려주시겠어요?", ctx: "조사 범위를 좁히려면 지역이 필요해요.", kind: "region" });
   if (ex.needsConfirm.some((n) => n.includes("사건")))
-    qs.push({ q: "핵심 사건이 언제 있었나요? 시기를 특정할 수 있을까요?", ctx: "자료에서 시점이 분명하지 않았어요." });
+    qs.push({ q: "핵심 사건이 언제 있었나요? 시기를 특정할 수 있을까요?", ctx: "자료에서 시점이 분명하지 않았어요.", kind: "time" });
 
   for (const r of ex.risks.slice(0, 3)) {
     qs.push({
       q: `이번 조사에서 ${where}의 ${r.risk} 실태${r.actor ? ` (${r.actor}에 의한)` : ""}를 우선 확인하면 될까요?`,
       ctx: `자료에 ‘${r.risk}’ 관련 정황이 있어요.`,
+      kind: "confirm",
     });
   }
   if (ex.needsConfirm.some((n) => n.includes("위험")))
-    qs.push({ q: "신청인이 두려워하는 위험과 그 행위자는 누구인가요?", ctx: "자료에서 위험 유형이 확인되지 않았어요." });
+    qs.push({ q: "신청인이 두려워하는 위험과 그 행위자는 누구인가요?", ctx: "자료에서 위험 유형이 확인되지 않았어요.", kind: "persecution" });
 
-  qs.push({ q: "이 밖에 조사에서 꼭 확인했으면 하는 점이 있을까요?", ctx: "마지막으로 보완할 내용을 확인할게요." });
+  qs.push({ q: "이 밖에 조사에서 꼭 확인했으면 하는 점이 있을까요?", ctx: "마지막으로 보완할 내용을 확인할게요.", kind: "open" });
   return qs;
 }
 
@@ -67,7 +71,7 @@ export default function InterviewStep({ extracted, onFinish, onBack }: Interview
   const startAt = useRef(new Date());
 
   const finished = idx >= questions.length;
-  const started = qa.length > 0; // 첫 답변 전에는 히어로(오브) 화면
+  const started = messages.length > 1; // 첫 답변 전에는 히어로(오브) 화면
   const timeLabel = startAt.current.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
   useEffect(() => {
@@ -78,6 +82,23 @@ export default function InterviewStep({ extracted, onFinish, onBack }: Interview
     const a = answer.trim();
     if (!a || finished) return;
     const current = questions[idx];
+
+    // 동문서답이면 같은 질문을 다시 묻는다 (답변은 기록하지 않음)
+    const check = checkAnswer(current.kind, a);
+    if (!check.ok) {
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", text: a },
+        {
+          role: "ai",
+          text: `질문과 맞지 않는 답변 같아요. ${check.hint ?? "다시 한 번 답해 주세요."}`,
+          ctx: current.q,
+        },
+      ]);
+      setValue("");
+      return;
+    }
+
     const next = idx + 1;
     setQa((prev) => [...prev, { q: current.q, a }]);
     setMessages((prev) => {
