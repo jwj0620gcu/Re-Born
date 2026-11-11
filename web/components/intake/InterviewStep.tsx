@@ -197,7 +197,7 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
       onBack={
         onBack
           ? () => {
-              if (qa.length > 0 && !window.confirm("이전 단계에서 자료를 다시 분석하거나 새로 시작하면 지금까지의 대화가 초기화돼요. 돌아갈까요?")) return;
+              if (qa.length > 0 && !window.confirm("돌아가도 대화는 남아 있어요. 다만 가릴 내용을 바꾸거나 자료를 새로 올리면 대화가 처음부터 시작돼요. 돌아갈까요?")) return;
               onBack();
             }
           : undefined

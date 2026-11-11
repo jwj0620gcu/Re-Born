@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import BrandMark from "@/components/brand/BrandMark";
 import ArrowButton from "@/components/ui/ArrowButton";
 import { OUTLINE_BTN } from "@/components/ui/outlineButton";
@@ -14,6 +14,9 @@ export const STEPS = [
 ] as const;
 
 export type StepKey = (typeof STEPS)[number]["key"];
+
+/** 진행 표시에서 단계 이동: reached(가 본 단계)만 누를 수 있다. IntakeFlow가 제공한다 */
+export const StepNavContext = createContext<{ reached: StepKey[]; go: (k: StepKey) => void } | null>(null);
 
 interface StepShellProps {
   current: StepKey;
@@ -56,6 +59,7 @@ export default function StepShell({
   const backAt = backPosition ?? (footer ? "footer" : "top");
   const currentIdx = STEPS.findIndex((s) => s.key === current);
   const centered = align === "center";
+  const nav = useContext(StepNavContext);
 
   return (
     <div className={["relative flex flex-col overflow-clip bg-white", fillViewport ? "h-dvh" : "min-h-dvh"].join(" ")}>
@@ -66,19 +70,52 @@ export default function StepShell({
 
       {/* 진행 표시 */}
       <header className="relative z-[1] flex items-center justify-between gap-4 px-[clamp(1rem,4vw,2.5rem)] pt-5">
-        <BrandMark className="!w-[128px]" />
+        {/* 로고 → 첫 화면(업로드). 진행 내용은 지우지 않아서 진행 표시로 다시 돌아올 수 있다 */}
+        {nav && current !== "upload" ? (
+          <button
+            type="button"
+            onClick={() => nav.go("upload")}
+            aria-label="첫 화면(업로드)으로 이동"
+            title="첫 화면으로"
+            className="cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-blue"
+          >
+            <BrandMark className="!w-[128px]" />
+          </button>
+        ) : (
+          <BrandMark className="!w-[128px]" />
+        )}
         <ol aria-label="진행 단계" className="flex items-start">
           {STEPS.map((s, i) => {
             const done = i < currentIdx;
             const active = i === currentIdx;
-            const reached = done || active;
+            // 가 본 단계: 앞 단계로 돌아왔어도, 이미 가 봤던 뒤 단계로 다시 갈 수 있다
+            const visited = nav ? nav.reached.includes(s.key) : done || active;
+            const ahead = visited && i > currentIdx; // 가 봤던 뒤 단계
+            const reached = done || active || ahead;
+            const canGo = !!nav && visited && !active;
+            const Item = canGo ? "button" : "div";
             return (
               <li
                 key={s.key}
                 aria-current={active ? "step" : undefined}
                 className="flex items-start"
               >
-                <div className="flex w-9 flex-col items-center gap-1 sm:w-11">
+                <Item
+                  {...(canGo
+                    ? {
+                        type: "button" as const,
+                        onClick: () => nav!.go(s.key),
+                        title: `${s.label} 단계로 이동`,
+                        "aria-label": `${i + 1}단계 ${s.label} 단계로 이동`,
+                      }
+                    : {})}
+                  className={[
+                    "group flex w-9 flex-col items-center gap-1 sm:w-11",
+                    canGo
+                      ? "cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                      : "cursor-default",
+                  ].join(" ")}
+                >
                   <span
                     className={[
                       "flex size-7 items-center justify-center rounded-full border-2 text-[0.78rem] font-bold tabular-nums transition-all duration-300",
@@ -86,7 +123,10 @@ export default function StepShell({
                         ? "border-brand-blue bg-brand-yellow text-brand-blue shadow-[0_0_0_4px_rgb(37_99_235/0.14)]"
                         : done
                           ? "border-brand-blue bg-brand-yellow/45 text-brand-blue"
-                          : "border-gray-300 bg-white text-gray-400",
+                          : ahead
+                            ? "border-brand-blue bg-white text-brand-blue"
+                            : "border-gray-300 bg-white text-gray-400",
+                      canGo ? "group-hover:scale-110 group-hover:shadow-[0_0_0_4px_rgb(37_99_235/0.16)]" : "",
                     ].join(" ")}
                   >
                     {i + 1}
@@ -103,7 +143,7 @@ export default function StepShell({
                   >
                     {s.label}
                   </span>
-                </div>
+                </Item>
                 {i < STEPS.length - 1 && (
                   <span
                     aria-hidden="true"
