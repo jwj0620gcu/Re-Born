@@ -1,0 +1,185 @@
+"use client";
+
+import { useMemo, useRef, useState, useEffect } from "react";
+import StepShell from "./StepShell";
+import Composer from "@/components/interview/Composer";
+import PersonaOrb from "@/components/interview/PersonaOrb";
+import type { Extracted } from "@/lib/deid";
+
+interface Question {
+  q: string;
+  ctx?: string;
+}
+interface Msg {
+  role: "ai" | "user";
+  text: string;
+  ctx?: string;
+}
+interface InterviewStepProps {
+  extracted: Extracted | null;
+  onFinish: (qa: { q: string; a: string }[]) => void;
+}
+
+/** 업로드 자료의 빈틈·모호한 점을 확인하는 대화로 질문을 구성한다. 이미 확인된 기본 정보는 다시 묻지 않는다. */
+function buildQuestions(ex: Extracted | null): Question[] {
+  if (!ex) {
+    return [
+      { q: "신청인의 출신 국가와 출신 지역(도·주 단위)은 어디인가요?" },
+      { q: "어떤 박해를 경험했거나 두려워하나요? 누구에 의한 것인가요?" },
+      { q: "이번 조사에서 가장 먼저 확인하고 싶은 쟁점은 무엇인가요?" },
+    ];
+  }
+  const where = ex.country ?? "출신국";
+  const qs: Question[] = [];
+
+  if (ex.needsConfirm.includes("출신 국가"))
+    qs.push({ q: "신청인의 출신 국가는 어디인가요?", ctx: "자료에서 국가가 명확히 확인되지 않았어요." });
+  if (ex.needsConfirm.some((n) => n.includes("지역")))
+    qs.push({ q: "출신 지역을 도·주 단위로 알려주시겠어요?", ctx: "조사 범위를 좁히려면 지역이 필요해요." });
+  if (ex.needsConfirm.some((n) => n.includes("사건")))
+    qs.push({ q: "핵심 사건이 언제 있었나요? 시기를 특정할 수 있을까요?", ctx: "자료에서 시점이 분명하지 않았어요." });
+
+  for (const r of ex.risks.slice(0, 3)) {
+    qs.push({
+      q: `이번 조사에서 ${where}의 ${r.risk} 실태${r.actor ? ` (${r.actor}에 의한)` : ""}를 우선 확인하면 될까요?`,
+      ctx: `자료에 ‘${r.risk}’ 관련 정황이 있어요.`,
+    });
+  }
+  if (ex.needsConfirm.some((n) => n.includes("위험")))
+    qs.push({ q: "신청인이 두려워하는 위험과 그 행위자는 누구인가요?", ctx: "자료에서 위험 유형이 확인되지 않았어요." });
+
+  qs.push({ q: "이 밖에 조사에서 꼭 확인했으면 하는 점이 있을까요?", ctx: "마지막으로 보완할 내용을 확인할게요." });
+  return qs;
+}
+
+/** ⑤ 파일 기반 인터뷰. AI 페르소나가 먼저 말을 걸고, 한 번에 하나씩 문서 맥락을 덧붙여 묻는다. */
+export default function InterviewStep({ extracted, onFinish }: InterviewStepProps) {
+  const questions = useMemo(() => buildQuestions(extracted), [extracted]);
+  const [idx, setIdx] = useState(0);
+  const [value, setValue] = useState("");
+  const [qa, setQa] = useState<{ q: string; a: string }[]>([]);
+  const [messages, setMessages] = useState<Msg[]>(() => [
+    { role: "ai", text: questions[0].q, ctx: questions[0].ctx },
+  ]);
+  const endRef = useRef<HTMLDivElement>(null);
+  const startAt = useRef(new Date());
+
+  const finished = idx >= questions.length;
+  const started = qa.length > 0; // 첫 답변 전에는 히어로(오브) 화면
+  const timeLabel = startAt.current.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+
+  useEffect(() => {
+    if (started) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, started]);
+
+  function send(answer: string) {
+    const a = answer.trim();
+    if (!a || finished) return;
+    const current = questions[idx];
+    const next = idx + 1;
+    setQa((prev) => [...prev, { q: current.q, a }]);
+    setMessages((prev) => {
+      const out: Msg[] = [...prev, { role: "user", text: a }];
+      if (next < questions.length) out.push({ role: "ai", text: questions[next].q, ctx: questions[next].ctx });
+      else out.push({ role: "ai", text: "확인 고맙습니다. 아래에서 조사할 쟁점을 정리해 확정할게요." });
+      return out;
+    });
+    setIdx(next);
+    setValue("");
+  }
+
+  return (
+    <StepShell current="interview" title={null} maxWidth={760}>
+      <div className="flex min-h-[calc(100dvh-150px)] flex-col">
+        {/* 대화 영역 (오브가 위로 떠도 잘리지 않게 상단 여백) */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-visible px-1 pt-4">
+          {!started ? (
+            /* 히어로: AI 페르소나 오브가 먼저 말을 건다 */
+            <div className="flex flex-1 flex-col items-center justify-center text-center">
+              <PersonaOrb size={132} />
+              <p className="mt-9 text-[0.9rem] font-semibold tracking-wide text-secondary-500">COI 리서치 어시스턴트</p>
+              <h2 className="mt-3 text-[clamp(1.5rem,3.6vw,2.2rem)] font-thin leading-[1.3] tracking-[-0.04em] text-[#0f1b3d] [word-break:keep-all]">
+                자료를 다 읽었어요.
+                <br />
+                이제 함께 <strong className="font-bold text-secondary-600">쟁점을 좁혀</strong>볼게요.
+              </h2>
+              {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
+              <div className="msg-in mt-7 flex w-full flex-col items-start text-left">
+                {messages[0]?.ctx && <span className="mb-1 pl-1 text-[0.76rem] text-gray-400">{messages[0].ctx}</span>}
+                <div className="max-w-[42ch] rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.98rem] leading-relaxed text-gray-800 [word-break:keep-all]">
+                  {messages[0]?.text}
+                </div>
+              </div>
+              <style jsx>{`
+                .msg-in {
+                  animation: msgIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+                  animation-delay: 0.35s;
+                }
+                @keyframes msgIn {
+                  from { opacity: 0; transform: translateY(10px); }
+                  to { opacity: 1; transform: translateY(0); }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                  .msg-in { animation: none; }
+                }
+              `}</style>
+            </div>
+          ) : (
+            /* 대화 모드 (웹 메신저 스타일) */
+            <div className="flex flex-col pb-4">
+              {/* 대화 시작 구분선 */}
+              <div className="mb-3 flex flex-col items-center gap-0.5 text-center">
+                <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
+                <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
+              </div>
+
+              {messages.map((m, i) => {
+                const prev = messages[i - 1];
+                const firstOfGroup = !prev || prev.role !== m.role;
+                if (m.role === "ai") {
+                  return (
+                    <div key={i} className={["flex items-start gap-2.5", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
+                      <div className="w-8 flex-none pt-0.5">{firstOfGroup && <PersonaOrb size={32} />}</div>
+                      <div className="max-w-[80%]">
+                        {firstOfGroup && (
+                          <p className="mb-1 pl-1 text-[0.78rem] font-semibold text-gray-500">COI 리서치 어시스턴트</p>
+                        )}
+                        {m.ctx && <p className="mb-1 pl-1 text-[0.74rem] text-gray-400">{m.ctx}</p>}
+                        <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-800 [word-break:keep-all]">
+                          {m.text}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={i} className={["flex justify-end", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
+                    <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-secondary-600 px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
+                      {m.text}
+                    </div>
+                  </div>
+                );
+              })}
+              <div ref={endRef} />
+            </div>
+          )}
+        </div>
+
+        {/* 하단 고정: 입력창 → 인터뷰가 끝나면 다음 단계 버튼 */}
+        <div className="flex-none pt-3">
+          {finished ? (
+            <button
+              type="button"
+              onClick={() => onFinish(qa)}
+              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-secondary-600 px-5 py-3.5 text-[1rem] font-bold text-white transition-colors hover:bg-secondary-700"
+            >
+              인터뷰 마치고 쟁점 정리 →
+            </button>
+          ) : (
+            <Composer value={value} onChange={setValue} placeholder="답변을 입력하세요" onSend={send} />
+          )}
+        </div>
+      </div>
+    </StepShell>
+  );
+}
