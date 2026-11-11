@@ -76,3 +76,21 @@ body {
   .btn-glow:hover:not(:disabled),
   .btn-glow:active:not(:disabled) { transform: none; }
 }
+
+/* ── 단계 이동 버튼(회색) 호버: 살짝 커지면서 둘레에 회색 빛 ── */
+.btn-glow-gray {
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease, background-color 0.2s ease;
+}
+.btn-glow-gray:hover:not(:disabled) {
+  transform: scale(1.05);
+  box-shadow:
+    0 0 0 3px rgb(100 116 139 / 0.18),
+    0 0 24px 5px rgb(100 116 139 / 0.3);
+}
+.btn-glow-gray:active:not(:disabled) {
+  transform: scale(0.98);
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-glow-gray:hover:not(:disabled),
+  .btn-glow-gray:active:not(:disabled) { transform: none; }
+}
