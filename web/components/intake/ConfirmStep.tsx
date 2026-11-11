@@ -27,14 +27,20 @@ export default function ConfirmStep({ extracted, adoptedIssues, qa, onBack, onRe
         <div className="flex flex-col gap-4">
           <div className="rounded-2xl border border-secondary-100 bg-secondary-50/60 p-5">
             <p className="mb-3 text-[0.9rem] font-bold text-brand-blue">조사 에이전트에 전달할 쟁점</p>
-            <ul className="flex flex-col gap-1.5">
-              {issues.map((it, i) => (
-                <li key={i} className="flex gap-2 text-[0.92rem] text-gray-800">
-                  <span className="text-brand-blue">{i + 1}.</span>
-                  {it}
-                </li>
-              ))}
-            </ul>
+            {issues.length > 0 ? (
+              <ul className="flex flex-col gap-1.5">
+                {issues.map((it, i) => (
+                  <li key={i} className="flex gap-2 text-[0.92rem] text-gray-800">
+                    <span className="text-brand-blue">{i + 1}.</span>
+                    {it}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[0.9rem] text-gray-600">
+                따로 정한 쟁점 없이 시작해요. 인터뷰에서 확인한 내용을 바탕으로 조사해요.
+              </p>
+            )}
           </div>
           <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[0.86rem] leading-relaxed text-amber-900">
             확정한 쟁점을 조사 에이전트로 넘길 준비가 됐어요. 실제 COI 조사 실행(발견·수집·근거 카드)은 조사 에이전트
@@ -58,12 +64,21 @@ export default function ConfirmStep({ extracted, adoptedIssues, qa, onBack, onRe
     <StepShell
       current="confirm"
       title={<>조사할 <strong>핵심 쟁점</strong>을 확정해요</>}
-      subtitle="이 목록이 조사 에이전트에 전달됩니다. 추가·수정·삭제할 수 있어요."
+      subtitle="이 목록이 조사 에이전트에 전달됩니다."
       onBack={onBack}
       maxWidth={720}
       arrowFooter
       footer={
-        <PrimaryButton disabled={issues.length === 0} onClick={() => setStarted(true)}>
+        <PrimaryButton
+          onClick={() => {
+            // 입력칸에 적어 두고 '추가'를 안 누른 쟁점도 함께 넘긴다. 쟁점이 없어도 시작할 수 있다.
+            if (draft.trim()) {
+              setIssues([...issues, draft.trim()]);
+              setDraft("");
+            }
+            setStarted(true);
+          }}
+        >
           COI 조사 시작하기 →
         </PrimaryButton>
       }
