@@ -5,6 +5,8 @@ import StepShell from "./StepShell";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import EvidenceCard from "@/components/research/EvidenceCard";
 import { MOCK_EVIDENCE } from "@/components/research/mockEvidence";
+import { buildEvidenceZip } from "@/components/research/evidencePackage";
+import { downloadBlob } from "@/lib/zip";
 
 /** 예시 타임라인(ms): 첫 카드 → 이후 간격 → 전체 종료 */
 const FIRST_AT = 1600;
@@ -20,7 +22,7 @@ const MESSAGES = [
 ];
 
 /**
- * ⑦ COI 조사 진행 화면 (UI 미리보기).
+ * ⑦ COI 조사 진행 화면.
  * 왼쪽: 쟁점별 검색 진행 + 찾은 문서 / 오른쪽: 근거 문단 카드(원문·번역·일치도·채택).
  * 지금은 어떤 입력이든 예시 데이터를 시간차로 보여준다. 백엔드 연결 시 MOCK_EVIDENCE와 타이머를 실제 결과 스트림으로 바꾼다.
  */
@@ -33,6 +35,7 @@ export default function ResearchStep({
 }) {
   const [elapsed, setElapsed] = useState(0);
   const [adopted, setAdopted] = useState<Set<string>>(new Set());
+  const [saved, setSaved] = useState(false); // 방금 내려받았음 표시
 
   const done = elapsed >= DONE_AT;
   useEffect(() => {
@@ -49,6 +52,16 @@ export default function ResearchStep({
     return seen;
   }, [found]);
   const message = MESSAGES[Math.floor(elapsed / 2600) % MESSAGES.length];
+
+  /** 채택한 문단을 찾은 순서대로 ZIP 하나로 묶어 내려받는다 (브라우저 안에서만, 서버 전송 없음) */
+  function downloadZip() {
+    const picked = found.filter((ev) => adopted.has(ev.id));
+    if (picked.length === 0) return;
+    const { blob, filename } = buildEvidenceZip(picked, issues);
+    downloadBlob(blob, filename);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2200);
+  }
 
   function toggle(id: string) {
     setAdopted((prev) => {
@@ -74,12 +87,18 @@ export default function ResearchStep({
             </div>
             <div aria-live="polite">
               <p key={done ? "done" : message} className="research-msg text-[1.15rem] font-bold tracking-[-0.02em] text-[#0f1b3d]">
-                {done ? "조사를 마쳤어요" : message}
+                {done ? "조사를 마쳤어요." : message}
               </p>
-              <p className="mt-1 text-[0.85rem] text-gray-500">
-                {done
-                  ? `근거 문단 ${found.length}개를 찾았어요. 오른쪽에서 채택할 문단을 골라 주세요.`
-                  : "찾는 대로 오른쪽에 근거 문단이 추가돼요."}
+              <p className="mt-1 text-[0.85rem] leading-relaxed text-gray-500 [word-break:keep-all]">
+                {done ? (
+                  <>
+                    근거 문단 {found.length}개를 찾았어요.
+                    <br />
+                    오른쪽에서 채택할 문단을 골라 주세요.
+                  </>
+                ) : (
+                  "찾는 대로 오른쪽에 근거 문단이 추가돼요."
+                )}
               </p>
             </div>
           </div>
@@ -137,16 +156,47 @@ export default function ResearchStep({
 
         {/* ── 오른쪽: 근거 문단 목록 ── */}
         <section aria-label="근거 문단 목록" className="flex min-w-0 flex-col gap-4">
-          <header className="flex flex-wrap items-end justify-between gap-2">
+          <header className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="text-[1.35rem] font-bold tracking-[-0.03em] text-[#0f1b3d]">근거 문단 목록</h2>
               <p className="mt-0.5 text-[0.85rem] text-gray-500">
                 {found.length}개 찾음 · <span className="font-bold text-brand-blue">{adopted.size}개 채택</span>
               </p>
             </div>
-            <span className="rounded-full bg-brand-yellow/40 px-2.5 py-1 text-[0.72rem] font-bold text-[#4b4a48]">
-              UI 미리보기 · 예시 데이터
-            </span>
+
+            {/* 채택한 문단을 ZIP으로 — 채택이 있을 때만 누를 수 있다 */}
+            <div className="flex flex-col items-end gap-1.5">
+              <button
+                type="button"
+                onClick={downloadZip}
+                disabled={adopted.size === 0}
+                aria-label={`채택한 근거 문단 ${adopted.size}개를 ZIP으로 다운로드`}
+                className="btn-glow inline-flex cursor-pointer items-center gap-2 rounded-xl border-[1.5px] border-brand-blue bg-brand-blue py-2.5 pl-4 pr-2.5 text-[0.95rem] font-bold text-white shadow-[0_10px_26px_-12px_rgb(37_99_235/0.7)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400 disabled:shadow-none"
+              >
+                {saved ? (
+                  <svg className="size-[18px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m5 12 5 5 9-10" />
+                  </svg>
+                ) : (
+                  <svg className="size-[18px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 4v11M7 10.5l5 5 5-5" />
+                    <path d="M4 15.5V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3.5" />
+                  </svg>
+                )}
+                {saved ? "받았어요" : "ZIP 다운로드"}
+                <span
+                  className={[
+                    "ml-0.5 inline-flex min-w-[1.6rem] items-center justify-center rounded-lg px-1.5 py-0.5 text-[0.78rem] tabular-nums",
+                    adopted.size === 0 ? "bg-gray-200 text-gray-400" : "bg-white/20 text-white",
+                  ].join(" ")}
+                >
+                  {adopted.size}
+                </span>
+              </button>
+              <p className="text-[0.72rem] text-gray-400">
+                {adopted.size === 0 ? "문단을 채택하면 받을 수 있어요" : `채택한 ${adopted.size}개 문단 · 원문과 번역 포함`}
+              </p>
+            </div>
           </header>
 
           <div className="flex flex-col gap-3">
