@@ -95,23 +95,11 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
               )}
               <span className={done ? "text-gray-800" : "text-gray-500"}>
                 {done ? line.done : line.running}
-                {done && line.done.includes("확인 필요") && (
-                  <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[0.72rem] font-medium text-amber-700">
-                    추측 안 함
-                  </span>
-                )}
               </span>
             </li>
           );
         })}
       </ul>
-
-      {allDone && (
-        <p className="mt-5 text-[0.78rem] leading-relaxed text-gray-400">
-          체크는 각 처리가 끝났다는 표시예요. 문서 속 진술이 사실인지까지 검증한 것은 아닙니다. 확인되지 않은 값은 추측하지
-          않고 ‘확인 필요’로 두었습니다.
-        </p>
-      )}
 
       <style>{`
         @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
