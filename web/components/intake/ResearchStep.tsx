@@ -83,7 +83,8 @@ export default function ResearchStep({
           <div className="flex flex-col items-center gap-4 pt-2 text-center">
             <div className="relative flex size-[120px] items-center justify-center">
               {!done && <span className="research-ring absolute inset-0 rounded-full" aria-hidden="true" />}
-              <PersonaOrb size={92} thinking={!done} />
+              {/* 조사 중: 구슬은 멈추고 스피너만 돈다 → 끝나면 스피너가 사라지고 구슬이 움직인다 */}
+              <PersonaOrb size={92} still={!done} />
             </div>
             <div aria-live="polite">
               <p key={done ? "done" : message} className="research-msg text-[1.15rem] font-bold tracking-[-0.02em] text-[#0f1b3d]">

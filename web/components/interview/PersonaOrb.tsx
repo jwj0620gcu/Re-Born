@@ -23,11 +23,20 @@ function syncDelays(): CSSProperties {
 }
 
 /** AI 페르소나 아바타: 브랜드(블루+앰버)로 빛나는 그라데이션 오브. 은은하게 숨 쉬듯 움직인다. */
-export default function PersonaOrb({ size = 112, thinking = false }: { size?: number; thinking?: boolean }) {
+export default function PersonaOrb({
+  size = 112,
+  thinking = false,
+  still = false,
+}: {
+  size?: number;
+  thinking?: boolean;
+  /** 멈춤: 떠다니기·숨쉬기·안쪽 빛 움직임을 모두 멈춘다 (예: 조사 중에는 스피너만 돌게) */
+  still?: boolean;
+}) {
   const [delays] = useState(syncDelays);
   return (
     <div
-      className={["orb-float", thinking ? "is-thinking" : ""].join(" ")}
+      className={["orb-float", thinking ? "is-thinking" : "", still ? "is-still" : ""].join(" ")}
       style={{ width: size, height: size, ...delays }}
       aria-hidden
     >
@@ -122,6 +131,11 @@ export default function PersonaOrb({ size = 112, thinking = false }: { size?: nu
         @keyframes orbC {
           0%, 100% { transform: translate(0, 0) scale(1); }
           50% { transform: translate(8%, -14%) scale(0.9); }
+        }
+        .is-still,
+        .is-still .persona-orb,
+        .is-still .orb-blob {
+          animation: none;
         }
         @media (prefers-reduced-motion: reduce) {
           .orb-float, .persona-orb, .orb-blob { animation: none !important; }
