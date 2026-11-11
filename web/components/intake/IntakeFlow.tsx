@@ -28,17 +28,6 @@ export default function IntakeFlow() {
   const [interview, setInterview] = useState<InterviewState | null>(null);
   const saveInterview = useCallback((s: InterviewState) => setInterview(s), []);
 
-  function reset() {
-    setRawText("");
-    setFileName("");
-    setPdfFiles([]);
-    setMasks([]);
-    setMaskedText("");
-    setExtracted(null);
-    setQa([]);
-    setInterview(null);
-    setStep("upload");
-  }
 
   switch (step) {
     case "upload":
@@ -108,7 +97,6 @@ export default function IntakeFlow() {
           extracted={extracted}
           qa={qa}
           onBack={() => setStep("interview")}
-          onRestart={reset}
         />
       );
 

@@ -11,7 +11,6 @@ interface ConfirmStepProps {
   extracted: Extracted | null;
   qa: QA[];
   onBack: () => void;
-  onRestart: () => void;
 }
 
 interface Plan {
@@ -57,12 +56,12 @@ function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
 }
 
 /** ⑥ 인터뷰에서 확인한 내용을 "이렇게 조사할게요"로 정리해 보여 주고, 맞으면 조사를 시작한다. */
-export default function ConfirmStep({ extracted, qa, onBack, onRestart }: ConfirmStepProps) {
+export default function ConfirmStep({ extracted, qa, onBack }: ConfirmStepProps) {
   const [started, setStarted] = useState(false);
   const plan = buildPlan(extracted, qa);
 
   if (started) {
-    return <ResearchStep issues={plan.issues} onBack={() => setStarted(false)} onRestart={onRestart} />;
+    return <ResearchStep issues={plan.issues} onBack={() => setStarted(false)} />;
   }
 
   return (

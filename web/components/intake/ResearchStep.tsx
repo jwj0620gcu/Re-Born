@@ -27,11 +27,9 @@ const MESSAGES = [
 export default function ResearchStep({
   issues,
   onBack,
-  onRestart,
 }: {
   issues: string[];
   onBack: () => void;
-  onRestart: () => void;
 }) {
   const [elapsed, setElapsed] = useState(0);
   const [adopted, setAdopted] = useState<Set<string>>(new Set());
@@ -167,17 +165,6 @@ export default function ResearchStep({
               ))}
           </div>
 
-          {done && (
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={onRestart}
-                className="cursor-pointer text-[0.9rem] font-medium text-gray-500 hover:text-gray-700 hover:underline"
-              >
-                새 사건으로 다시 시작
-              </button>
-            </div>
-          )}
         </section>
       </div>
     </StepShell>
