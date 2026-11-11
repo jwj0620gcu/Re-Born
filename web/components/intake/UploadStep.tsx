@@ -222,31 +222,34 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
             또는
             <span className="h-px flex-1 bg-gray-200" />
           </div>
-          <button
-            type="button"
-            onClick={onSkip}
-            className={`group ${OUTLINE_BTN}`}
-          >
-            <svg className="size-[18px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12Z" />
-            </svg>
-            파일 없이 인터뷰 시작하기
-            <span aria-hidden="true" className="transition-transform group-hover:translate-x-0.5">→</span>
-          </button>
+          {/* 이 줄에 "다음 단계"도 둔다 → 두 버튼의 높이(가로 정렬)가 항상 같다 */}
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onSkip}
+              className={`group ${OUTLINE_BTN}`}
+            >
+              <svg className="size-[18px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12Z" />
+              </svg>
+              파일 없이 인터뷰 시작하기
+              <span aria-hidden="true" className="transition-transform group-hover:translate-x-0.5">→</span>
+            </button>
+            {/* 다음 단계 — 넓은 화면: 가로 위치는 상단 "3 분석" 원과 세로 정렬(원 44px + 선 24px, 버튼 폭 152px 기준).
+                top을 주지 않아 세로 위치는 이 줄을 그대로 따른다 */}
+            {items.length > 0 && (
+              <ArrowButton
+                direction="next"
+                label={reading ? "파일 읽는 중" : "다음"}
+                onClick={proceed}
+                disabled={!canProceed}
+                className="lg:absolute lg:right-[calc(clamp(1rem,4vw,2.5rem)+82px)]"
+              />
+            )}
+          </div>
         </div>
       </div>
 
-      {/* 다음 — 넓은 화면은 상단 "3 분석" 원과 세로 정렬(진행 표시: 원 44px + 선 24px 기준), 페이지 오른쪽 아래(스크롤과 함께 움직임), 좁은 화면은 본문 끝 오른쪽 */}
-      {items.length > 0 && (
-        <div className="mt-6 flex justify-end lg:absolute lg:bottom-4 lg:right-[calc(clamp(1rem,4vw,2.5rem)+134px)] lg:mt-0">
-          <ArrowButton
-            direction="next"
-            label={reading ? "파일 읽는 중" : "다음"}
-            onClick={proceed}
-            disabled={!canProceed}
-          />
-        </div>
-      )}
     </StepShell>
   );
 }

@@ -59,3 +59,20 @@ body {
   .evidence-in, .research-msg, .research-ring, .research-skeleton { animation: none; }
 }
 
+/* ── 주요 버튼 호버: 색은 그대로, 살짝 커지면서 둘레에 파란 빛이 번진다 ── */
+.btn-glow {
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease;
+}
+.btn-glow:hover:not(:disabled) {
+  transform: scale(1.05);
+  box-shadow:
+    0 0 0 3px rgb(37 99 235 / 0.18),
+    0 0 26px 6px rgb(37 99 235 / 0.35);
+}
+.btn-glow:active:not(:disabled) {
+  transform: scale(0.98);
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-glow:hover:not(:disabled),
+  .btn-glow:active:not(:disabled) { transform: none; }
+}

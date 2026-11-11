@@ -1,6 +1,13 @@
 "use client";
 
-/** 동그라미 화살표 버튼(← 이전 / → 다음). 서비스의 모든 단계 이동 버튼이 이 하나를 쓴다. */
+import { OUTLINE_BTN } from "./outlineButton";
+
+/**
+ * 단계 이동 버튼("← 이전 단계" / "다음 단계 →"). 서비스의 모든 단계 이동이 이 하나를 쓴다.
+ * 모양은 주요 버튼(OUTLINE_BTN)과 같고, 폭은 152px로 고정한다 —
+ * 하단 줄에서 "다음 단계"를 상단 진행 표시 "3 분석" 원과 세로 정렬하고 좌우 여백을 대칭으로 맞추기 위해서다
+ * (StepShell·UploadStep의 "+82px" 값이 이 폭을 전제로 한다).
+ */
 export default function ArrowButton({
   direction,
   onClick,
@@ -11,7 +18,7 @@ export default function ArrowButton({
   direction: "back" | "next";
   onClick?: () => void;
   disabled?: boolean;
-  /** 스크린리더용 이름. 기본: "이전 단계로" / "다음 단계로" */
+  /** 마우스를 올렸을 때 보이는 설명 (예: "분석하기") */
   label?: string;
   className?: string;
 }) {
@@ -21,13 +28,20 @@ export default function ArrowButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      aria-label={label ?? (next ? "다음 단계로" : "이전 단계로")}
-      title={label ?? (next ? "다음" : "이전")}
-      className={`inline-flex size-12 flex-none cursor-pointer items-center justify-center rounded-full border-[1.5px] border-brand-blue bg-white text-brand-blue shadow-[0_8px_24px_-14px_rgb(37_99_235/0.5)] transition-colors hover:bg-secondary-50 active:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white ${className}`.trim()}
+      title={label}
+      className={`group ${OUTLINE_BTN} w-[152px] flex-none ${className}`.trim()}
     >
-      <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-        <path d={next ? "M5 12h14M13 6l6 6-6 6" : "M19 12H5M11 18l-6-6 6-6"} />
-      </svg>
+      {!next && (
+        <span aria-hidden="true" className="transition-transform group-hover:-translate-x-0.5">
+          ←
+        </span>
+      )}
+      {next ? "다음 단계" : "이전 단계"}
+      {next && (
+        <span aria-hidden="true" className="transition-transform group-hover:translate-x-0.5">
+          →
+        </span>
+      )}
     </button>
   );
 }

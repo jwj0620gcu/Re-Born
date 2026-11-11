@@ -12,9 +12,9 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANTS: Record<Variant, string> = {
-  // 서비스 공통 주요 버튼과 같은 파란 테두리 스타일 (outlineButton.ts)
+  // 서비스 공통 주요 버튼과 같은 파란 바탕 스타일 (outlineButton.ts)
   primary:
-    "border-[1.5px] border-brand-blue bg-white text-brand-blue shadow-[0_8px_24px_-14px_rgb(37_99_235/0.5)] hover:bg-secondary-50 active:bg-secondary-100 disabled:hover:bg-white",
+    "border-[1.5px] border-brand-blue bg-brand-blue text-white shadow-[0_10px_26px_-12px_rgb(37_99_235/0.7)] btn-glow",
   soft: "bg-secondary-50 text-brand-blue hover:bg-secondary-100",
   ghost: "text-brand-blue hover:bg-secondary-50",
 };

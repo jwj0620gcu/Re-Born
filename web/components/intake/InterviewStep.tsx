@@ -95,6 +95,13 @@ export default function InterviewStep({ extracted, onFinish, onBack }: Interview
       current="interview"
       title={null}
       maxWidth={760}
+      arrowFooter
+      backPosition="footer"
+      footer={
+        finished ? (
+          <ArrowButton direction="next" label="인터뷰 마치고 쟁점 정리" onClick={() => onFinish(qa)} />
+        ) : undefined
+      }
       onBack={
         onBack
           ? () => {
@@ -104,7 +111,7 @@ export default function InterviewStep({ extracted, onFinish, onBack }: Interview
           : undefined
       }
     >
-      <div className="flex min-h-[calc(100dvh-150px)] flex-col">
+      <div className="flex min-h-[calc(100dvh-250px)] flex-col">
         {/* 대화 영역 (오브가 위로 떠도 잘리지 않게 상단 여백) */}
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-visible px-1 pt-4">
           {!started ? (
@@ -179,22 +186,12 @@ export default function InterviewStep({ extracted, onFinish, onBack }: Interview
           )}
         </div>
 
-        {/* 하단 고정: 입력창 → 인터뷰가 끝나면 다음 단계 버튼 */}
-        <div className="flex-none pt-3">
-          {finished ? (
-            // 넓은 화면: 다른 단계의 →처럼 상단 "3 분석" 원과 같은 세로선(오른쪽 끝에서 여백+134px)
-            <div className="flex h-12 justify-end">
-              <ArrowButton
-                direction="next"
-                label="인터뷰 마치고 쟁점 정리"
-                onClick={() => onFinish(qa)}
-                className="lg:absolute lg:right-[calc(clamp(1rem,4vw,2.5rem)+134px)]"
-              />
-            </div>
-          ) : (
+        {/* 입력창 — 인터뷰가 끝나면 사라지고, 하단 줄의 "다음 단계"로 넘어간다 */}
+        {!finished && (
+          <div className="flex-none pt-3">
             <Composer value={value} onChange={setValue} placeholder="답변을 입력하세요" onSend={send} />
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </StepShell>
   );

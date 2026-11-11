@@ -52,7 +52,7 @@ export default function StepShell({
   const centered = align === "center";
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-white">
+    <div className="relative flex min-h-dvh flex-col overflow-clip bg-white">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_62%_44%_at_50%_86%,rgb(255_216_96/0.22),rgb(255_216_96/0.08)_46%,transparent_72%)]"
@@ -130,12 +130,12 @@ export default function StepShell({
         >
           {/* 위쪽 동그라미 ← 뒤로 */}
           {onBack && backAt === "top" && (
-            // 넓은 화면: 하단 ←와 같은 가로 위치(왼쪽 끝에서 여백+134px). 세로 자리는 빈 칸으로 유지
-            <div className="mb-2 h-12 self-start">
+            // 넓은 화면: 하단 "이전 단계"와 같은 가로 위치(왼쪽 끝에서 여백+82px). 세로 자리는 빈 칸으로 유지
+            <div className="mb-2 h-[50px] self-start">
               <ArrowButton
                 direction="back"
                 onClick={onBack}
-                className="lg:absolute lg:left-[calc(clamp(1rem,4vw,2.5rem)+134px)]"
+                className="lg:absolute lg:left-[calc(clamp(1rem,4vw,2.5rem)+82px)]"
               />
             </div>
           )}
@@ -176,9 +176,9 @@ export default function StepShell({
           <div
             className={[
               "mx-auto flex w-full items-center justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4",
-              // 진행 표시 기준: 원 44px + 선 24px → "3 분석" 원 중심이 오른쪽 여백에서 158px, 48px 버튼이면 오른쪽 끝은 134px.
-              // ←도 왼쪽에서 같은 거리에 둬서 좌우 여백을 맞춘다.
-              arrowFooter ? "lg:px-[calc(clamp(1rem,4vw,2.5rem)+134px)]" : "",
+              // 진행 표시 기준: 원 44px + 선 24px → "3 분석" 원 중심이 오른쪽 여백에서 158px, 152px 버튼(ArrowButton)이면 오른쪽 끝은 82px.
+              // "이전 단계"도 왼쪽에서 같은 거리에 둬서 좌우 여백을 맞춘다.
+              arrowFooter ? "lg:px-[calc(clamp(1rem,4vw,2.5rem)+82px)]" : "",
             ].join(" ")}
             style={arrowFooter ? undefined : { maxWidth }}
           >
