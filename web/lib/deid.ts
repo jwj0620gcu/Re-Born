@@ -284,7 +284,9 @@ async function readPdfText(
       };
     }
     return { supported: true, text: out };
-  } catch {
+  } catch (err) {
+    // 원인 파악용: 실제 오류를 브라우저 콘솔에 남긴다 (파일 이름·내용은 남기지 않음 — 개인정보가 있을 수 있음)
+    console.warn("[readPdfText] PDF 읽기 실패:", err);
     return {
       supported: false,
       text: "",
