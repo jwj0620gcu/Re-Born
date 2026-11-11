@@ -1,0 +1,233 @@
+"use client";
+
+import { useRef, useState } from "react";
+import StepShell from "./StepShell";
+import Button from "@/components/ui/Button";
+import { readFileText } from "@/lib/deid";
+
+interface UploadStepProps {
+  onText: (text: string, fileName: string, files: File[]) => void;
+  onSkip: () => void;
+}
+
+const MAX_BYTES = 25 * 1024 * 1024; // 25MB
+
+interface Item {
+  id: string;
+  name: string;
+  size: number;
+  status: "reading" | "ready" | "error";
+  pct: number;
+  text: string;
+  file?: File;
+  reason?: string;
+}
+
+function fmtSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function PdfBadge() {
+  return (
+    <span className="flex size-9 flex-none items-center justify-center rounded-lg bg-secondary-50 text-[0.62rem] font-extrabold tracking-tight text-secondary-700">
+      PDF
+    </span>
+  );
+}
+
+/** ① 파일 업로드(메인). PDF를 브라우저에서 읽어 리스트로 보여주고, 다 읽으면 '다음'으로 넘어간다. */
+export default function UploadStep({ onText, onSkip }: UploadStepProps) {
+  const [drag, setDrag] = useState(false);
+  const [items, setItems] = useState<Item[]>([]);
+  const pickRef = useRef<HTMLInputElement>(null);
+
+  function patch(id: string, next: Partial<Item>) {
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...next } : it)));
+  }
+
+  async function addFiles(files: File[]) {
+    for (const file of files) {
+      const id = `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      if (file.size > MAX_BYTES) {
+        setItems((prev) => [
+          ...prev,
+          { id, name: file.name, size: file.size, status: "error", pct: 0, text: "", reason: "파일이 25MB를 넘어요." },
+        ]);
+        continue;
+      }
+      setItems((prev) => [...prev, { id, name: file.name, size: file.size, status: "reading", pct: 0, text: "", file }]);
+      const res = await readFileText(file, (pct) => patch(id, { pct }));
+      if (res.supported) patch(id, { status: "ready", pct: 100, text: res.text });
+      else patch(id, { status: "error", reason: res.reason ?? "이 파일은 처리할 수 없어요." });
+    }
+  }
+
+  const ready = items.filter((i) => i.status === "ready");
+  const reading = items.some((i) => i.status === "reading");
+  const canProceed = ready.length > 0 && !reading;
+
+  function proceed() {
+    if (!canProceed) return;
+    const text = ready.map((i) => i.text).join("\n\n");
+    const name = ready.length === 1 ? ready[0].name : `${ready.length}개 문서`;
+    const pdfFiles = ready.map((i) => i.file).filter((f): f is File => !!f);
+    onText(text, name, pdfFiles);
+  }
+
+  return (
+    <StepShell
+      current="upload"
+      hero
+      align="center"
+      maxWidth={640}
+      title={
+        <>
+          COI 조사에 도움이 되는 <strong>파일을 보내주세요!</strong>
+        </>
+      }
+      subtitle="사건 경위서, 상담 기록, 기존 서면 등 관련 자료를 올려주시면 내용을 정리하고, 조사에 필요한 질문을 이어갈게요."
+      footer={
+        items.length > 0 ? (
+          <Button onClick={proceed} disabled={!canProceed}>
+            {reading ? "읽는 중…" : "다음 →"}
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4 text-left">
+        {/* 드롭존 */}
+        <div
+          className={[
+            "overflow-hidden rounded-2xl border bg-white transition-all duration-200",
+            drag
+              ? "border-secondary-600 shadow-[0_12px_40px_-12px_rgb(37_99_235/0.35)]"
+              : "border-secondary-200 shadow-[0_10px_40px_-18px_rgb(15_27_61/0.18)]",
+          ].join(" ")}
+          onDragEnter={(e) => {
+            e.preventDefault();
+            setDrag(true);
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDrag(true);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            setDrag(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDrag(false);
+            addFiles(Array.from(e.dataTransfer.files));
+          }}
+        >
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => pickRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") pickRef.current?.click();
+            }}
+            className={[
+              "flex cursor-pointer flex-col items-center justify-center gap-3 px-8 py-12 text-center transition-colors",
+              drag ? "bg-secondary-50" : "hover:bg-secondary-50/40",
+            ].join(" ")}
+          >
+            <span className="flex size-12 items-center justify-center rounded-xl bg-secondary-50 text-secondary-600">
+              <svg className="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 16V8m0 0-3 3m3-3 3 3" />
+                <path d="M20 16.5A4.5 4.5 0 0 0 17.5 8h-1.3A7 7 0 1 0 4 14.9" />
+              </svg>
+            </span>
+            <p className="text-[1rem] font-bold text-[#0f1b3d]">
+              <span className="text-secondary-600">클릭해서 올리기</span> 또는 끌어다 놓기
+            </p>
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-[0.78rem] font-medium text-gray-500">
+            <span>지원 형식: PDF</span>
+            <span>최대 크기: 25MB</span>
+          </div>
+        </div>
+
+        <input
+          ref={pickRef}
+          type="file"
+          hidden
+          multiple
+          accept=".pdf,application/pdf"
+          onChange={(e) => {
+            addFiles(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
+
+        {/* 파일 리스트 */}
+        {items.length > 0 && (
+          <ul className="flex flex-col gap-2">
+            {items.map((it) => {
+              const err = it.status === "error";
+              return (
+                <li
+                  key={it.id}
+                  className={[
+                    "flex items-center gap-3 rounded-xl border px-3 py-2.5",
+                    err ? "border-amber-200 bg-amber-50" : "border-gray-200 bg-white",
+                  ].join(" ")}
+                >
+                  <PdfBadge />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[0.9rem] font-semibold text-[#0f1b3d]">{it.name}</p>
+                    <p className={["truncate text-[0.78rem]", err ? "text-amber-700" : "text-gray-500"].join(" ")}>
+                      {err
+                        ? it.reason
+                        : it.status === "reading"
+                          ? `${fmtSize(it.size)} · ${it.pct}% 읽는 중`
+                          : `${fmtSize(it.size)} · 준비됨`}
+                    </p>
+                  </div>
+                  {it.status === "reading" ? (
+                    <svg className="size-5 flex-none animate-spin text-secondary-500" viewBox="0 0 24 24" fill="none">
+                      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
+                      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                    </svg>
+                  ) : it.status === "ready" ? (
+                    <svg className="size-5 flex-none text-secondary-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="m20 6-11 11-5-5" />
+                    </svg>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setItems((prev) => prev.filter((x) => x.id !== it.id))}
+                    className="flex-none cursor-pointer rounded-md px-1 text-gray-300 hover:text-gray-600"
+                    aria-label="제거"
+                  >
+                    ×
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {/* 개인정보 안내 — 짧고 정직하게 */}
+        <p className="inline-flex items-center justify-center gap-2 text-center text-[0.84rem] font-medium text-secondary-700">
+          <svg className="size-4 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+          </svg>
+          서버·AI로 보내기 전에 브라우저에서 개인정보를 마스킹합니다
+        </p>
+
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={onSkip}
+            className="cursor-pointer text-[0.9rem] font-medium text-secondary-700/80 underline-offset-2 hover:text-secondary-700 hover:underline"
+          >
+            파일 없이 인터뷰 시작하기 →
+          </button>
+        </div>
+      </div>
+    </StepShell>
+  );
+}
