@@ -25,11 +25,11 @@ export default function ConfirmStep({ extracted, adoptedIssues, qa, onBack, onRe
       <StepShell current="confirm" title={<><strong>쟁점을 확정</strong>했어요</>} maxWidth={640}>
         <div className="flex flex-col gap-4">
           <div className="rounded-2xl border border-secondary-100 bg-secondary-50/60 p-5">
-            <p className="mb-3 text-[0.9rem] font-bold text-secondary-800">조사 에이전트에 전달할 쟁점</p>
+            <p className="mb-3 text-[0.9rem] font-bold text-brand-blue">조사 에이전트에 전달할 쟁점</p>
             <ul className="flex flex-col gap-1.5">
               {issues.map((it, i) => (
                 <li key={i} className="flex gap-2 text-[0.92rem] text-gray-800">
-                  <span className="text-secondary-500">{i + 1}.</span>
+                  <span className="text-brand-blue">{i + 1}.</span>
                   {it}
                 </li>
               ))}
@@ -70,7 +70,7 @@ export default function ConfirmStep({ extracted, adoptedIssues, qa, onBack, onRe
         <ul className="flex flex-col gap-2">
           {issues.map((it, i) => (
             <li key={i} className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2">
-              <span className="flex-none text-[0.85rem] font-bold text-secondary-500">{i + 1}</span>
+              <span className="flex-none text-[0.85rem] font-bold text-brand-blue">{i + 1}</span>
               <input
                 value={it}
                 onChange={(e) => setIssues(issues.map((x, j) => (j === i ? e.target.value : x)))}
@@ -104,7 +104,7 @@ export default function ConfirmStep({ extracted, adoptedIssues, qa, onBack, onRe
               }
             }}
             placeholder="조사할 쟁점 추가 (예: 가나 경찰의 가정폭력 피해자 보호 실태)"
-            className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[0.9rem] text-gray-700 placeholder:text-gray-400 focus:border-secondary-500 focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[0.9rem] text-gray-700 placeholder:text-gray-400 focus:border-brand-blue focus:outline-none"
           />
           <button
             type="button"

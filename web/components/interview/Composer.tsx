@@ -37,9 +37,9 @@ export default function Composer({
 
   const composerClass = [
     "relative flex items-center gap-2 rounded-[14px] border py-2 pl-[1.1rem] pr-2 transition-[border-color,box-shadow,background] duration-150",
-    "focus-within:border-secondary-500 focus-within:shadow-[0_0_0_3px_rgb(59_130_246/0.12)]",
+    "focus-within:border-brand-blue focus-within:shadow-[0_0_0_3px_rgb(37_99_235/0.12)]",
     drag
-      ? "border-dashed border-secondary-600 bg-secondary-50"
+      ? "border-dashed border-brand-blue bg-secondary-50"
       : "border-gray-200 bg-gray-100/80",
   ].join(" ");
 
@@ -91,7 +91,7 @@ export default function Composer({
           type="button"
           aria-label="보내기"
           onClick={() => onSend(value)}
-          className="inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-[11px] border-0 bg-secondary-600 text-white transition-colors hover:bg-secondary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-600"
+          className="inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-[11px] border-0 bg-brand-blue text-white transition-colors hover:bg-secondary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
         >
           <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M22 2 11 13" />

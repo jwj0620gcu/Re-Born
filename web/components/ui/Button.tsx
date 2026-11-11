@@ -14,9 +14,9 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const VARIANTS: Record<Variant, string> = {
   // 레퍼런스의 파란 알약형 'Next' 버튼
   primary:
-    "bg-secondary-600 text-white shadow-[0_10px_26px_-10px_rgb(37_99_235/0.6)] hover:bg-secondary-700 active:bg-secondary-800",
-  soft: "bg-secondary-50 text-secondary-700 hover:bg-secondary-100",
-  ghost: "text-secondary-700 hover:bg-secondary-50",
+    "bg-brand-blue text-white shadow-[0_10px_26px_-10px_rgb(37_99_235/0.6)] hover:bg-secondary-700 active:bg-secondary-800",
+  soft: "bg-secondary-50 text-brand-blue hover:bg-secondary-100",
+  ghost: "text-brand-blue hover:bg-secondary-50",
 };
 
 const SIZES: Record<Size, string> = {
@@ -36,7 +36,7 @@ export default function Button({
     <button
       className={[
         "inline-flex cursor-pointer items-center justify-center gap-2 rounded-full font-bold transition-colors",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-600",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue",
         "disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none",
         SIZES[size],
         VARIANTS[variant],

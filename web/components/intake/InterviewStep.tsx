@@ -97,11 +97,11 @@ export default function InterviewStep({ extracted, onFinish }: InterviewStepProp
             /* 히어로: AI 페르소나 오브가 먼저 말을 건다 */
             <div className="flex flex-1 flex-col items-center justify-center text-center">
               <PersonaOrb size={132} />
-              <p className="mt-9 text-[0.9rem] font-semibold tracking-wide text-secondary-500">COI 리서치 어시스턴트</p>
+              <p className="mt-9 text-[0.9rem] font-semibold tracking-wide text-brand-blue">COI 리서치 어시스턴트</p>
               <h2 className="mt-3 text-[clamp(1.5rem,3.6vw,2.2rem)] font-thin leading-[1.3] tracking-[-0.04em] text-[#0f1b3d] [word-break:keep-all]">
                 자료를 다 읽었어요.
                 <br />
-                이제 함께 <strong className="font-bold text-secondary-600">쟁점을 좁혀</strong>볼게요.
+                이제 함께 <strong className="font-bold text-brand-blue">쟁점을 좁혀</strong>볼게요.
               </h2>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
               <div className="msg-in mt-7 flex w-full flex-col items-start text-left">
@@ -154,7 +154,7 @@ export default function InterviewStep({ extracted, onFinish }: InterviewStepProp
                 }
                 return (
                   <div key={i} className={["flex justify-end", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
-                    <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-secondary-600 px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
+                    <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-brand-blue px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
                       {m.text}
                     </div>
                   </div>
@@ -171,7 +171,7 @@ export default function InterviewStep({ extracted, onFinish }: InterviewStepProp
             <button
               type="button"
               onClick={() => onFinish(qa)}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-secondary-600 px-5 py-3.5 text-[1rem] font-bold text-white transition-colors hover:bg-secondary-700"
+              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-brand-blue px-5 py-3.5 text-[1rem] font-bold text-white transition-colors hover:bg-secondary-700"
             >
               인터뷰 마치고 쟁점 정리 →
             </button>

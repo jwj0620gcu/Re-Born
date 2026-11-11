@@ -79,7 +79,7 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
               onChange={(e) => setTerm(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && addManual()}
               placeholder="더 가릴 항목 입력"
-              className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[0.88rem] text-gray-700 placeholder:text-gray-400 focus:border-secondary-500 focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[0.88rem] text-gray-700 placeholder:text-gray-400 focus:border-brand-blue focus:outline-none"
             />
             <button
               type="button"
@@ -126,7 +126,7 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
                         "flex-none cursor-pointer text-[0.78rem] font-medium transition-colors",
                         m.enabled
                           ? "text-red-400 hover:text-red-600"
-                          : "text-secondary-600 hover:text-secondary-700",
+                          : "text-brand-blue hover:text-secondary-700",
                       ].join(" ")}
                     >
                       {m.enabled ? "해제" : "다시 가리기"}
@@ -137,7 +137,7 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
                       className={[
                         "flex size-7 flex-none items-center justify-center rounded-full transition-colors",
                         checked
-                          ? "mask-pop bg-secondary-600 text-white shadow-[0_4px_12px_-3px_rgb(37_99_235/0.6)]"
+                          ? "mask-pop bg-brand-blue text-white shadow-[0_4px_12px_-3px_rgb(37_99_235/0.6)]"
                           : m.enabled
                             ? "border-2 border-gray-200"
                             : "bg-gray-200",

@@ -25,10 +25,10 @@ export default function PersonaOrb({ size = 112, thinking = false }: { size?: nu
           height: 100%;
           border-radius: 9999px;
           overflow: hidden;
-          background: radial-gradient(circle at 42% 34%, #ffffff 0%, #c7d2fe 34%, #818cf8 64%, #6366f1 100%);
+          background: radial-gradient(circle at 42% 34%, #ffffff 0%, #dbeafe 34%, #60a5fa 64%, #2563eb 100%);
           box-shadow:
-            0 22px 55px -12px rgb(79 70 229 / 0.55),
-            0 6px 18px -6px rgb(245 158 11 / 0.4);
+            0 22px 55px -12px rgb(37 99 235 / 0.5),
+            0 6px 18px -6px rgb(255 216 96 / 0.55);
           animation: orbBreath 6s ease-in-out infinite;
         }
         .orb-blob {
@@ -41,7 +41,7 @@ export default function PersonaOrb({ size = 112, thinking = false }: { size?: nu
           left: 6%;
           width: 66%;
           height: 66%;
-          background: radial-gradient(circle, rgb(167 139 250 / 0.95), transparent 64%);
+          background: radial-gradient(circle, rgb(147 197 253 / 0.95), transparent 64%);
           animation: orbA 7s ease-in-out infinite;
         }
         .orb-blob-b {
@@ -49,7 +49,7 @@ export default function PersonaOrb({ size = 112, thinking = false }: { size?: nu
           bottom: -2%;
           width: 64%;
           height: 64%;
-          background: radial-gradient(circle, rgb(251 146 60 / 0.95), rgb(251 191 36 / 0.5) 42%, transparent 68%);
+          background: radial-gradient(circle, rgb(255 216 96 / 0.95), rgb(255 216 96 / 0.45) 42%, transparent 68%);
           animation: orbB 8s ease-in-out infinite;
         }
         .orb-blob-c {

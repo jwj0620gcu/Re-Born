@@ -79,7 +79,7 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone }: AnalyzeSt
               className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-4 py-3 text-[0.95rem] shadow-[0_1px_2px_rgb(15_23_42/0.03)] motion-safe:animate-[fadeIn_0.3s_ease]"
             >
               {done ? (
-                <svg className="size-5 flex-none text-secondary-600 motion-safe:animate-[pop_0.25s_ease]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <svg className="size-5 flex-none text-brand-blue motion-safe:animate-[pop_0.25s_ease]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                   <path d="m20 6-11 11-5-5" />
                 </svg>
               ) : (

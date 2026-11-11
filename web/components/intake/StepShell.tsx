@@ -46,33 +46,57 @@ export default function StepShell({
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-white">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_62%_44%_at_50%_86%,rgb(255_212_102/0.22),rgb(255_224_130/0.08)_46%,transparent_72%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_62%_44%_at_50%_86%,rgb(255_216_96/0.22),rgb(255_216_96/0.08)_46%,transparent_72%)]"
       />
 
       {/* 진행 표시 */}
       <header className="relative z-[1] flex items-center justify-between gap-4 px-[clamp(1rem,4vw,2.5rem)] pt-5">
         <BrandMark className="!w-[128px]" />
-        <ol className="flex items-center gap-1.5 text-[0.72rem] font-medium">
+        <ol aria-label="진행 단계" className="flex items-start">
           {STEPS.map((s, i) => {
             const done = i < currentIdx;
             const active = i === currentIdx;
+            const reached = done || active;
             return (
-              <li key={s.key} className="flex items-center gap-1.5">
-                <span
-                  className={[
-                    "inline-flex items-center gap-1 rounded-full px-2 py-1 transition-colors",
-                    active
-                      ? "bg-secondary-600 text-white"
-                      : done
-                        ? "bg-secondary-50 text-secondary-700"
-                        : "bg-gray-100 text-gray-400",
-                  ].join(" ")}
-                >
-                  <span className="hidden sm:inline">{s.label}</span>
-                  <span className="sm:hidden">{i + 1}</span>
-                </span>
+              <li
+                key={s.key}
+                aria-current={active ? "step" : undefined}
+                className="flex items-start"
+              >
+                <div className="flex w-9 flex-col items-center gap-1 sm:w-11">
+                  <span
+                    className={[
+                      "flex size-7 items-center justify-center rounded-full border-2 text-[0.78rem] font-bold tabular-nums transition-all duration-300",
+                      active
+                        ? "border-brand-blue bg-brand-yellow text-brand-blue shadow-[0_0_0_4px_rgb(37_99_235/0.14)]"
+                        : done
+                          ? "border-brand-blue bg-brand-yellow/45 text-brand-blue"
+                          : "border-gray-300 bg-white text-gray-400",
+                    ].join(" ")}
+                  >
+                    {i + 1}
+                  </span>
+                  <span
+                    className={[
+                      "hidden whitespace-nowrap text-[0.68rem] font-medium sm:block",
+                      active
+                        ? "text-brand-blue"
+                        : reached
+                          ? "text-brand-blue/70"
+                          : "text-gray-400",
+                    ].join(" ")}
+                  >
+                    {s.label}
+                  </span>
+                </div>
                 {i < STEPS.length - 1 && (
-                  <span className={done ? "text-secondary-300" : "text-gray-300"}>·</span>
+                  <span
+                    aria-hidden="true"
+                    className={[
+                      "mt-[13px] h-[2px] w-4 rounded-full transition-colors duration-300 sm:w-6",
+                      done ? "bg-brand-blue" : "bg-gray-200",
+                    ].join(" ")}
+                  />
                 )}
               </li>
             );
@@ -99,7 +123,7 @@ export default function StepShell({
           <div className={hero ? "mb-8" : "mb-6"}>
             <h1
               className={[
-                "font-thin [word-break:keep-all] [&_strong]:font-bold [&_strong]:text-secondary-600",
+                "font-thin [word-break:keep-all] [&_strong]:font-bold [&_strong]:text-brand-blue",
                 hero
                   ? "text-[clamp(1.9rem,5vw,2.9rem)] leading-[1.22] tracking-[-0.045em] text-[#0f1b3d]"
                   : "text-[clamp(1.4rem,3.4vw,2rem)] leading-[1.3] tracking-[-0.04em] text-[#0f1b3d]",
@@ -167,7 +191,7 @@ export function PrimaryButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-secondary-600 px-5 py-2.5 text-[0.95rem] font-bold text-white transition-colors hover:bg-secondary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-600 disabled:cursor-not-allowed disabled:opacity-40"
+      className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-brand-blue px-5 py-2.5 text-[0.95rem] font-bold text-white transition-colors hover:bg-secondary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-40"
     >
       {children}
     </button>

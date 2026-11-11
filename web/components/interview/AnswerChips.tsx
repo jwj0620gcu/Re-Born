@@ -19,7 +19,7 @@ export default function AnswerChips({ label, options, onPick }: AnswerChipsProps
             key={opt}
             type="button"
             onClick={() => onPick(opt)}
-            className="cursor-pointer rounded-[0.625rem] border border-gray-200 bg-white px-4 py-[0.85rem] text-left text-[0.95rem] leading-[1.4] text-gray-700 transition-colors [word-break:keep-all] hover:border-secondary-100 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-600"
+            className="cursor-pointer rounded-[0.625rem] border border-gray-200 bg-white px-4 py-[0.85rem] text-left text-[0.95rem] leading-[1.4] text-gray-700 transition-colors [word-break:keep-all] hover:border-secondary-100 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
           >
             {opt}
           </button>

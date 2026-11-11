@@ -9,7 +9,7 @@ export default function FilePill({ name, status = "비식별 대기", onRemove }
   return (
     <li className="inline-flex max-w-full items-center gap-2 rounded-full border border-gray-200 bg-white py-[0.3rem] pl-[0.8rem] pr-[0.4rem] text-[0.82rem] text-gray-700">
       <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{name}</span>
-      <em className="flex-none rounded-full bg-[#fef3c7] px-2 py-[0.05rem] text-[0.72rem] not-italic text-[#b45309]">
+      <em className="flex-none rounded-full bg-brand-yellow/35 px-2 py-[0.05rem] text-[0.72rem] not-italic text-[#4b4a48]">
         {status}
       </em>
       <button

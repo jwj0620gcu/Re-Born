@@ -30,7 +30,7 @@ function fmtSize(bytes: number): string {
 
 function PdfBadge() {
   return (
-    <span className="flex size-9 flex-none items-center justify-center rounded-lg bg-secondary-50 text-[0.62rem] font-extrabold tracking-tight text-secondary-700">
+    <span className="flex size-9 flex-none items-center justify-center rounded-lg bg-secondary-50 text-[0.62rem] font-extrabold tracking-tight text-brand-blue">
       PDF
     </span>
   );
@@ -101,7 +101,7 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
           className={[
             "overflow-hidden rounded-2xl border bg-white transition-all duration-200",
             drag
-              ? "border-secondary-600 shadow-[0_12px_40px_-12px_rgb(37_99_235/0.35)]"
+              ? "border-brand-blue shadow-[0_12px_40px_-12px_rgb(37_99_235/0.35)]"
               : "border-secondary-200 shadow-[0_10px_40px_-18px_rgb(15_27_61/0.18)]",
           ].join(" ")}
           onDragEnter={(e) => {
@@ -134,14 +134,14 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
               drag ? "bg-secondary-50" : "hover:bg-secondary-50/40",
             ].join(" ")}
           >
-            <span className="flex size-12 items-center justify-center rounded-xl bg-secondary-50 text-secondary-600">
+            <span className="flex size-12 items-center justify-center rounded-xl bg-secondary-50 text-brand-blue">
               <svg className="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 16V8m0 0-3 3m3-3 3 3" />
                 <path d="M20 16.5A4.5 4.5 0 0 0 17.5 8h-1.3A7 7 0 1 0 4 14.9" />
               </svg>
             </span>
             <p className="text-[1rem] font-bold text-[#0f1b3d]">
-              <span className="text-secondary-600">클릭해서 올리기</span> 또는 끌어다 놓기
+              <span className="text-brand-blue">클릭해서 올리기</span> 또는 끌어다 놓기
             </p>
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-[0.78rem] font-medium text-gray-500">
@@ -187,12 +187,12 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
                     </p>
                   </div>
                   {it.status === "reading" ? (
-                    <svg className="size-5 flex-none animate-spin text-secondary-500" viewBox="0 0 24 24" fill="none">
+                    <svg className="size-5 flex-none animate-spin text-brand-blue" viewBox="0 0 24 24" fill="none">
                       <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
                       <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                     </svg>
                   ) : it.status === "ready" ? (
-                    <svg className="size-5 flex-none text-secondary-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <svg className="size-5 flex-none text-brand-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                       <path d="m20 6-11 11-5-5" />
                     </svg>
                   ) : null}
@@ -211,7 +211,7 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
         )}
 
         {/* 개인정보 안내 — 짧고 정직하게 */}
-        <p className="inline-flex items-center justify-center gap-2 text-center text-[0.84rem] font-medium text-secondary-700">
+        <p className="inline-flex items-center justify-center gap-2 text-center text-[0.84rem] font-medium text-brand-blue">
           <svg className="size-4 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
           </svg>
@@ -222,7 +222,7 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
           <button
             type="button"
             onClick={onSkip}
-            className="cursor-pointer text-[0.9rem] font-medium text-secondary-700/80 underline-offset-2 hover:text-secondary-700 hover:underline"
+            className="cursor-pointer text-[0.9rem] font-medium text-brand-blue/80 underline-offset-2 hover:text-brand-blue hover:underline"
           >
             파일 없이 인터뷰 시작하기 →
           </button>

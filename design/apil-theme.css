@@ -42,12 +42,15 @@
   --color-secondary-700: #1d4ed8;
   --color-secondary-800: #1e40af;
   --color-secondary-main: #3b82f6;
+  /* 핵심 브랜드 2색: 로고 노랑 + 메인 제목 강조 파랑 */
+  --color-brand-yellow: #ffd860;
+  --color-brand-blue: #2563eb;
   --color-secondary-light: #93c5fd;
   --color-secondary-lighter: #dbeafe;
   --color-secondary-lightest: #eff6ff;
 
   /* 포인트색: 노랑 (드물게 사용) */
-  --color-primary-main: #ffd466;
+  --color-primary-main: #ffd860; /* APIL 로고 노랑 (로고 PNG에서 추출) */
   --color-primary-light: #fee59a;
   --color-primary-darker: #c6a606;
   --color-primary-contrast: #1f2937;
