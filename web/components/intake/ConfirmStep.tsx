@@ -3,6 +3,7 @@
 import { useState } from "react";
 import StepShell, { PrimaryButton } from "./StepShell";
 import { SOFT_BTN } from "@/components/ui/outlineButton";
+import ResearchStep from "./ResearchStep";
 import type { Extracted } from "@/lib/deid";
 
 interface ConfirmStepProps {
@@ -22,42 +23,7 @@ export default function ConfirmStep({ extracted, adoptedIssues, qa, onBack, onRe
   const [started, setStarted] = useState(false);
 
   if (started) {
-    return (
-      <StepShell current="confirm" title={<><strong>쟁점을 확정</strong>했어요</>} maxWidth={640}>
-        <div className="flex flex-col gap-4">
-          <div className="rounded-2xl border border-secondary-100 bg-secondary-50/60 p-5">
-            <p className="mb-3 text-[0.9rem] font-bold text-brand-blue">조사 에이전트에 전달할 쟁점</p>
-            {issues.length > 0 ? (
-              <ul className="flex flex-col gap-1.5">
-                {issues.map((it, i) => (
-                  <li key={i} className="flex gap-2 text-[0.92rem] text-gray-800">
-                    <span className="text-brand-blue">{i + 1}.</span>
-                    {it}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-[0.9rem] text-gray-600">
-                따로 정한 쟁점 없이 시작해요. 인터뷰에서 확인한 내용을 바탕으로 조사해요.
-              </p>
-            )}
-          </div>
-          <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[0.86rem] leading-relaxed text-amber-900">
-            확정한 쟁점을 조사 에이전트로 넘길 준비가 됐어요. 실제 COI 조사 실행(발견·수집·근거 카드)은 조사 에이전트
-            백엔드가 연결되면 이어집니다. — 현재는 그 전 단계까지 구현돼 있어요.
-          </p>
-          <div>
-            <button
-              type="button"
-              onClick={onRestart}
-              className="cursor-pointer text-[0.9rem] font-medium text-gray-500 hover:text-gray-700 hover:underline"
-            >
-              새 사건으로 다시 시작
-            </button>
-          </div>
-        </div>
-      </StepShell>
-    );
+    return <ResearchStep issues={issues} onBack={() => setStarted(false)} onRestart={onRestart} />;
   }
 
   return (
