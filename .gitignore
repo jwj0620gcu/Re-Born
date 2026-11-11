@@ -1,0 +1,19 @@
+# 사건자료와 정답셋은 어떤 경우에도 커밋하지 않는다 (비식별 전 원본·실명 포함)
+cases/
+eval/
+input/
+reports/
+
+# 파이썬/가상환경
+.venv/
+__pycache__/
+*.pyc
+
+# OS/에디터
+.DS_Store
+
+# 웹 빌드 산출물 (web/.gitignore도 함께 적용)
+web/node_modules/
+web/.next/
+web/out/
+*.tsbuildinfo
