@@ -1,0 +1,346 @@
+/*
+ * 공익법센터 어필(apil.or.kr) 디자인 테마 — Tailwind CSS v4
+ *
+ * 사용법 (앱의 전역 CSS):
+ *   @import "tailwindcss";
+ *   @import "../design/apil-theme.css";   // 경로는 앱 위치에 맞게 조정
+ *
+ * 폰트: design/fonts/*.woff2 를 앱의 public/fonts/ 로 복사한다.
+ * 값의 출처: apil.or.kr 프로덕션 CSS (Tailwind 3.0.23 빌드 결과) 역추출.
+ * [접근성 조정] 표시가 있는 값은 어필 원본이 WCAG AA(4.5:1) 미달이라 바꾼 것이다.
+ */
+
+@font-face { font-family: "Spoqa Han Sans Neo"; font-weight: 100; font-display: swap; src: url("/fonts/SpoqaHanSansNeo-Thin.woff2") format("woff2"); }
+@font-face { font-family: "Spoqa Han Sans Neo"; font-weight: 300; font-display: swap; src: url("/fonts/SpoqaHanSansNeo-Light.woff2") format("woff2"); }
+@font-face { font-family: "Spoqa Han Sans Neo"; font-weight: 400; font-display: swap; src: url("/fonts/SpoqaHanSansNeo-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Spoqa Han Sans Neo"; font-weight: 500; font-display: swap; src: url("/fonts/SpoqaHanSansNeo-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Spoqa Han Sans Neo"; font-weight: 700; font-display: swap; src: url("/fonts/SpoqaHanSansNeo-Bold.woff2") format("woff2"); }
+
+@theme {
+  --font-sans: "Spoqa Han Sans Neo", sans-serif;
+
+  /* 무채색: 어필의 gray는 Tailwind slate 값이다 */
+  --color-gray-50: #f8fafc;
+  --color-gray-100: #f1f5f9;
+  --color-gray-200: #e2e8f0;
+  --color-gray-300: #cbd5e1;
+  --color-gray-400: #94a3b8;
+  --color-gray-500: #64748b;
+  --color-gray-600: #475569;
+  --color-gray-700: #334155;
+  --color-gray-800: #1e293b;
+  --color-gray-900: #0f172a;
+
+  /* 주 강조색: 파랑 */
+  --color-secondary-50: #eff6ff;
+  --color-secondary-100: #dbeafe;
+  --color-secondary-200: #bfdbfe;
+  --color-secondary-300: #93c5fd;
+  --color-secondary-400: #60a5fa;
+  --color-secondary-500: #3b82f6;
+  --color-secondary-600: #2563eb;
+  --color-secondary-700: #1d4ed8;
+  --color-secondary-800: #1e40af;
+  --color-secondary-main: #3b82f6;
+  --color-secondary-light: #93c5fd;
+  --color-secondary-lighter: #dbeafe;
+  --color-secondary-lightest: #eff6ff;
+
+  /* 포인트색: 노랑 (드물게 사용) */
+  --color-primary-main: #ffd466;
+  --color-primary-light: #fee59a;
+  --color-primary-darker: #c6a606;
+  --color-primary-contrast: #1f2937;
+  /* 아래 4개는 값만 어필 CSS에서 확인했고 이름은 임의로 붙였다 */
+  --color-primary-lightest: #fffbeb;
+  --color-primary-lighter: #fef3c8;
+  --color-primary-dark: #e5c006;
+  --color-primary-deep: #99590a;
+
+  /* 어필 커스텀 글자 크기 */
+  --text-2base: 1.1rem;
+  --text-2base--line-height: 1.4;
+  --text-2lg: 1.225rem;
+  --text-2lg--line-height: 1.7;
+  --text-1\.5xl: 1.3rem;
+  --text-1\.5xl--line-height: 1.4;
+  --text-2\.5xl: 1.625rem;
+  --text-2\.5xl--line-height: 1.4;
+  --text-3xl--line-height: 1.45;
+  --text-4xl--line-height: 1.3;
+  --leading-more-snug: 1.4;
+
+  /* 레이아웃 */
+  --container-site-layout: 80rem;
+  --container-standard-page: 64rem;
+  --spacing-nav: 80px;
+  --spacing-mobile-nav: 64px;
+  --breakpoint-3xl: 120rem;
+}
+
+@layer base {
+  html {
+    color: var(--color-gray-700);
+  }
+}
+
+@layer components {
+  /* ── 제목 ─────────────────────────────── */
+  .hero-header-title {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    font-size: 2.1rem;
+    font-weight: 100;
+    line-height: 1.375;
+    letter-spacing: -0.05em;
+    @media (min-width: 40rem) { font-size: 3rem; }
+    & strong { font-weight: 700; color: var(--color-secondary-500); }
+  }
+  .hero-header-description {
+    font-size: 1.125rem;
+    font-weight: 300;
+    line-height: 1.5;
+    letter-spacing: -0.025em;
+    @media (min-width: 80rem) { font-size: 1.3rem; }
+  }
+  .section-title {
+    word-break: keep-all;
+    font-size: 2.25rem;
+    font-weight: 100;
+    line-height: 1.35;
+    letter-spacing: -0.05em;
+    color: var(--color-gray-700);
+    & strong { font-weight: 700; }
+  }
+  .section-long-title {
+    word-break: keep-all;
+    max-width: 42rem;
+    margin-inline: auto;
+    font-size: 2.1rem;
+    font-weight: 100;
+    line-height: 1.5;
+    letter-spacing: -0.05em;
+    color: var(--color-gray-700);
+    & strong { font-weight: 700; color: var(--color-secondary-500); }
+  }
+  .standard-page-section-title {
+    word-break: keep-all;
+    font-size: 2.1rem;
+    font-weight: 100;
+    line-height: 1.4;
+    letter-spacing: -0.05em;
+    color: var(--color-gray-700);
+    & strong { font-weight: 700; }
+  }
+  .article-title {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    text-align: center;
+    font-size: 1.875rem;
+    font-weight: 700;
+    line-height: 1.375;
+    color: var(--color-gray-900);
+    @media (min-width: 64rem) { font-size: 2.25rem; line-height: 1.3; }
+  }
+
+  /* ── 본문(긴 글·인용 원문) ──────────────── */
+  .rich-text {
+    font-size: 1rem;
+    line-height: 1.65;
+    color: var(--color-gray-700);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    @media (min-width: 48rem) { font-size: 1.175rem; line-height: 1.8; }
+
+    & > * + * { margin-top: 1.25rem; }
+    & p { word-break: keep-all; overflow-wrap: break-word; }
+    & h2 { font-size: 1.5rem; line-height: 2rem; font-weight: 500; color: var(--color-gray-800); }
+    & h3 { font-size: 1.25rem; line-height: 1.75rem; font-weight: 500; color: var(--color-gray-800); }
+    & h4 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 500; color: var(--color-gray-800); }
+    & a {
+      cursor: pointer;
+      overflow-wrap: break-word;
+      font-weight: 500;
+      color: var(--color-secondary-600); /* [접근성 조정] 원본 #60a5fa */
+      text-decoration: underline wavy;
+      text-underline-offset: 2px;
+    }
+    & blockquote { border-left: 2px solid var(--color-gray-300); padding-left: 1.25rem; }
+    & ul { list-style: disc; }
+    & ol { list-style: decimal inside; padding-left: 0.25rem; }
+    & table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    & td, & th {
+      border: 1px solid var(--color-gray-300);
+      padding: 0.5rem 0.75rem;
+      font-size: 0.95rem;
+      line-height: 1.4;
+      vertical-align: top;
+    }
+    & th { font-weight: 700; text-align: left; background: var(--color-gray-50); }
+  }
+
+  /* ── 버튼: .btn + 형태(contained·outlined·text·link) + 색 ── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid transparent;
+    border-radius: 0.25rem;
+    background: transparent;
+    padding: 0.875rem 1.75rem;
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.25;
+    color: var(--color-gray-500);
+    cursor: pointer;
+    &:hover { background: var(--color-gray-100); }
+    &:active { background: var(--color-gray-200); }
+    &:focus { outline: 2px solid transparent; outline-offset: 2px; }
+    &:focus-visible { outline-color: var(--color-secondary-600); }
+    &:disabled { cursor: not-allowed; opacity: 0.6; }
+  }
+  .btn-lg { padding: 0.875rem 1.25rem; font-size: 1.125rem; }
+  .btn-sm { padding: 0.625rem 1.25rem; font-size: 0.875rem; }
+  .btn-label { display: inline-flex; color: inherit; transform: translateY(5%); }
+  .btn-icon { width: 1rem; height: 1rem; }
+  .btn-lg .btn-icon { width: 1.25rem; height: 1.25rem; }
+  .btn-sm .btn-icon { width: 0.875rem; height: 0.875rem; }
+  .btn-icon-start { margin-left: -0.125rem; margin-right: 0.5rem; }
+  .btn-icon-end { margin-right: -0.125rem; margin-left: 0.5rem; }
+
+  .btn-contained {
+    --btn-bg: var(--color-gray-800);
+    --btn-bg-hover: var(--color-gray-700);
+    --btn-bg-active: var(--color-gray-900);
+    --btn-fg: #fff;
+    border-color: var(--btn-bg);
+    background: var(--btn-bg);
+    color: var(--btn-fg);
+    font-weight: 700;
+    &:hover { border-color: var(--btn-bg-hover); background: var(--btn-bg-hover); color: var(--btn-fg); }
+    &:active { border-color: var(--btn-bg-active); background: var(--btn-bg-active); color: var(--btn-fg); }
+    &.btn-primary { --btn-bg: var(--color-primary-main); --btn-bg-hover: var(--color-primary-dark); --btn-bg-active: var(--color-primary-darker); --btn-fg: var(--color-primary-contrast); }
+    /* [접근성 조정] secondary 원본 #3b82f6, danger 원본 #ef4444, success 원본 #10b981, active는 흰 글자가 보이도록 진하게 */
+    &.btn-secondary { --btn-bg: var(--color-secondary-600); --btn-bg-hover: var(--color-secondary-700); --btn-bg-active: var(--color-secondary-800); --btn-fg: #fff; }
+    &.btn-danger { --btn-bg: #dc2626; --btn-bg-hover: #b91c1c; --btn-bg-active: #991b1b; --btn-fg: #fff; }
+    &.btn-success { --btn-bg: #047857; --btn-bg-hover: #065f46; --btn-bg-active: #064e3b; --btn-fg: #fff; }
+    &.btn-white { --btn-bg: #fff; --btn-bg-hover: var(--color-gray-100); --btn-bg-active: var(--color-gray-200); --btn-fg: var(--color-gray-800); }
+  }
+
+  .btn-outlined {
+    --btn-line: var(--color-gray-500);
+    --btn-fg: var(--color-gray-600);
+    --btn-fill: var(--color-gray-600);
+    --btn-fill-fg: #fff;
+    border-color: var(--btn-line);
+    color: var(--btn-fg);
+    font-weight: 400;
+    &:hover, &:active { border-color: var(--btn-fill); background: var(--btn-fill); color: var(--btn-fill-fg); }
+    &.btn-primary { --btn-line: var(--color-primary-dark); --btn-fg: var(--color-primary-deep); --btn-fill: var(--color-primary-main); --btn-fill-fg: var(--color-primary-contrast); } /* [접근성 조정] 글자 원본 #e5c006 */
+    &.btn-secondary { --btn-line: var(--color-secondary-600); --btn-fg: var(--color-secondary-800); --btn-fill: var(--color-secondary-600); }
+    &.btn-danger { --btn-line: #dc2626; --btn-fg: #991b1b; --btn-fill: #dc2626; }
+    &.btn-success { --btn-line: #059669; --btn-fg: #065f46; --btn-fill: #047857; }
+    &.btn-white { --btn-line: #fff; --btn-fg: #fff; --btn-fill: var(--color-gray-50); --btn-fill-fg: var(--color-gray-700); }
+  }
+
+  .btn-text {
+    --btn-bg: var(--color-gray-50);
+    --btn-bg-hover: var(--color-gray-100);
+    --btn-fg: var(--color-gray-500);
+    --btn-fg-hover: var(--color-gray-700);
+    border-color: var(--btn-bg);
+    background: var(--btn-bg);
+    color: var(--btn-fg);
+    &:hover { border-color: var(--btn-bg-hover); background: var(--btn-bg-hover); color: var(--btn-fg-hover); }
+    &.btn-primary { --btn-bg: var(--color-primary-lighter); --btn-bg-hover: var(--color-primary-light); --btn-fg: var(--color-primary-deep); --btn-fg-hover: var(--color-primary-deep); }
+    &.btn-secondary { --btn-bg: var(--color-secondary-50); --btn-bg-hover: var(--color-secondary-100); --btn-fg: var(--color-secondary-800); --btn-fg-hover: var(--color-secondary-800); }
+    &.btn-danger { --btn-bg: #fee2e2; --btn-bg-hover: #fef2f2; --btn-fg: #991b1b; --btn-fg-hover: #991b1b; }
+    &.btn-success { --btn-bg: #d1fae5; --btn-bg-hover: #ecfdf5; --btn-fg: #065f46; --btn-fg-hover: #065f46; }
+  }
+
+  .btn-link {
+    border-width: 0;
+    padding: 0;
+    color: var(--color-secondary-600); /* [접근성 조정] 원본 #60a5fa */
+    font-weight: 500;
+    &:hover { background: transparent; text-decoration: underline; }
+    &:active { background: transparent; color: var(--color-secondary-700); }
+    &.btn-primary { color: var(--color-primary-deep); }
+    &.btn-secondary { color: var(--color-secondary-800); }
+    &.btn-danger { color: #991b1b; }
+    &.btn-success { color: #065f46; }
+    &.btn-white { color: #fff; }
+  }
+
+  /* ── 배지 ─────────────────────────────── */
+  .badge {
+    --badge-bg: var(--color-gray-200);
+    --badge-fg: var(--color-gray-700);
+    --badge-hover: var(--color-gray-100);
+    --badge-active: var(--color-gray-300);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    border-radius: 9999px;
+    padding: 0.125rem 0.75rem;
+    background: var(--badge-bg);
+    color: var(--badge-fg);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25;
+    &:not(.non-clickable-badge):hover { background: var(--badge-hover); }
+    &:not(.non-clickable-badge):active { background: var(--badge-active); }
+  }
+  .badge-sm { min-height: 22px; font-size: 0.75rem; line-height: 1rem; }
+  .badge-lg { min-height: 28px; padding: 0.125rem 1rem; font-size: 0.95rem; line-height: 1.4; letter-spacing: -0.025em; }
+  .badge-label { display: inline-flex; color: inherit; transform: translateY(2%); }
+  .badge-red { --badge-bg: #fee2e2; --badge-fg: #b91c1c; --badge-hover: #fef2f2; --badge-active: #fecaca; }
+  .badge-green { --badge-bg: #d1fae5; --badge-fg: #047857; --badge-hover: #ecfdf5; --badge-active: #a7f3d0; }
+  .badge-teal { --badge-bg: #ccfbf1; --badge-fg: #0f766e; --badge-hover: #f0fdfa; --badge-active: #99f6e4; }
+  .badge-yellow { --badge-bg: #fef3c7; --badge-fg: #b45309; --badge-hover: #fffbeb; --badge-active: #fde68a; }
+  .badge-sky { --badge-bg: #e0f2fe; --badge-fg: #0369a1; --badge-hover: #f0f9ff; --badge-active: #bae6fd; }
+  .badge-fuchsia { --badge-bg: #fae8ff; --badge-fg: #a21caf; --badge-hover: #fdf4ff; --badge-active: #f5d0fe; }
+  .badge-pink { --badge-bg: #fce7f3; --badge-fg: #be185d; --badge-hover: #fdf2f8; --badge-active: #fbcfe8; }
+
+  /* ── 입력창 ───────────────────────────── */
+  .input-field-label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--color-gray-600);
+  }
+  .input-field {
+    display: block;
+    width: 100%;
+    border: 1px solid var(--color-gray-100);
+    border-radius: 0.375rem;
+    background: rgb(241 245 249 / 0.8);
+    padding: 0.75rem 1rem;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    color: var(--color-gray-700);
+    &::placeholder { color: var(--color-gray-600); } /* [접근성 조정] 원본 #64748b 50% */
+    &:focus { border-color: var(--color-secondary-500); outline: 1px solid var(--color-secondary-500); }
+  }
+  .input-has-error .input-field-label { color: #dc2626; } /* [접근성 조정] 원본 #f87171 */
+  .input-has-error .input-field { border-color: #ef4444; }
+
+  /* ── 본문 건너뛰기 링크 ─────────────────── */
+  .skip-content-link {
+    position: absolute;
+    top: -20rem;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    background: var(--color-primary-main);
+    padding-block: 0.75rem;
+    text-align: center;
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--color-primary-contrast);
+    &:focus { top: 0; }
+  }
+}
