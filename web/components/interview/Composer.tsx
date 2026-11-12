@@ -36,10 +36,11 @@ export default function Composer({
   }
 
   const composerClass = [
-    "relative flex items-center gap-2 rounded-[14px] border py-2 pl-[1.1rem] pr-2 transition-[border-color,box-shadow,background] duration-150",
-    "focus-within:border-secondary-500 focus-within:shadow-[0_0_0_3px_rgb(59_130_246/0.12)]",
+    // 높이 50px = 위아래 여백 4px×2 + 내용 40px + 테두리 1px×2 (단계 이동 버튼과 같은 높이)
+    "relative flex h-[50px] items-center gap-2 rounded-[14px] border py-1 pl-[1.1rem] pr-1 transition-[border-color,box-shadow,background] duration-150",
+    "focus-within:border-brand-blue focus-within:shadow-[0_0_0_3px_rgb(37_99_235/0.12)]",
     drag
-      ? "border-dashed border-secondary-600 bg-secondary-50"
+      ? "border-dashed border-brand-blue bg-secondary-50"
       : "border-gray-200 bg-gray-100/80",
   ].join(" ");
 
@@ -66,7 +67,7 @@ export default function Composer({
         }}
       >
         <input
-          className="min-w-0 flex-1 border-0 bg-transparent py-[0.65rem] text-[1.02rem] text-gray-700 placeholder:text-gray-500 focus:outline-none"
+          className="min-w-0 flex-1 border-0 bg-transparent py-2 text-[1rem] text-gray-700 placeholder:text-gray-500 focus:outline-none"
           type="text"
           value={value}
           placeholder={placeholder}
@@ -81,7 +82,7 @@ export default function Composer({
           type="button"
           aria-label="파일 첨부"
           onClick={() => pickRef.current?.click()}
-          className="inline-flex size-10 flex-none cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-gray-500 hover:bg-gray-500/10 hover:text-gray-700"
+          className="inline-flex size-9 flex-none cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-gray-500 hover:bg-gray-500/10 hover:text-gray-700"
         >
           <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M21.4 11.05 12.25 20.2a5 5 0 0 1-7.07-7.07l9.19-9.19a3.33 3.33 0 0 1 4.71 4.71l-9.2 9.19a1.67 1.67 0 0 1-2.36-2.36l8.49-8.48" />
@@ -91,7 +92,7 @@ export default function Composer({
           type="button"
           aria-label="보내기"
           onClick={() => onSend(value)}
-          className="inline-flex size-11 flex-none cursor-pointer items-center justify-center rounded-[11px] border-0 bg-secondary-600 text-white transition-colors hover:bg-secondary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-600"
+          className="inline-flex size-10 flex-none cursor-pointer items-center justify-center rounded-[10px] border-0 bg-brand-blue text-white transition-colors hover:bg-secondary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
         >
           <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M22 2 11 13" />

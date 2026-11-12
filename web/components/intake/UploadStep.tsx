@@ -2,8 +2,10 @@
 
 import { useRef, useState } from "react";
 import StepShell from "./StepShell";
-import Button from "@/components/ui/Button";
 import { readFileText } from "@/lib/deid";
+import ArrowButton from "@/components/ui/ArrowButton";
+import { OUTLINE_BTN } from "@/components/ui/outlineButton";
+
 
 interface UploadStepProps {
   onText: (text: string, fileName: string, files: File[]) => void;
@@ -30,7 +32,7 @@ function fmtSize(bytes: number): string {
 
 function PdfBadge() {
   return (
-    <span className="flex size-9 flex-none items-center justify-center rounded-lg bg-secondary-50 text-[0.62rem] font-extrabold tracking-tight text-secondary-700">
+    <span className="flex size-9 flex-none items-center justify-center rounded-lg bg-secondary-50 text-[0.62rem] font-extrabold tracking-tight text-brand-blue">
       PDF
     </span>
   );
@@ -83,17 +85,12 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
       maxWidth={640}
       title={
         <>
-          COI 조사에 도움이 되는 <strong>파일을 보내주세요!</strong>
+          COI 조사에 도움이 되는
+          <br />
+          <strong>파일을 보내주세요!</strong>
         </>
       }
-      subtitle="사건 경위서, 상담 기록, 기존 서면 등 관련 자료를 올려주시면 내용을 정리하고, 조사에 필요한 질문을 이어갈게요."
-      footer={
-        items.length > 0 ? (
-          <Button onClick={proceed} disabled={!canProceed}>
-            {reading ? "읽는 중…" : "다음 →"}
-          </Button>
-        ) : undefined
-      }
+      subtitle="사건 경위서, 상담 기록, 기존 서면 등 관련 자료를 올려주시면 내용을 정리하고 조사에 필요한 질문을 이어갈게요."
     >
       <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4 text-left">
         {/* 드롭존 */}
@@ -101,7 +98,7 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
           className={[
             "overflow-hidden rounded-2xl border bg-white transition-all duration-200",
             drag
-              ? "border-secondary-600 shadow-[0_12px_40px_-12px_rgb(37_99_235/0.35)]"
+              ? "border-brand-blue shadow-[0_12px_40px_-12px_rgb(37_99_235/0.35)]"
               : "border-secondary-200 shadow-[0_10px_40px_-18px_rgb(15_27_61/0.18)]",
           ].join(" ")}
           onDragEnter={(e) => {
@@ -134,14 +131,14 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
               drag ? "bg-secondary-50" : "hover:bg-secondary-50/40",
             ].join(" ")}
           >
-            <span className="flex size-12 items-center justify-center rounded-xl bg-secondary-50 text-secondary-600">
+            <span className="flex size-12 items-center justify-center rounded-xl bg-secondary-50 text-brand-blue">
               <svg className="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 16V8m0 0-3 3m3-3 3 3" />
                 <path d="M20 16.5A4.5 4.5 0 0 0 17.5 8h-1.3A7 7 0 1 0 4 14.9" />
               </svg>
             </span>
             <p className="text-[1rem] font-bold text-[#0f1b3d]">
-              <span className="text-secondary-600">클릭해서 올리기</span> 또는 끌어다 놓기
+              <span className="text-brand-blue">클릭해서 올리기</span> 또는 끌어다 놓기
             </p>
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-[0.78rem] font-medium text-gray-500">
@@ -187,12 +184,12 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
                     </p>
                   </div>
                   {it.status === "reading" ? (
-                    <svg className="size-5 flex-none animate-spin text-secondary-500" viewBox="0 0 24 24" fill="none">
+                    <svg className="size-5 flex-none animate-spin text-brand-blue" viewBox="0 0 24 24" fill="none">
                       <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
                       <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                     </svg>
                   ) : it.status === "ready" ? (
-                    <svg className="size-5 flex-none text-secondary-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <svg className="size-5 flex-none text-brand-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                       <path d="m20 6-11 11-5-5" />
                     </svg>
                   ) : null}
@@ -211,23 +208,48 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
         )}
 
         {/* 개인정보 안내 — 짧고 정직하게 */}
-        <p className="inline-flex items-center justify-center gap-2 text-center text-[0.84rem] font-medium text-secondary-700">
+        <p className="inline-flex items-center justify-center gap-2 text-center text-[0.84rem] font-medium text-brand-blue">
           <svg className="size-4 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
           </svg>
           서버·AI로 보내기 전에 브라우저에서 개인정보를 마스킹합니다
         </p>
 
-        <div className="text-center">
-          <button
-            type="button"
-            onClick={onSkip}
-            className="cursor-pointer text-[0.9rem] font-medium text-secondary-700/80 underline-offset-2 hover:text-secondary-700 hover:underline"
-          >
-            파일 없이 인터뷰 시작하기 →
-          </button>
+        {/* 파일 없이 시작 — 업로드 대신 고를 수 있는 두 번째 길 */}
+        <div className="flex flex-col items-center gap-3">
+          <div aria-hidden="true" className="flex w-full max-w-[280px] items-center gap-3 text-[0.78rem] font-medium text-gray-400">
+            <span className="h-px flex-1 bg-gray-200" />
+            또는
+            <span className="h-px flex-1 bg-gray-200" />
+          </div>
+          {/* 이 줄에 "다음 단계"도 둔다 → 두 버튼의 높이(가로 정렬)가 항상 같다 */}
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onSkip}
+              className={`group ${OUTLINE_BTN}`}
+            >
+              <svg className="size-[18px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12Z" />
+              </svg>
+              파일 없이 인터뷰 시작하기
+              <span aria-hidden="true" className="transition-transform group-hover:translate-x-0.5">→</span>
+            </button>
+            {/* 다음 단계 — 넓은 화면: 가로 위치는 상단 "3 분석" 원과 세로 정렬(원 44px + 선 24px, 버튼 폭 152px 기준).
+                top을 주지 않아 세로 위치는 이 줄을 그대로 따른다 */}
+            {items.length > 0 && (
+              <ArrowButton
+                direction="next"
+                label={reading ? "파일 읽는 중" : "다음"}
+                onClick={proceed}
+                disabled={!canProceed}
+                className="lg:absolute lg:right-[calc(clamp(1rem,4vw,2.5rem)+82px)]"
+              />
+            )}
+          </div>
         </div>
       </div>
+
     </StepShell>
   );
 }

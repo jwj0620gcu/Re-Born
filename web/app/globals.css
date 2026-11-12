@@ -10,6 +10,11 @@ body {
   height: 100%;
 }
 
+/* 스크롤바를 항상 표시 → 화면마다 보이는 가장자리가 같아서 ←/→ 버튼의 좌우 여백이 대칭으로 유지된다 */
+html {
+  overflow-y: scroll;
+}
+
 body {
   margin: 0;
   background: var(--color-gray-100);
@@ -17,4 +22,75 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* ── COI 조사 화면 애니메이션 ── */
+@keyframes evidenceIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.evidence-in { animation: evidenceIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@keyframes researchSpin { to { transform: rotate(360deg); } }
+.research-ring {
+  border: 3px solid transparent;
+  border-top-color: var(--color-brand-blue);
+  border-right-color: var(--color-brand-yellow);
+  animation: researchSpin 1.8s linear infinite;
+}
+
+@keyframes researchMsg {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.research-msg { animation: researchMsg 0.4s ease-out both; }
+
+@keyframes researchShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.research-skeleton {
+  background: linear-gradient(90deg, var(--color-gray-100) 25%, var(--color-secondary-50) 50%, var(--color-gray-100) 75%);
+  background-size: 200% 100%;
+  animation: researchShimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evidence-in, .research-msg, .research-ring, .research-skeleton { animation: none; }
+}
+
+/* ── 주요 버튼 호버: 색은 그대로, 살짝 커지면서 둘레에 파란 빛이 번진다 ── */
+.btn-glow {
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease;
+}
+.btn-glow:hover:not(:disabled) {
+  transform: scale(1.05);
+  box-shadow:
+    0 0 0 3px rgb(37 99 235 / 0.18),
+    0 0 26px 6px rgb(37 99 235 / 0.35);
+}
+.btn-glow:active:not(:disabled) {
+  transform: scale(0.98);
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-glow:hover:not(:disabled),
+  .btn-glow:active:not(:disabled) { transform: none; }
+}
+
+/* ── 단계 이동 버튼(회색) 호버: 살짝 커지면서 둘레에 회색 빛 ── */
+.btn-glow-gray {
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease, background-color 0.2s ease;
+}
+.btn-glow-gray:hover:not(:disabled) {
+  transform: scale(1.05);
+  box-shadow:
+    0 0 0 3px rgb(100 116 139 / 0.18),
+    0 0 24px 5px rgb(100 116 139 / 0.3);
+}
+.btn-glow-gray:active:not(:disabled) {
+  transform: scale(0.98);
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-glow-gray:hover:not(:disabled),
+  .btn-glow-gray:active:not(:disabled) { transform: none; }
 }

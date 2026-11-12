@@ -143,16 +143,16 @@ export default function ScanMaskPreview({ rawText, masks, onRunStart, onDone }: 
       <div className="mb-3">
         {done ? (
           <p className="inline-flex items-center gap-2.5 text-[1.25rem] font-extrabold tracking-[-0.02em] text-[#0f1b3d]">
-            <span className="mask-pop flex size-7 items-center justify-center rounded-full bg-secondary-600 text-white">
+            <span className="mask-pop flex size-7 items-center justify-center rounded-full bg-brand-blue text-white">
               <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m20 6-11 11-5-5" />
               </svg>
             </span>
-            마스킹 완료! 개인정보가 들어있는 <span className="text-secondary-600">{activeCount}곳</span>을 지웠어요!
+            마스킹 완료! 개인정보가 들어있는 <span className="text-brand-blue">{activeCount}곳</span>을 지웠어요!
           </p>
         ) : (
           <p className="inline-flex items-center gap-2.5 text-[1.25rem] font-extrabold tracking-[-0.02em] text-[#415178]">
-            <span className="size-3 animate-pulse rounded-full bg-secondary-500" />
+            <span className="size-3 animate-pulse rounded-full bg-brand-blue" />
             개인정보를 지우는 중…
           </p>
         )}

@@ -190,7 +190,7 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
   if (loading) {
     return (
       <div className="flex min-h-[320px] flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-gray-200 bg-gray-50 text-gray-400">
-        <svg className="size-7 animate-spin text-secondary-500" viewBox="0 0 24 24" fill="none">
+        <svg className="size-7 animate-spin text-brand-blue" viewBox="0 0 24 24" fill="none">
           <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
           <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
         </svg>
@@ -211,16 +211,16 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
       <div className="mb-2">
         {done ? (
           <p className="inline-flex items-center gap-2 text-[1.1rem] font-extrabold tracking-[-0.02em] text-[#0f1b3d]">
-            <span className="mask-pop flex size-6 items-center justify-center rounded-full bg-secondary-600 text-white">
+            <span className="mask-pop flex size-6 items-center justify-center rounded-full bg-brand-blue text-white">
               <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m20 6-11 11-5-5" />
               </svg>
             </span>
-            마스킹 완료! 개인정보가 들어있는 <span className="text-secondary-600">{maskCount}곳</span>을 지웠어요!
+            마스킹 완료! 개인정보가 들어있는 <span className="text-brand-blue">{maskCount}곳</span>을 지웠어요!
           </p>
         ) : (
           <p className="inline-flex items-center gap-2 text-[1.1rem] font-extrabold tracking-[-0.02em] text-[#415178]">
-            <span className="size-2.5 animate-pulse rounded-full bg-secondary-500" />
+            <span className="size-2.5 animate-pulse rounded-full bg-brand-blue" />
             개인정보를 지우는 중…
           </p>
         )}

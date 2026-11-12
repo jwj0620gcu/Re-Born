@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import StepShell, { PrimaryButton } from "./StepShell";
+import StepShell from "./StepShell";
+import ArrowButton from "@/components/ui/ArrowButton";
 import { extract, type Extracted } from "@/lib/deid";
 
 interface AnalyzeStepProps {
   maskedText: string;
   maskCount: number;
   onDone: (extracted: Extracted) => void;
+  onBack?: () => void;
 }
 
 interface Line {
@@ -20,7 +22,7 @@ interface Line {
  * 추출은 extract()로 '실제로' 끝낸 뒤, 각 줄은 그 결과를 순서대로 공개한다.
  * 체크 = 해당 처리가 끝났다는 의미일 뿐, 진술의 사실 여부 검증이 아니다.
  */
-export default function AnalyzeStep({ maskedText, maskCount, onDone }: AnalyzeStepProps) {
+export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: AnalyzeStepProps) {
   const [extracted] = useState<Extracted>(() => extract(maskedText));
   const [visible, setVisible] = useState(0); // 공개된 줄 수
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -63,9 +65,12 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone }: AnalyzeSt
       title={<>자료를 읽고 있어요</>}
       subtitle="문서를 읽고 조사에 필요한 정보를 정리하는 중입니다."
       maxWidth={640}
+      arrowFooter
+      onBack={onBack}
+      backPosition="footer"
       footer={
         allDone ? (
-          <PrimaryButton onClick={() => onDone(extracted)}>사건 정보 요약 보기 →</PrimaryButton>
+          <ArrowButton direction="next" label="사건 정보 요약 보기" onClick={() => onDone(extracted)} />
         ) : undefined
       }
     >
@@ -79,7 +84,7 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone }: AnalyzeSt
               className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-4 py-3 text-[0.95rem] shadow-[0_1px_2px_rgb(15_23_42/0.03)] motion-safe:animate-[fadeIn_0.3s_ease]"
             >
               {done ? (
-                <svg className="size-5 flex-none text-secondary-600 motion-safe:animate-[pop_0.25s_ease]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <svg className="size-5 flex-none text-brand-blue motion-safe:animate-[pop_0.25s_ease]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                   <path d="m20 6-11 11-5-5" />
                 </svg>
               ) : (
@@ -90,23 +95,11 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone }: AnalyzeSt
               )}
               <span className={done ? "text-gray-800" : "text-gray-500"}>
                 {done ? line.done : line.running}
-                {done && line.done.includes("확인 필요") && (
-                  <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-[0.72rem] font-medium text-amber-700">
-                    추측 안 함
-                  </span>
-                )}
               </span>
             </li>
           );
         })}
       </ul>
-
-      {allDone && (
-        <p className="mt-5 text-[0.78rem] leading-relaxed text-gray-400">
-          체크는 각 처리가 끝났다는 표시예요. 문서 속 진술이 사실인지까지 검증한 것은 아닙니다. 확인되지 않은 값은 추측하지
-          않고 ‘확인 필요’로 두었습니다.
-        </p>
-      )}
 
       <style>{`
         @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

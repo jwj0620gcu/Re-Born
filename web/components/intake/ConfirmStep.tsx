@@ -1,142 +1,142 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import StepShell, { PrimaryButton } from "./StepShell";
+import ResearchStep from "./ResearchStep";
+import type { QA } from "./InterviewStep";
 import type { Extracted } from "@/lib/deid";
+import { isNoAnswer, isNothingAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
 
 interface ConfirmStepProps {
   extracted: Extracted | null;
-  adoptedIssues: string[];
-  qa: { q: string; a: string }[];
+  qa: QA[];
   onBack: () => void;
-  onRestart: () => void;
 }
 
-/** ⑥ 조사할 핵심 쟁점을 확정한다. 사용자가 수정·확인 후 조사 에이전트로 넘긴다. */
-export default function ConfirmStep({ extracted, adoptedIssues, qa, onBack, onRestart }: ConfirmStepProps) {
-  const [issues, setIssues] = useState<string[]>(() =>
-    adoptedIssues.length ? adoptedIssues : extracted?.issues ?? [],
-  );
-  const [draft, setDraft] = useState("");
+interface Plan {
+  origin: string[];
+  time: string[];
+  risks: string[];
+  issues: string[];
+}
+
+const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
+const answer = (a: string) => (isUnknownAnswer(a) ? "미상" : a);
+
+/** 인터뷰 답변(+자료 분석값)을 항목별로 정리한다. 답변을 바꾸거나 지어내지 않고 그대로 옮긴다. */
+function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
+  const of = (...kinds: QA["kind"][]) => qa.filter((p) => kinds.includes(p.kind));
+
+  const origin = uniq(of("country", "countryRegion", "region").map((p) => answer(p.a)));
+  if (origin.length === 0 && extracted?.country)
+    origin.push([extracted.country, extracted.region].filter(Boolean).join(" · "));
+
+  const time = uniq(of("time").map((p) => answer(p.a)));
+  if (time.length === 0 && extracted)
+    time.push(...extracted.events.filter((e) => e.when).slice(0, 2).map((e) => `${e.when} ${e.what}`));
+
+  const risks = uniq([
+    ...of("persecution").map((p) => answer(p.a)),
+    ...(extracted?.risks ?? []).map((r) => `${r.risk}${r.actor ? ` (${r.actor})` : ""}`),
+  ]);
+
+  const issues: string[] = [];
+  for (const p of qa) {
+    if (isUnknownAnswer(p.a)) continue;
+    if (p.kind === "issue") issues.push(p.a);
+    if (p.kind === "confirm") {
+      if (isNoAnswer(p.a)) continue;
+      // "네" 류면 제안한 쟁점을, 다른 내용을 적었으면 그 내용을 쟁점으로
+      issues.push(/^(네|넵|예|응|ㅇㅇ|좋|맞|그래|오케이|ok|okay|yes|확인|진행)/i.test(p.a.trim()) ? (p.issue ?? p.a) : p.a);
+    }
+    if (p.kind === "open" && !isNothingAnswer(p.a)) issues.push(p.a);
+  }
+
+  return { origin, time: uniq(time), risks, issues: uniq(issues) };
+}
+
+/** ⑥ 인터뷰에서 확인한 내용을 "이렇게 조사할게요"로 정리해 보여 주고, 맞으면 조사를 시작한다. */
+export default function ConfirmStep({ extracted, qa, onBack }: ConfirmStepProps) {
   const [started, setStarted] = useState(false);
+  const plan = buildPlan(extracted, qa);
 
   if (started) {
-    return (
-      <StepShell current="confirm" title={<><strong>쟁점을 확정</strong>했어요</>} maxWidth={640}>
-        <div className="flex flex-col gap-4">
-          <div className="rounded-2xl border border-secondary-100 bg-secondary-50/60 p-5">
-            <p className="mb-3 text-[0.9rem] font-bold text-secondary-800">조사 에이전트에 전달할 쟁점</p>
-            <ul className="flex flex-col gap-1.5">
-              {issues.map((it, i) => (
-                <li key={i} className="flex gap-2 text-[0.92rem] text-gray-800">
-                  <span className="text-secondary-500">{i + 1}.</span>
-                  {it}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[0.86rem] leading-relaxed text-amber-900">
-            확정한 쟁점을 조사 에이전트로 넘길 준비가 됐어요. 실제 COI 조사 실행(발견·수집·근거 카드)은 조사 에이전트
-            백엔드가 연결되면 이어집니다. — 현재는 그 전 단계까지 구현돼 있어요.
-          </p>
-          <div>
-            <button
-              type="button"
-              onClick={onRestart}
-              className="cursor-pointer text-[0.9rem] font-medium text-gray-500 hover:text-gray-700 hover:underline"
-            >
-              새 사건으로 다시 시작
-            </button>
-          </div>
-        </div>
-      </StepShell>
-    );
+    return <ResearchStep issues={plan.issues} onBack={() => setStarted(false)} />;
   }
 
   return (
     <StepShell
       current="confirm"
-      title={<>조사할 <strong>핵심 쟁점</strong>을 확정해요</>}
-      subtitle="이 목록이 조사 에이전트에 전달됩니다. 추가·수정·삭제할 수 있어요."
+      title={
+        <>
+          이렇게 <strong>조사할게요</strong>
+        </>
+      }
+      subtitle="인터뷰에서 확인한 내용을 정리했어요. 고칠 내용이 있으면 ‘이전 단계’에서 어시스턴트에게 더 알려 주세요."
       onBack={onBack}
       maxWidth={720}
-      footer={
-        <PrimaryButton disabled={issues.length === 0} onClick={() => setStarted(true)}>
-          COI 조사 시작하기 →
-        </PrimaryButton>
-      }
+      arrowFooter
+      footer={<PrimaryButton onClick={() => setStarted(true)}>COI 조사 시작하기 →</PrimaryButton>}
     >
-      <div className="flex flex-col gap-4">
-        <ul className="flex flex-col gap-2">
-          {issues.map((it, i) => (
-            <li key={i} className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2">
-              <span className="flex-none text-[0.85rem] font-bold text-secondary-500">{i + 1}</span>
-              <input
-                value={it}
-                onChange={(e) => setIssues(issues.map((x, j) => (j === i ? e.target.value : x)))}
-                className="min-w-0 flex-1 bg-transparent text-[0.92rem] text-gray-800 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setIssues(issues.filter((_, j) => j !== i))}
-                className="flex-none cursor-pointer px-1 text-gray-300 hover:text-gray-600"
-                aria-label="삭제"
-              >
-                ×
-              </button>
-            </li>
-          ))}
-          {issues.length === 0 && (
-            <li className="rounded-xl bg-gray-50 px-4 py-4 text-center text-[0.88rem] text-gray-400">
-              아직 쟁점이 없어요. 아래에서 추가하세요.
-            </li>
-          )}
-        </ul>
+      <div className="flex flex-col gap-3">
+        <Section label="출신 국가·지역">
+          <Values items={plan.origin} empty="확인되지 않았어요" />
+        </Section>
 
-        <div className="flex items-center gap-2">
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && draft.trim()) {
-                setIssues([...issues, draft.trim()]);
-                setDraft("");
-              }
-            }}
-            placeholder="조사할 쟁점 추가 (예: 가나 경찰의 가정폭력 피해자 보호 실태)"
-            className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[0.9rem] text-gray-700 placeholder:text-gray-400 focus:border-secondary-500 focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              if (draft.trim()) {
-                setIssues([...issues, draft.trim()]);
-                setDraft("");
-              }
-            }}
-            className="flex-none cursor-pointer rounded-lg bg-gray-800 px-3 py-2 text-[0.85rem] font-medium text-white hover:bg-gray-700"
-          >
-            추가
-          </button>
-        </div>
+        {plan.time.length > 0 && (
+          <Section label="사건 시기">
+            <Values items={plan.time} />
+          </Section>
+        )}
 
-        {qa.length > 0 && (
-          <details className="rounded-xl border border-gray-100 bg-gray-50/60 px-4 py-3">
-            <summary className="cursor-pointer text-[0.85rem] font-medium text-gray-500">
-              인터뷰에서 확인한 내용 ({qa.length})
-            </summary>
-            <ul className="mt-2 flex flex-col gap-2">
-              {qa.map((p, i) => (
-                <li key={i} className="text-[0.85rem] leading-relaxed">
-                  <span className="text-gray-400">Q. {p.q}</span>
-                  <br />
-                  <span className="text-gray-700">A. {p.a}</span>
+        <Section label="두려워하는 박해·위험">
+          <Values items={plan.risks} empty="확인되지 않았어요" />
+        </Section>
+
+        <Section label="조사할 쟁점" highlight>
+          {plan.issues.length > 0 ? (
+            <ol className="flex flex-col gap-2">
+              {plan.issues.map((it, i) => (
+                <li key={i} className="flex gap-2.5 text-[0.95rem] leading-relaxed text-gray-800 [word-break:keep-all]">
+                  <span className="flex size-6 flex-none items-center justify-center rounded-full bg-brand-blue text-[0.75rem] font-bold text-white">
+                    {i + 1}
+                  </span>
+                  {it}
                 </li>
               ))}
-            </ul>
-          </details>
-        )}
+            </ol>
+          ) : (
+            <p className="text-[0.92rem] text-gray-600">따로 정한 쟁점은 없어요. 위 내용을 바탕으로 관련 COI를 찾아볼게요.</p>
+          )}
+        </Section>
       </div>
     </StepShell>
+  );
+}
+
+function Section({ label, highlight = false, children }: { label: string; highlight?: boolean; children: ReactNode }) {
+  return (
+    <section
+      className={[
+        "rounded-2xl border px-5 py-4",
+        highlight ? "border-secondary-200 bg-secondary-50/60" : "border-gray-200 bg-white",
+      ].join(" ")}
+    >
+      <h2 className={["mb-2 text-[0.8rem] font-bold", highlight ? "text-brand-blue" : "text-gray-400"].join(" ")}>{label}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Values({ items, empty }: { items: string[]; empty?: string }) {
+  if (items.length === 0) return <p className="text-[0.92rem] text-gray-400">{empty}</p>;
+  return (
+    <ul className="flex flex-col gap-1">
+      {items.map((v, i) => (
+        <li key={i} className="text-[0.95rem] leading-relaxed text-gray-800 [word-break:keep-all]">
+          {v}
+        </li>
+      ))}
+    </ul>
   );
 }

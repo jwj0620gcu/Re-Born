@@ -1,0 +1,141 @@
+/**
+ * 인터뷰 답변 확인 (브라우저 안에서만, 규칙 기반).
+ * 질문 종류마다 "이 질문에 대한 답처럼 보이는지"만 본다. 내용이 사실인지는 판단하지 않는다.
+ * 모르면 "모름/미상"으로 답할 수 있다(추정해서 채우지 않는다는 원칙).
+ */
+
+export type QuestionKind =
+  | "country" // 출신 국가
+  | "countryRegion" // 출신 국가 + 지역
+  | "region" // 출신 지역(도·주 단위)
+  | "time" // 사건 시기
+  | "persecution" // 박해·위험과 행위자
+  | "issue" // 조사하고 싶은 쟁점
+  | "confirm" // "~를 우선 확인하면 될까요?"
+  | "open"; // 마지막 자유 보완
+
+export interface CheckResult {
+  ok: boolean;
+  /** ok=false일 때 어시스턴트가 다시 물으며 덧붙일 안내 */
+  hint?: string;
+}
+
+const UNKNOWN = /(모름|모르(겠|겟)|몰라|미상|확인\s*(불가|안\s*됨|어려)|알\s*수\s*없|불명|unknown)/i;
+
+/** 국가 이름(한국어·영어 일부). 포함 여부만 본다. */
+const COUNTRIES_KO = [
+  "가나", "가봉", "가이아나", "감비아", "과테말라", "그리스", "기니", "기니비사우", "나미비아", "나이지리아", "남수단", "남아공", "남아프리카",
+  "네팔", "네덜란드", "노르웨이", "뉴질랜드", "니제르", "니카라과", "대만", "덴마크", "도미니카", "독일", "동티모르", "라오스", "라이베리아",
+  "러시아", "레바논", "레소토", "루마니아", "르완다", "리비아", "마다가스카르", "말라위", "말레이시아", "말리", "멕시코", "모로코", "모리타니",
+  "모잠비크", "몰도바", "몽골", "미국", "미얀마", "버마", "방글라데시", "베네수엘라", "베냉", "베트남", "벨라루스", "볼리비아", "부룬디",
+  "부르키나파소", "부탄", "북한", "브라질", "사우디", "세네갈", "소말리아", "수단", "스리랑카", "시리아", "시에라리온", "아르메니아",
+  "아르헨티나", "아이티", "아제르바이잔", "아프가니스탄", "알바니아", "알제리", "앙골라", "에리트레아", "에스와티니", "에콰도르", "에티오피아",
+  "엘살바도르", "영국", "예멘", "오만", "온두라스", "요르단", "우간다", "우즈베키스탄", "우크라이나", "이라크", "이란", "이스라엘", "이집트",
+  "인도", "인도네시아", "일본", "자메이카", "잠비아", "적도기니", "조지아", "중국", "중앙아프리카", "지부티", "짐바브웨", "차드", "체첸",
+  "칠레", "카메룬", "카자흐스탄", "카타르", "캄보디아", "케냐", "코모로", "코트디부아르", "콜롬비아", "콩고", "쿠바", "쿠웨이트", "키르기스",
+  "타지키스탄", "탄자니아", "태국", "터키", "튀르키예", "토고", "투르크메니스탄", "튀니지", "파키스탄", "팔레스타인", "페루", "프랑스",
+  "필리핀", "한국", "헝가리", "홍콩", "티베트", "쿠르디스탄",
+];
+const COUNTRIES_EN =
+  /\b(afghanistan|algeria|angola|bangladesh|burma|myanmar|burundi|cameroon|chad|china|colombia|congo|drc|cuba|egypt|eritrea|ethiopia|ghana|guinea|haiti|india|indonesia|iran|iraq|kenya|lebanon|liberia|libya|mali|mexico|morocco|nepal|nicaragua|niger|nigeria|pakistan|palestine|philippines|russia|rwanda|senegal|sierra leone|somalia|sri lanka|sudan|syria|tajikistan|tanzania|togo|turkey|t[uü]rkiye|uganda|ukraine|uzbekistan|venezuela|vietnam|yemen|zimbabwe|kazakhstan|kyrgyzstan|mongolia|cambodia|laos|thailand|malaysia|korea|japan)\b/i;
+
+/** 도·주 단위 지역 표현 */
+const REGION =
+  /([가-힣A-Za-z]+(도|주|성|지역|지방|州|省|province|state|region)\b|[가-힣]+(도|주|성|지역|지방)(\s|$|[,.·은는이가에서의])|북부|남부|동부|서부|중부|수도권|수도|북쪽|남쪽|동쪽|서쪽|province|state|region)/i;
+
+/** 시기 표현: 연도·월·연대·계절·상대 시점 */
+const TIME =
+  /((19|20)\d{2}|\d{1,2}\s*월|\d{1,4}\s*년|년대|(년|월)\s*(초|중순|말|경|무렵)|(초|중|후)반|봄|여름|가을|겨울|작년|재작년|올해|지난\s*(해|달|주)|최근|몇\s*(년|달|개월|주)\s*전|\d+\s*(년|개월|달|주)\s*전|(입국|출국|귀국|결혼|체포|탈출)\s*(전|직전|당시|후|직후)|어릴\s*때|어렸을)/;
+
+/** 박해·위험 관련 어휘 */
+const PERSECUTION =
+  /(박해|위협|협박|폭력|폭행|구타|구금|체포|감금|수감|투옥|고문|살해|살인|죽이|납치|실종|차별|강제|추방|처벌|사형|태형|징집|징병|성폭력|강간|학대|가정폭력|할례|조혼|강제\s*결혼|명예\s*살인|괴롭|공격|습격|테러|박탈|탄압|감시|추적|보복|경찰|군인|군대|정부|당국|정권|무장|반군|민병대|갱|조직|마피아|가족|친척|남편|부족|민족|종교|이슬람|기독교|정치|야당|시위|성소수자|동성애|LGBT|여성|젠더|두려|무서|위험|피해)/i;
+
+/** 조사 쟁점 관련 어휘 */
+const ISSUE =
+  /(보호|실태|위험|가능성|처우|박해|국가|경찰|정부|당국|귀환|송환|돌아가|내부\s*이주|이주|대안|상황|여부|조사|확인|증거|자료|법|제도|처벌|차별|인권|치안|분쟁|내전|종교|정치|여성|성소수자|민족|소수|군|징집|고문|구금|가정폭력|할례|피해)/;
+
+/** 예/아니오·수정 의사 */
+const CONFIRM =
+  /^(네|넵|예|응|어|ㅇㅇ|좋아|좋습니다|좋아요|맞아|맞습니다|맞아요|그래|그래요|그렇게|오케이|ok|okay|yes|확인|진행|아니|아뇨|아니요|아니오|아닙니다|no|괜찮|필요\s*없|빼|제외|다른|대신|말고|추가)/i;
+
+const ONLY_JAMO_OR_SYMBOL = /^[\sㄱ-ㅎㅏ-ㅣ!?.,~^;:'"()\-_=+*/\\0-9]*$/;
+const LAUGH_OR_FILLER = /^(ㅋ|ㅎ|ㅠ|ㅜ|하하|헤헤|음+|어+|아+|에+|ㅇ+)+[\s!?.~]*$/;
+const KEYBOARD_MASH = /^[a-z]{3,}$/i;
+
+function hangulSyllables(s: string) {
+  return (s.match(/[가-힣]/g) ?? []).length;
+}
+
+/** 의미 없는 입력(자모만·기호만·웃음·자판 두드림) */
+function isGibberish(a: string) {
+  const t = a.trim();
+  if (ONLY_JAMO_OR_SYMBOL.test(t)) return true;
+  if (LAUGH_OR_FILLER.test(t)) return true;
+  if (KEYBOARD_MASH.test(t) && !COUNTRIES_EN.test(t) && !/^(yes|no|ok|okay|none|unknown)$/i.test(t)) return true;
+  return false;
+}
+
+/** 짧은 국가명(가나·말리·오만 등)은 다른 낱말 속에 묻힌 경우("가나다", "오만원")를 빼고 센다 */
+const COUNTRY_KO_RE = new RegExp(
+  COUNTRIES_KO.map((c) =>
+    c.length <= 2 ? `${c}(?=$|[\\s,.·/)]|이|가|은|는|의|에|요|입니|이에|예요|출신|국적|사람|인|쪽)` : c,
+  ).join("|"),
+);
+function mentionsCountry(a: string) {
+  return COUNTRY_KO_RE.test(a) || COUNTRIES_EN.test(a);
+}
+
+/** "모름/미상" 류 답변 */
+export function isUnknownAnswer(a: string) {
+  return UNKNOWN.test(a.trim());
+}
+
+/** "~를 우선 확인하면 될까요?"에 대한 거절 */
+export function isNoAnswer(a: string) {
+  return /^(아니|아뇨|no\b|필요\s*없|빼|제외|안\s*해)/i.test(a.trim());
+}
+
+/** "없음/없어요" 류 (마지막 보완 질문에 더 할 말이 없을 때) */
+export function isNothingAnswer(a: string) {
+  return /^(없|없음|없어|없습니다|딱히|특별히\s*없|no\b|none|nothing)/i.test(a.trim());
+}
+
+export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
+  const a = answer.trim();
+  if (!a) return { ok: false };
+  if (isGibberish(a)) return { ok: false, hint: "답변을 이해하지 못했어요. 문장으로 다시 적어 주세요." };
+  if (UNKNOWN.test(a)) return { ok: true }; // 모르면 모른다고 답할 수 있다
+
+  switch (kind) {
+    case "country":
+    case "countryRegion":
+      return mentionsCountry(a)
+        ? { ok: true }
+        : { ok: false, hint: "출신 국가 이름을 알려 주세요. (예: 가나, 에티오피아) 모르면 ‘모름’이라고 적어 주세요." };
+    case "region":
+      return REGION.test(a) || mentionsCountry(a)
+        ? { ok: true }
+        : { ok: false, hint: "도·주 단위의 지역을 알려 주세요. (예: ○○주, 북부 지역) 모르면 ‘모름’이라고 적어 주세요." };
+    case "time":
+      return TIME.test(a)
+        ? { ok: true }
+        : { ok: false, hint: "연도나 시기를 알려 주세요. (예: 2021년경, 입국 직전) 모르면 ‘모름’이라고 적어 주세요." };
+    case "persecution":
+      return PERSECUTION.test(a) && a.length >= 4
+        ? { ok: true }
+        : { ok: false, hint: "어떤 피해나 위험이 있었는지, 누구에 의한 것인지 알려 주세요. (예: 경찰의 구금, 가족의 강제 결혼 위협)" };
+    case "issue":
+      return ISSUE.test(a)
+        ? { ok: true }
+        : { ok: false, hint: "확인하고 싶은 쟁점을 알려 주세요. (예: 귀국 시 박해 가능성, 경찰의 피해자 보호 실태)" };
+    case "confirm":
+      return CONFIRM.test(a) || ISSUE.test(a) || PERSECUTION.test(a)
+        ? { ok: true }
+        : { ok: false, hint: "이 내용을 우선 확인할지 ‘네’ 또는 ‘아니요’로 답해 주세요. 바꾸고 싶으면 원하는 쟁점을 적어 주세요." };
+    case "open":
+      return hangulSyllables(a) >= 1 || /^(no|none|nothing)$/i.test(a)
+        ? { ok: true }
+        : { ok: false, hint: "더 확인할 점이 있으면 적어 주세요. 없으면 ‘없음’이라고 적어 주세요." };
+  }
+}

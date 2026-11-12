@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import StepShell from "./StepShell";
-import Button from "@/components/ui/Button";
+import ArrowButton from "@/components/ui/ArrowButton";
+import { SOFT_BTN } from "@/components/ui/outlineButton";
 import ScanMaskPreview from "./ScanMaskPreview";
 import PdfMaskPreview from "./PdfMaskPreview";
 import { applyMasks, makeManualMask, type Mask } from "@/lib/deid";
@@ -64,10 +65,9 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
       }
       onBack={onBack}
       maxWidth={1080}
+      arrowFooter
       footer={
-        <Button size="lg" onClick={() => onConfirm(masked)}>
-          확인하고 분석하기 ({activeCount}곳 가림) →
-        </Button>
+        <ArrowButton direction="next" label="분석하기" onClick={() => onConfirm(masked)} />
       }
     >
       <div className="grid gap-12 md:grid-cols-[320px_1fr]">
@@ -79,13 +79,13 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
               onChange={(e) => setTerm(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && addManual()}
               placeholder="더 가릴 항목 입력"
-              className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[0.88rem] text-gray-700 placeholder:text-gray-400 focus:border-secondary-500 focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[0.88rem] text-gray-700 placeholder:text-gray-400 focus:border-brand-blue focus:outline-none"
             />
             <button
               type="button"
               onClick={addManual}
               disabled={!term.trim()}
-              className="flex-none cursor-pointer rounded-lg bg-gray-800 px-3 py-2 text-[0.85rem] font-medium text-white hover:bg-gray-700 disabled:opacity-40"
+              className={SOFT_BTN}
             >
               추가
             </button>
@@ -93,7 +93,9 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
 
           {masks.length === 0 ? (
             <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-[0.85rem] text-gray-400">
-              자동으로 탐지된 항목이 없습니다. 가릴 내용이 있으면 직접 추가하세요.
+              자동으로 탐지된 항목이 없습니다.
+              <br />
+              가릴 내용이 있으면 직접 추가하세요.
             </p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -126,7 +128,7 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
                         "flex-none cursor-pointer text-[0.78rem] font-medium transition-colors",
                         m.enabled
                           ? "text-red-400 hover:text-red-600"
-                          : "text-secondary-600 hover:text-secondary-700",
+                          : "text-brand-blue hover:text-secondary-700",
                       ].join(" ")}
                     >
                       {m.enabled ? "해제" : "다시 가리기"}
@@ -137,7 +139,7 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
                       className={[
                         "flex size-7 flex-none items-center justify-center rounded-full transition-colors",
                         checked
-                          ? "mask-pop bg-secondary-600 text-white shadow-[0_4px_12px_-3px_rgb(37_99_235/0.6)]"
+                          ? "mask-pop bg-brand-blue text-white shadow-[0_4px_12px_-3px_rgb(37_99_235/0.6)]"
                           : m.enabled
                             ? "border-2 border-gray-200"
                             : "bg-gray-200",

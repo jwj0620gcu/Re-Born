@@ -1,108 +1,149 @@
 "use client";
 
-import { useState } from "react";
-import { detectMasks, type Extracted, type Mask } from "@/lib/deid";
-import type { StepKey } from "./StepShell";
+import { useCallback, useMemo, useState } from "react";
+import { applyMasks, detectMasks, type Extracted, type Mask } from "@/lib/deid";
+import { StepNavContext, type StepKey } from "./StepShell";
 import UploadStep from "./UploadStep";
 import DeidStep from "./DeidStep";
 import AnalyzeStep from "./AnalyzeStep";
-import InterviewStep from "./InterviewStep";
+import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
 import ConfirmStep from "./ConfirmStep";
+
+/** 분석 결과에 기대는 단계 — 가릴 내용이 바뀌면 다시 분석하기 전까지 잠근다 */
+const AFTER_ANALYSIS: StepKey[] = ["analyze", "interview", "confirm"];
 
 /**
  * COI 조사 시작 흐름:
  * 파일 업로드 → 브라우저 내 비식별화 → 사용자 확인 → AI 분석(체크) → 요약 → 파일 기반 인터뷰 → 쟁점 확정.
  * 원본(rawText)과 마스킹 매핑은 이 컴포넌트(브라우저) 안에만 있고, 비식별된 maskedText만 다음 단계로 넘어간다.
+ *
+ * 단계 이동: 상단 진행 표시에서 "가 본 단계"(reached)로만 이동할 수 있다. 앞 단계로 돌아갔다가
+ * 다시 가 본 단계로 돌아올 수 있고, 그동안 인터뷰 대화는 유지된다.
+ * 자료를 새로 올리거나 가릴 내용을 바꾸면 그 뒤 단계는 다시 잠기고, 새로 분석할 때 대화가 초기화된다.
  */
 export default function IntakeFlow() {
   const [step, setStep] = useState<StepKey>("upload");
+  const [reached, setReached] = useState<StepKey[]>(["upload"]);
   const [rawText, setRawText] = useState("");
   const [, setFileName] = useState("");
   const [pdfFiles, setPdfFiles] = useState<File[]>([]);
   const [masks, setMasks] = useState<Mask[]>([]);
   const [maskedText, setMaskedText] = useState("");
+  /** 마지막으로 분석한 비식별 텍스트 (같으면 다시 분석해도 대화를 지우지 않는다) */
+  const [analyzedText, setAnalyzedText] = useState<string | null>(null);
   const [extracted, setExtracted] = useState<Extracted | null>(null);
-  const [qa, setQa] = useState<{ q: string; a: string }[]>([]);
+  const [qa, setQa] = useState<QA[]>([]);
+  // 인터뷰 대화: 단계를 오가도 이어서 대화할 수 있게 여기 보관한다.
+  const [interview, setInterview] = useState<InterviewState | null>(null);
+  const saveInterview = useCallback((s: InterviewState) => setInterview(s), []);
 
-  function reset() {
-    setRawText("");
-    setFileName("");
-    setPdfFiles([]);
-    setMasks([]);
-    setMaskedText("");
+  /** 지금 비식별 화면의 설정대로 가린 텍스트가 마지막 분석과 다르면, 분석 이후 단계는 잠근다 */
+  const currentMasked = useMemo(() => (rawText ? applyMasks(rawText, masks) : null), [rawText, masks]);
+  const stale = currentMasked !== null && analyzedText !== null && currentMasked !== analyzedText;
+  const navReached = stale ? reached.filter((k) => !AFTER_ANALYSIS.includes(k)) : reached;
+
+  /** 정상 진행(다음 단계 버튼)으로 단계에 들어갈 때 */
+  function advance(k: StepKey) {
+    setReached((r) => (r.includes(k) ? r : [...r, k]));
+    setStep(k);
+  }
+
+  function clearDownstream() {
     setExtracted(null);
+    setAnalyzedText(null);
     setQa([]);
-    setStep("upload");
+    setInterview(null);
   }
 
-  switch (step) {
-    case "upload":
-      return (
-        <UploadStep
-          onText={(text, name, files) => {
-            setRawText(text);
-            setFileName(name);
-            setPdfFiles(files);
-            setMasks(detectMasks(text));
-            setStep("deid");
-          }}
-          onSkip={() => {
-            setExtracted(null);
-            setStep("interview");
-          }}
-        />
-      );
 
-    case "deid":
-      return (
-        <DeidStep
-          rawText={rawText}
-          pdfFiles={pdfFiles}
-          masks={masks}
-          setMasks={setMasks}
-          onConfirm={(masked) => {
-            setMaskedText(masked);
-            setStep("analyze");
-          }}
-          onBack={() => setStep("upload")}
-        />
-      );
+  const nav = useMemo(() => ({ reached: navReached, go: (k: StepKey) => setStep(k) }), [navReached]);
 
-    case "analyze":
-      return (
-        <AnalyzeStep
-          maskedText={maskedText}
-          maskCount={masks.filter((m) => m.enabled).length}
-          onDone={(ex) => {
-            setExtracted(ex);
-            setStep("interview");
-          }}
-        />
-      );
+  function render() {
+    switch (step) {
+      case "upload":
+        return (
+          <UploadStep
+            onText={(text, name, files) => {
+              // 새 자료 → 이후 단계 모두 새로 시작
+              setRawText(text);
+              setFileName(name);
+              setPdfFiles(files);
+              setMasks(detectMasks(text));
+              clearDownstream();
+              setReached(["upload", "deid"]);
+              setStep("deid");
+            }}
+            onSkip={() => {
+              // 파일 없이 → 비식별·분석은 건너뛰고 인터뷰부터 새로
+              setRawText("");
+              setPdfFiles([]);
+              setMasks([]);
+              clearDownstream();
+              setReached(["upload", "interview"]);
+              setStep("interview");
+            }}
+          />
+        );
 
-    case "interview":
-      return (
-        <InterviewStep
-          extracted={extracted}
-          onFinish={(pairs) => {
-            setQa(pairs);
-            setStep("confirm");
-          }}
-        />
-      );
+      case "deid":
+        return (
+          <DeidStep
+            rawText={rawText}
+            pdfFiles={pdfFiles}
+            masks={masks}
+            setMasks={setMasks}
+            onConfirm={(masked) => {
+              setMaskedText(masked);
+              advance("analyze");
+            }}
+            onBack={() => setStep("upload")}
+          />
+        );
 
-    case "confirm":
-      return (
-        <ConfirmStep
-          extracted={extracted}
-          adoptedIssues={[]}
-          qa={qa}
-          onBack={() => setStep("interview")}
-          onRestart={reset}
-        />
-      );
+      case "analyze":
+        return (
+          <AnalyzeStep
+            maskedText={maskedText}
+            maskCount={masks.filter((m) => m.enabled).length}
+            onDone={(ex) => {
+              if (maskedText !== analyzedText) {
+                // 가린 내용이 달라졌으면 새로 분석한 결과로 인터뷰를 처음부터
+                setExtracted(ex);
+                setAnalyzedText(maskedText);
+                setQa([]);
+                setInterview(null);
+                setReached(["upload", "deid", "analyze", "interview"]);
+                setStep("interview");
+              } else {
+                // 같은 내용을 다시 본 것뿐이면 대화를 그대로 이어간다
+                advance("interview");
+              }
+            }}
+            onBack={() => setStep("deid")}
+          />
+        );
 
-    default:
-      return null;
+      case "interview":
+        return (
+          <InterviewStep
+            extracted={extracted}
+            saved={interview}
+            onSave={saveInterview}
+            onFinish={(pairs) => {
+              setQa(pairs);
+              advance("confirm");
+            }}
+            onBack={() => setStep(extracted ? "deid" : "upload")}
+          />
+        );
+
+      case "confirm":
+        return <ConfirmStep extracted={extracted} qa={qa} onBack={() => setStep("interview")} />;
+
+      default:
+        return null;
+    }
   }
+
+  return <StepNavContext.Provider value={nav}>{render()}</StepNavContext.Provider>;
 }

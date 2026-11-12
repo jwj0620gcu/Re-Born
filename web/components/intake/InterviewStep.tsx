@@ -2,86 +2,169 @@
 
 import { useMemo, useRef, useState, useEffect } from "react";
 import StepShell from "./StepShell";
+import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import type { Extracted } from "@/lib/deid";
+import { checkAnswer, type QuestionKind } from "@/lib/interviewCheck";
 
 interface Question {
   q: string;
   ctx?: string;
+  /** 답변 확인 규칙 (lib/interviewCheck.ts) */
+  kind: QuestionKind;
+  /** kind="confirm"일 때 제안한 조사 쟁점 (확정 화면 정리에 쓴다) */
+  issue?: string;
 }
 interface Msg {
   role: "ai" | "user";
   text: string;
   ctx?: string;
 }
+
+/** 인터뷰에서 확인한 한 쌍 (질문 종류를 함께 남겨 확정 화면에서 항목별로 정리한다) */
+export interface QA {
+  q: string;
+  a: string;
+  kind: QuestionKind;
+  issue?: string;
+}
+
+/** 단계를 오가도 대화가 이어지도록 상위(IntakeFlow)에 보관하는 인터뷰 상태 */
+export interface InterviewState {
+  idx: number;
+  qa: QA[];
+  messages: Msg[];
+  startedAt: string;
+}
+
 interface InterviewStepProps {
   extracted: Extracted | null;
-  onFinish: (qa: { q: string; a: string }[]) => void;
+  /** 이전에 나눈 대화 (없으면 처음부터) */
+  saved: InterviewState | null;
+  onSave: (state: InterviewState) => void;
+  onFinish: (qa: QA[]) => void;
+  onBack?: () => void;
 }
+
+const EXTRA_Q = "추가로 알려 주신 내용";
 
 /** 업로드 자료의 빈틈·모호한 점을 확인하는 대화로 질문을 구성한다. 이미 확인된 기본 정보는 다시 묻지 않는다. */
 function buildQuestions(ex: Extracted | null): Question[] {
   if (!ex) {
     return [
-      { q: "신청인의 출신 국가와 출신 지역(도·주 단위)은 어디인가요?" },
-      { q: "어떤 박해를 경험했거나 두려워하나요? 누구에 의한 것인가요?" },
-      { q: "이번 조사에서 가장 먼저 확인하고 싶은 쟁점은 무엇인가요?" },
+      { q: "신청인의 출신 국가와 출신 지역(도·주 단위)은 어디인가요?", kind: "countryRegion" },
+      { q: "어떤 박해를 경험했거나 두려워하나요? 누구에 의한 것인가요?", kind: "persecution" },
+      { q: "이번 조사에서 가장 먼저 확인하고 싶은 쟁점은 무엇인가요?", kind: "issue" },
     ];
   }
   const where = ex.country ?? "출신국";
   const qs: Question[] = [];
 
   if (ex.needsConfirm.includes("출신 국가"))
-    qs.push({ q: "신청인의 출신 국가는 어디인가요?", ctx: "자료에서 국가가 명확히 확인되지 않았어요." });
+    qs.push({ q: "신청인의 출신 국가는 어디인가요?", ctx: "자료에서 국가가 명확히 확인되지 않았어요.", kind: "country" });
   if (ex.needsConfirm.some((n) => n.includes("지역")))
-    qs.push({ q: "출신 지역을 도·주 단위로 알려주시겠어요?", ctx: "조사 범위를 좁히려면 지역이 필요해요." });
+    qs.push({ q: "출신 지역을 도·주 단위로 알려주시겠어요?", ctx: "조사 범위를 좁히려면 지역이 필요해요.", kind: "region" });
   if (ex.needsConfirm.some((n) => n.includes("사건")))
-    qs.push({ q: "핵심 사건이 언제 있었나요? 시기를 특정할 수 있을까요?", ctx: "자료에서 시점이 분명하지 않았어요." });
+    qs.push({ q: "핵심 사건이 언제 있었나요? 시기를 특정할 수 있을까요?", ctx: "자료에서 시점이 분명하지 않았어요.", kind: "time" });
 
   for (const r of ex.risks.slice(0, 3)) {
+    const issue = `${where}의 ${r.risk} 실태${r.actor ? ` (${r.actor}에 의한)` : ""}`;
     qs.push({
-      q: `이번 조사에서 ${where}의 ${r.risk} 실태${r.actor ? ` (${r.actor}에 의한)` : ""}를 우선 확인하면 될까요?`,
+      q: `이번 조사에서 ${issue}를 우선 확인하면 될까요?`,
       ctx: `자료에 ‘${r.risk}’ 관련 정황이 있어요.`,
+      kind: "confirm",
+      issue,
     });
   }
   if (ex.needsConfirm.some((n) => n.includes("위험")))
-    qs.push({ q: "신청인이 두려워하는 위험과 그 행위자는 누구인가요?", ctx: "자료에서 위험 유형이 확인되지 않았어요." });
+    qs.push({ q: "신청인이 두려워하는 위험과 그 행위자는 누구인가요?", ctx: "자료에서 위험 유형이 확인되지 않았어요.", kind: "persecution" });
 
-  qs.push({ q: "이 밖에 조사에서 꼭 확인했으면 하는 점이 있을까요?", ctx: "마지막으로 보완할 내용을 확인할게요." });
+  qs.push({ q: "이 밖에 조사에서 꼭 확인했으면 하는 점이 있을까요?", ctx: "마지막으로 보완할 내용을 확인할게요.", kind: "open" });
   return qs;
 }
 
 /** ⑤ 파일 기반 인터뷰. AI 페르소나가 먼저 말을 걸고, 한 번에 하나씩 문서 맥락을 덧붙여 묻는다. */
-export default function InterviewStep({ extracted, onFinish }: InterviewStepProps) {
+export default function InterviewStep({ extracted, saved, onSave, onFinish, onBack }: InterviewStepProps) {
   const questions = useMemo(() => buildQuestions(extracted), [extracted]);
-  const [idx, setIdx] = useState(0);
+  const [idx, setIdx] = useState(() => saved?.idx ?? 0);
   const [value, setValue] = useState("");
-  const [qa, setQa] = useState<{ q: string; a: string }[]>([]);
-  const [messages, setMessages] = useState<Msg[]>(() => [
-    { role: "ai", text: questions[0].q, ctx: questions[0].ctx },
-  ]);
-  const endRef = useRef<HTMLDivElement>(null);
-  const startAt = useRef(new Date());
+  const [qa, setQa] = useState<QA[]>(() => saved?.qa ?? []);
+  const [messages, setMessages] = useState<Msg[]>(() => {
+    if (!saved) return [{ role: "ai", text: questions[0].q, ctx: questions[0].ctx }];
+    // 확정 화면에서 돌아왔다면 이어서 말을 건다
+    if (saved.idx >= questions.length)
+      return [
+        ...saved.messages,
+        {
+          role: "ai",
+          text: "다시 오셨네요. 더 알려 주실 내용이 있으면 이어서 적어 주세요. 다 됐으면 ‘다음 단계’를 눌러 주세요.",
+        },
+      ];
+    return saved.messages;
+  });
+  const [startedAt] = useState(() => saved?.startedAt ?? new Date().toISOString());
 
   const finished = idx >= questions.length;
-  const started = qa.length > 0; // 첫 답변 전에는 히어로(오브) 화면
-  const timeLabel = startAt.current.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+  const started = messages.length > 1; // 첫 답변 전에는 히어로(오브) 화면
+  const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
+  // 단계를 오가도 대화가 남도록 상위에 저장
   useEffect(() => {
-    if (started) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    onSave({ idx, qa, messages, startedAt });
+  }, [idx, qa, messages, startedAt, onSave]);
+
+  // 채팅은 자기 영역 안에서만 스크롤된다. 새 말풍선이 오면 그 영역의 맨 아래로 내린다
+  // (effect는 화면이 그려진 뒤 실행되므로 바로 이동한다)
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = listRef.current;
+    if (started && el) el.scrollTop = el.scrollHeight;
   }, [messages, started]);
 
   function send(answer: string) {
     const a = answer.trim();
-    if (!a || finished) return;
+    if (!a) return;
+
+    // 질문을 다 마친 뒤에도 추가로 적을 수 있다
+    if (finished) {
+      const check = checkAnswer("open", a);
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", text: a },
+        check.ok
+          ? { role: "ai", text: "추가 내용도 반영할게요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요." }
+          : { role: "ai", text: `답변을 이해하지 못했어요. ${check.hint ?? "다시 한 번 적어 주세요."}` },
+      ]);
+      if (check.ok) setQa((prev) => [...prev, { q: EXTRA_Q, a, kind: "open" }]);
+      setValue("");
+      return;
+    }
+
     const current = questions[idx];
+
+    // 동문서답이면 같은 질문을 다시 묻는다 (답변은 기록하지 않음)
+    const check = checkAnswer(current.kind, a);
+    if (!check.ok) {
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", text: a },
+        {
+          role: "ai",
+          text: `질문과 맞지 않는 답변 같아요. ${check.hint ?? "다시 한 번 답해 주세요."}`,
+          ctx: current.q,
+        },
+      ]);
+      setValue("");
+      return;
+    }
+
     const next = idx + 1;
-    setQa((prev) => [...prev, { q: current.q, a }]);
+    setQa((prev) => [...prev, { q: current.q, a, kind: current.kind, issue: current.issue }]);
     setMessages((prev) => {
       const out: Msg[] = [...prev, { role: "user", text: a }];
       if (next < questions.length) out.push({ role: "ai", text: questions[next].q, ctx: questions[next].ctx });
-      else out.push({ role: "ai", text: "확인 고맙습니다. 아래에서 조사할 쟁점을 정리해 확정할게요." });
+      else out.push({ role: "ai", text: "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요." });
       return out;
     });
     setIdx(next);
@@ -89,19 +172,48 @@ export default function InterviewStep({ extracted, onFinish }: InterviewStepProp
   }
 
   return (
-    <StepShell current="interview" title={null} maxWidth={760}>
-      <div className="flex min-h-[calc(100dvh-150px)] flex-col">
-        {/* 대화 영역 (오브가 위로 떠도 잘리지 않게 상단 여백) */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-visible px-1 pt-4">
-          {!started ? (
-            /* 히어로: AI 페르소나 오브가 먼저 말을 건다 */
+    <StepShell
+      current="interview"
+      title={null}
+      maxWidth={760}
+      fillViewport
+      arrowFooter
+      backPosition="footer"
+      footer={
+        finished ? (
+          <ArrowButton direction="next" label="인터뷰 마치고 쟁점 정리" onClick={() => onFinish(qa)} />
+        ) : undefined
+      }
+      // 입력창은 화면 아래에 고정 — 대화가 길어져도 움직이지 않는다.
+      // 질문을 다 마친 뒤에도 추가 내용을 적을 수 있고, 다 됐으면 바로 아래 줄의 "다음 단계".
+      dock={
+        <Composer
+          value={value}
+          onChange={setValue}
+          placeholder={finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"}
+          onSend={send}
+        />
+      }
+      onBack={
+        onBack
+          ? () => {
+              if (qa.length > 0 && !window.confirm("돌아가도 대화는 남아 있어요. 다만 가릴 내용을 바꾸거나 자료를 새로 올리면 대화가 처음부터 시작돼요. 돌아갈까요?")) return;
+              onBack();
+            }
+          : undefined
+      }
+    >
+      {!started ? (
+        // 히어로는 스크롤 영역 밖에 둔다 → 구슬의 빛·움직임이 잘리지 않는다
+        <div className="flex min-h-0 flex-1 flex-col overflow-visible pt-4">
+          {/* 히어로: AI 페르소나 오브가 먼저 말을 건다 */}
             <div className="flex flex-1 flex-col items-center justify-center text-center">
               <PersonaOrb size={132} />
-              <p className="mt-9 text-[0.9rem] font-semibold tracking-wide text-secondary-500">COI 리서치 어시스턴트</p>
+              <p className="mt-9 text-[0.9rem] font-semibold tracking-wide text-brand-blue">COI 리서치 어시스턴트</p>
               <h2 className="mt-3 text-[clamp(1.5rem,3.6vw,2.2rem)] font-thin leading-[1.3] tracking-[-0.04em] text-[#0f1b3d] [word-break:keep-all]">
                 자료를 다 읽었어요.
                 <br />
-                이제 함께 <strong className="font-bold text-secondary-600">쟁점을 좁혀</strong>볼게요.
+                이제 함께 <strong className="font-bold text-brand-blue">쟁점을 좁혀</strong>볼게요.
               </h2>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
               <div className="msg-in mt-7 flex w-full flex-col items-start text-left">
@@ -124,15 +236,17 @@ export default function InterviewStep({ extracted, onFinish }: InterviewStepProp
                 }
               `}</style>
             </div>
-          ) : (
-            /* 대화 모드 (웹 메신저 스타일) */
-            <div className="flex flex-col pb-4">
-              {/* 대화 시작 구분선 */}
-              <div className="mb-3 flex flex-col items-center gap-0.5 text-center">
-                <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
-                <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
-              </div>
-
+        </div>
+      ) : (
+        /* 대화 모드 (웹 메신저 스타일): "대화 시작"은 위에 고정, 말풍선만 이 영역 안에서 스크롤 */
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-none flex-col items-center gap-0.5 pb-2 text-center">
+            <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
+            <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
+          </div>
+          {/* 스크롤 영역을 좌우로 64px씩 넓히고(-mx-16) 같은 만큼 안쪽 여백(px-16)을 줘서, 말풍선 위치는 그대로 두고
+              아바타 구슬의 빛(아래 22px·흐림 55px)과 떠다니는 움직임(최대 11px)이 영역 안에 들어오게 한다 */}
+          <div ref={listRef} className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-20 pt-8">
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
                 const firstOfGroup = !prev || prev.role !== m.role;
@@ -154,32 +268,15 @@ export default function InterviewStep({ extracted, onFinish }: InterviewStepProp
                 }
                 return (
                   <div key={i} className={["flex justify-end", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
-                    <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-secondary-600 px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
+                    <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-brand-blue px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
                       {m.text}
                     </div>
                   </div>
                 );
               })}
-              <div ref={endRef} />
-            </div>
-          )}
+          </div>
         </div>
-
-        {/* 하단 고정: 입력창 → 인터뷰가 끝나면 다음 단계 버튼 */}
-        <div className="flex-none pt-3">
-          {finished ? (
-            <button
-              type="button"
-              onClick={() => onFinish(qa)}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-secondary-600 px-5 py-3.5 text-[1rem] font-bold text-white transition-colors hover:bg-secondary-700"
-            >
-              인터뷰 마치고 쟁점 정리 →
-            </button>
-          ) : (
-            <Composer value={value} onChange={setValue} placeholder="답변을 입력하세요" onSend={send} />
-          )}
-        </div>
-      </div>
+      )}
     </StepShell>
   );
 }
