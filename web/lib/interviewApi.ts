@@ -1,0 +1,143 @@
+/**
+ * AI 인터뷰 API(/api/interview)의 요청·응답 형식과 검증. 서버와 클라이언트가 함께 쓴다.
+ *
+ * 비식별 경계: 서버로 가는 요청은 반드시 buildInterviewRequest로 만든다.
+ * - 질문·답변·쟁점은 maskOutbound를 거친 마스킹본만 넣는다.
+ * - messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
+ */
+import { maskOutbound, type Mask } from "@/lib/deid";
+import { QUESTION_KINDS, isQuestionKind, type QuestionKind } from "@/lib/interviewCheck";
+
+export const INTERVIEW_ENDPOINT = "/api/interview";
+export const MAX_BODY_BYTES = 8 * 1024;
+export const MAX_HISTORY = 12;
+export const MAX_ISSUES = 10;
+export const MAX_TEXT = 500;
+export const MAX_QUESTION_TEXT = 200;
+/** 이 수만큼 답하면 더 묻지 않는다 (LLM·규칙 공통) */
+export const MAX_QUESTIONS = 10;
+/** 서버의 OpenAI 시간 초과(15초)보다 조금 길게 — 서버가 llm_timeout을 돌려줄 여유 */
+const CLIENT_TIMEOUT_MS = 17_000;
+
+export interface HistoryItem {
+  q: string;
+  a: string;
+  kind: QuestionKind;
+}
+
+export interface InterviewRequest {
+  /** 마스킹된 질문·답변 이력 */
+  history: HistoryItem[];
+  /** 마스킹된 쟁점 요약 */
+  issues: string[];
+}
+
+export interface NextQuestion {
+  question: string;
+  kind: QuestionKind;
+  /** 질문 위에 붙는 짧은 맥락. 없으면 빈 문자열 */
+  ctx: string;
+  /** true면 더 물을 것이 없다 (question은 무시) */
+  done: boolean;
+}
+
+/** OpenAI response_format(json_schema, strict)용 스키마 — NextQuestion과 같은 모양 */
+export const NEXT_QUESTION_SCHEMA = {
+  type: "object",
+  properties: {
+    question: { type: "string" },
+    kind: { type: "string", enum: [...QUESTION_KINDS] },
+    ctx: { type: "string" },
+    done: { type: "boolean" },
+  },
+  required: ["question", "kind", "ctx", "done"],
+  additionalProperties: false,
+} as const;
+
+export function byteLength(s: string): number {
+  return new TextEncoder().encode(s).length;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isText(v: unknown, max: number): v is string {
+  return typeof v === "string" && v.length <= max;
+}
+
+/** 요청 본문 검증 (서버). 형식·개수·길이가 하나라도 어긋나면 null */
+export function parseInterviewRequest(v: unknown): InterviewRequest | null {
+  if (!isRecord(v) || !Array.isArray(v.history) || !Array.isArray(v.issues)) return null;
+  if (v.history.length > MAX_HISTORY || v.issues.length > MAX_ISSUES) return null;
+  const history: HistoryItem[] = [];
+  for (const h of v.history) {
+    if (!isRecord(h) || !isText(h.q, MAX_TEXT) || !isText(h.a, MAX_TEXT) || !isQuestionKind(h.kind)) return null;
+    history.push({ q: h.q, a: h.a, kind: h.kind });
+  }
+  const issues: string[] = [];
+  for (const it of v.issues) {
+    if (!isText(it, MAX_TEXT)) return null;
+    issues.push(it);
+  }
+  return { history, issues };
+}
+
+/** 다음 질문 검증 (서버: LLM 출력 / 클라이언트: API 응답) */
+export function parseNextQuestion(v: unknown): NextQuestion | null {
+  if (!isRecord(v)) return null;
+  const { question, kind, ctx, done } = v;
+  if (typeof question !== "string" || typeof ctx !== "string" || typeof done !== "boolean" || !isQuestionKind(kind)) return null;
+  const q = question.trim();
+  const c = ctx.trim();
+  if (q.length > MAX_QUESTION_TEXT || c.length > MAX_QUESTION_TEXT) return null;
+  if (!done && !q) return null;
+  return { question: q, kind, ctx: c, done };
+}
+
+/**
+ * 서버로 보낼 요청을 만든다 (클라이언트). 외부로 나가는 인터뷰 데이터는 반드시 이 함수를 거친다.
+ * 질문·답변·쟁점을 한 번에 maskOutbound에 넣어 같은 값은 같은 자리표시자가 되게 한다.
+ * 8KB를 넘으면 오래된 이력부터 뺀다.
+ */
+export function buildInterviewRequest(
+  qa: readonly HistoryItem[],
+  issues: readonly string[],
+  masks: readonly Mask[],
+): InterviewRequest {
+  const recent = qa.slice(-MAX_HISTORY);
+  const topIssues = issues.slice(0, MAX_ISSUES);
+  const masked = maskOutbound([...recent.flatMap((h) => [h.q, h.a]), ...topIssues], masks);
+  const cut = (s: string) => s.slice(0, MAX_TEXT);
+
+  let history: HistoryItem[] = recent.map((h, i) => ({ q: cut(masked[2 * i]), a: cut(masked[2 * i + 1]), kind: h.kind }));
+  const outIssues = masked.slice(recent.length * 2).map(cut);
+  while (history.length > 0 && byteLength(JSON.stringify({ history, issues: outIssues })) > MAX_BODY_BYTES) {
+    history = history.slice(1);
+  }
+  return { history, issues: outIssues };
+}
+
+/** 다음 질문을 서버에 묻는다 (클라이언트). 실패·시간 초과·형식 오류면 null → 호출부가 규칙 기반 질문으로 폴백 */
+export async function fetchNextQuestion(req: InterviewRequest, signal: AbortSignal): Promise<NextQuestion | null> {
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal.addEventListener("abort", onAbort);
+  const timer = setTimeout(onAbort, CLIENT_TIMEOUT_MS);
+  try {
+    const res = await fetch(INTERVIEW_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    return parseNextQuestion(data);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+}

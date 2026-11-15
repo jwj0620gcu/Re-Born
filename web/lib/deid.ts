@@ -8,15 +8,12 @@
  *   찾지 못한 값은 추측하지 않고 비운다 → 호출부에서 '확인 필요'로 표시.
  */
 
-export type MaskType =
-  | "이름"
-  | "연락처"
-  | "이메일"
-  | "주민번호"
-  | "여권번호"
-  | "사업자번호"
-  | "주소"
-  | "기타";
+export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "여권번호", "사업자번호", "주소", "기타"] as const;
+
+export type MaskType = (typeof MASK_TYPES)[number];
+
+/** 자리표시자: 자동 탐지 "[이름1]"·"[연락처2]"… 와 수동 "[가림12]" */
+const PLACEHOLDER_RE = new RegExp(`\\[(?:${MASK_TYPES.join("|")}|가림)\\d+\\]`, "g");
 
 export interface Mask {
   id: string;
@@ -140,6 +137,15 @@ export function maskOutbound(texts: readonly string[], docMasks: readonly Mask[]
     }
   }
   return texts.map((t) => applyMasks(t, all));
+}
+
+/**
+ * 자리표시자를 뺀 뒤에도 개인정보 후보가 남아 있는지 본다 — 서버 이중 방어용.
+ * 자리표시자는 ";"로 바꾼다. ";"는 라벨 패턴의 값 자리에 올 수 없는 문자라
+ * "이름: [이름1] 연락처" 같은 글에서 다음 낱말을 이름으로 잘못 잡지 않는다.
+ */
+export function hasUnmaskedPii(text: string): boolean {
+  return detectMasks(text.replace(PLACEHOLDER_RE, ";")).length > 0;
 }
 
 // ── 로컬 추출 (휴리스틱 — 조사 에이전트 백엔드 연결 전 임시) ──────────────
