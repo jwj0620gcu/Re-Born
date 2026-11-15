@@ -23,10 +23,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: 민감 디렉터리 추적 여부
         run: |
-          해당=$(git ls-files | grep -E '^(cases|eval|input|reports)/' || true)
-          if [ -n "$해당" ]; then
+          tracked=$(git ls-files | grep -E '^(cases|eval|input|reports)/' || true)
+          if [ -n "$tracked" ]; then
             echo "::error::비식별 전 원본/정답셋이 추적되고 있습니다. 아래 파일을 제거하세요:"
-            echo "$해당"
+            echo "$tracked"
             exit 1
           fi
           echo "OK — 민감 디렉터리 추적 없음"
