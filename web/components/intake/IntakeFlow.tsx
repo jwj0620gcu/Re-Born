@@ -127,6 +127,7 @@ export default function IntakeFlow() {
         return (
           <InterviewStep
             extracted={extracted}
+            masks={masks}
             saved={interview}
             onSave={saveInterview}
             onFinish={(pairs) => {
