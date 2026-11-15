@@ -120,6 +120,28 @@ export function applyMasks(text: string, masks: Mask[]): string {
   return out;
 }
 
+/**
+ * 외부로 나가는 문자열의 마스킹본을 만든다. 화면에 보여 줄 원문은 건드리지 않는다.
+ *
+ * 외부 전송(서버·AI)·ZIP에 들어가는 문자열은 반드시 이 함수를 거친다.
+ *
+ * - 문서에서 만든 마스킹(docMasks)을 재사용하고, 답변에서 새로 찾은 항목도 함께 가린다.
+ * - 비식별 화면에서 사용자가 해제한 항목은 해제된 그대로 둔다(해제 = 사용자 확정).
+ * - 새 항목의 번호는 같은 유형의 기존 번호 다음부터 매긴다. 번호가 겹치지 않고, 같은 값은 같은 자리표시자가 된다.
+ * - 한계: 라벨 없는 이름·사건번호는 찾지 못한다(detectMasks와 같음).
+ */
+export function maskOutbound(texts: readonly string[], docMasks: readonly Mask[]): string[] {
+  const all: Mask[] = [...docMasks];
+  for (const text of texts) {
+    for (const found of detectMasks(text)) {
+      if (all.some((m) => m.id === found.id)) continue;
+      const next = all.filter((m) => m.type === found.type).length + 1;
+      all.push({ ...found, placeholder: `[${found.type}${next}]` });
+    }
+  }
+  return texts.map((t) => applyMasks(t, all));
+}
+
 // ── 로컬 추출 (휴리스틱 — 조사 에이전트 백엔드 연결 전 임시) ──────────────
 
 export interface EventItem {
