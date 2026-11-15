@@ -1,0 +1,57 @@
+# PR마다 도는 검사. **여기서 깨지면 머지하지 않는다.**
+#
+# 이 저장소의 정적 검사는 두 축이다:
+#   1) web 프런트가 타입·빌드를 통과하는가
+#   2) 비식별 전 원본·정답셋이 저장소에 섞여 들어오지 않았는가 (프로젝트 절대 규칙)
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # 민감 자료가 추적 파일에 들어왔는지 — 무엇보다 먼저, 빌드와 무관하게 본다.
+  # cases/·eval/·input/·reports/ 는 .gitignore 로 빠지지만, 강제 add(`git add -f`)로
+  # 들어올 수 있다. 하나라도 추적되면 즉시 실패시킨다.
+  sensitive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 민감 디렉터리 추적 여부
+        run: |
+          tracked=$(git ls-files | grep -E '^(cases|eval|input|reports)/' || true)
+          if [ -n "$tracked" ]; then
+            echo "::error::비식별 전 원본/정답셋이 추적되고 있습니다. 아래 파일을 제거하세요:"
+            echo "$tracked"
+            exit 1
+          fi
+          echo "OK — 민감 디렉터리 추적 없음"
+
+  # 프런트가 타입 검사와 빌드를 통과하는가.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: 타입 검사
+        run: npx tsc --noEmit
+
+      - name: 빌드
+        if: always()
+        run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
