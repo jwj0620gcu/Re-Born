@@ -135,7 +135,14 @@ gh pr create --base main --title "fix: 라벨 빠뜨리는 것 막기" \
 
 **충돌 해결**: 작업 브랜치에서 `git pull origin main` → 해결 → 커밋 → 푸시.
 
-## 4. 코드 네이밍
+## 4. 언어
+
+- **`web/`는 TypeScript로 작성한다.** 신규 `.js`/`.jsx` 파일 추가 금지(설정 파일 `*.config.mjs` 제외).
+- `tsconfig`의 `strict`를 유지하고, 타입 검사(`npx tsc --noEmit`)를 통과시킨다 — CI `web` 게이트가 강제한다.
+- `any`는 지양한다. 불가피하면 주석으로 이유를 남긴다. 외부 데이터 경계는 `unknown` + 좁히기를 우선.
+- `tools/`는 Python으로 작성한다.
+
+## 5. 코드 네이밍
 
 | 대상 | 표기법 | 예시 |
 | --- | --- | --- |
@@ -148,7 +155,7 @@ gh pr create --base main --title "fix: 라벨 빠뜨리는 것 막기" \
 - 함수는 `GetData`/`process_data` 금지 → `getData`, `processData`
 - Python(`tools/`)은 PEP 8을 따른다 — 함수·변수 `snake_case`, 상수 `SCREAMING_SNAKE_CASE`, 클래스 `PascalCase`.
 
-## 5. 파일·폴더 네이밍
+## 6. 파일·폴더 네이밍
 
 - React 컴포넌트 파일: **PascalCase** (`InterviewStep.tsx`, `PersonaOrb.tsx`)
 - Hook 파일: **camelCase** + `use` 접두사 (`useAuth.ts`)

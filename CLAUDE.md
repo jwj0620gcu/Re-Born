@@ -56,5 +56,6 @@
 - **커밋**: `<타입>(<범위>): <제목>` (AngularJS). 타입 `feat·fix·hotfix·docs·style·refactor·test·chore`, 제목 50자·명령형, 본문은 what·why. 커밋 단위 = 작업 단위.
 - **브랜치**: `{이슈번호}-{타입}/{작업내용}`. **main 직접 커밋 금지**, 모든 작업은 이슈 기반, 브랜치는 `origin/main`에서 판다.
 - **PR**: 템플릿 자동 적용, 본문에 `Close #번호` 필수, **타입 라벨 1개 + 담당자** 지정(없으면 CI `label` 검사가 막는다). 머지 전 `web`은 `tsc --noEmit`·`build` 통과 + **민감 자료 누출 없음**(CI `sensitive` 검사).
+- **언어**: `web/`는 **TypeScript**로 작성한다 — 신규 `.js`/`.jsx` 추가 금지, `tsconfig` strict 유지, `any` 지양(불가피하면 주석으로 이유). `tools/`는 Python.
 - **CI 게이트**(`.github/workflows/`): `ci`(web 타입·빌드 + 민감 디렉터리 검사), `label-check`(타입 라벨·담당자). ❌ 상태로 머지 금지.
-- 코드 리뷰는 **CodeRabbit**(`.coderabbit.yaml`, 한국어·시급도 점수). 지적에 전부 응답(고침/안 고치는 이유/이슈 번호).
+- 코드 리뷰 지적에는 전부 응답한다(고침 / 안 고치는 이유 / 이슈 번호).
