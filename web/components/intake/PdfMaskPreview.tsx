@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Mask } from "@/lib/deid";
+import { escapeRe, joinTextItemsWithSpans, type Mask } from "@/lib/deid";
 
 interface PdfMaskPreviewProps {
   files: File[];
@@ -24,31 +24,37 @@ interface ItemBox {
   y: number; // % (위)
   w: number; // %
   h: number; // %
+  start: number; // 페이지 텍스트(text)에서의 위치 [start, end)
+  end: number;
 }
 interface Page {
   img: string; // dataURL
   aspect: number; // height / width
+  text: string; // joinTextItems로 이어 붙인 페이지 텍스트
   items: ItemBox[];
 }
 
-/** 이 텍스트 조각을 가릴 마스킹의 id — 없으면 null. */
-function matchMaskId(str: string, masks: Mask[]): string | null {
-  const t = str.trim();
-  if (t.length < 2) return null;
-  const tl = t.toLowerCase();
+/**
+ * 페이지 항목마다 가릴 마스킹 id(없으면 null). 마스크 원문을 이어 붙인 페이지 텍스트에서 모두 찾고,
+ * 겹치는 항목을 전부 가린다 — 글자 단위로 쪼개진 PDF·두 줄 주소도 가려진다.
+ */
+export function itemMaskIds(page: Pick<Page, "text" | "items">, masks: Mask[]): (string | null)[] {
+  const ids: (string | null)[] = page.items.map(() => null);
   for (const m of masks) {
     if (!m.enabled || !m.original) continue;
     const o = m.original.trim();
-    const ol = o.toLowerCase();
     if (o.length < 2) continue;
-    if (tl === ol) return m.id; // 정확히 같음
-    if (tl.includes(ol)) return m.id; // 한 조각이 값을 포함(예: "대표자: 이원영")
+    // 공백·줄바꿈 차이는 무시: 탐지 원문은 공백을 하나로 줄이거나 줄바꿈을 공백으로 바꾼 값일 수 있다
+    const re = new RegExp(o.split(/\s+/).map(escapeRe).join("\\s+"), "gi");
+    for (const hit of page.text.matchAll(re)) {
+      const s = hit.index;
+      const e = s + hit[0].length;
+      page.items.forEach((it, i) => {
+        if (ids[i] === null && it.start < e && it.end > s) ids[i] = m.id;
+      });
+    }
   }
-  return null;
-}
-
-function shouldMask(str: string, masks: Mask[]): boolean {
-  return matchMaskId(str, masks) !== null;
+  return ids;
 }
 
 /** 실제 PDF 페이지를 그대로 렌더하고, 개인정보 위치에 검은 박스를 얹는다. 스캔 빔이 지나가며 드러난다. */
@@ -93,9 +99,11 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
             const img = canvas.toDataURL("image/png");
 
             const tc = await page.getTextContent();
+            const { text, spans } = joinTextItemsWithSpans(tc.items);
             const items: ItemBox[] = [];
-            for (const it of tc.items) {
-              if (!("str" in it) || !it.str.trim()) continue;
+            for (const [i, it] of tc.items.entries()) {
+              const span = spans[i];
+              if (!("str" in it) || !it.str.trim() || !span) continue;
               const tx = pdfjs.Util.transform(viewport.transform, it.transform);
               const fh = Math.hypot(tx[2], tx[3]) || it.height * RENDER_SCALE;
               const w = it.width * RENDER_SCALE;
@@ -109,9 +117,11 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
                 y: (y / viewport.height) * 100,
                 w: ((w + padX * 2) / viewport.width) * 100,
                 h: ((fh + padY * 2) / viewport.height) * 100,
+                start: span[0],
+                end: span[1],
               });
             }
-            out.push({ img, aspect: viewport.height / viewport.width, items });
+            out.push({ img, aspect: viewport.height / viewport.width, text, items });
           }
           await doc.destroy();
         }
@@ -158,8 +168,9 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
 
     const earliest = new Map<string, number>();
     pages.forEach((pg, pi) => {
-      for (const it of pg.items) {
-        const id = matchMaskId(it.str, masksRef.current);
+      const ids = itemMaskIds(pg, masksRef.current);
+      for (const [ii, it] of pg.items.entries()) {
+        const id = ids[ii];
         if (!id) continue;
         const y = Math.min(Math.max(it.y, 0), 100);
         const t = pi * PAGE_MS + (y / 100) * PAGE_MS;
@@ -182,10 +193,9 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
     };
   }, [pages, loading]);
 
-  const maskCount = useMemo(
-    () => pages.reduce((n, pg) => n + pg.items.filter((it) => shouldMask(it.str, masks)).length, 0),
-    [pages, masks],
-  );
+  const pageMaskIds = useMemo(() => pages.map((pg) => itemMaskIds(pg, masks)), [pages, masks]);
+  // "N곳" = 미리보기에서 가린 활성 마스킹 수(박스 조각 수가 아님) — 목록의 활성 항목 수와 맞춘다
+  const maskCount = useMemo(() => new Set(pageMaskIds.flat().filter(Boolean)).size, [pageMaskIds]);
 
   if (loading) {
     return (
@@ -288,7 +298,7 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
                 {/* 검은 마스킹 오버레이 */}
                 <div className={done ? "pointer-events-none absolute inset-0" : "scan-redact pointer-events-none absolute inset-0"}>
                   {pg.items.map((it, ii) =>
-                    shouldMask(it.str, masks) ? (
+                    pageMaskIds[pageIdx]?.[ii] ? (
                       <span
                         key={ii}
                         aria-label="가림"

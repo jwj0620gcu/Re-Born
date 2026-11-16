@@ -133,7 +133,7 @@ export function makeManualMask(term: string, text: string): Mask | null {
   };
 }
 
-function escapeRe(s: string): string {
+export function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
@@ -308,13 +308,23 @@ type PdfTextItem =
  * 회전·세로쓰기 항목은 가로 간격을 잴 수 없으므로 기존처럼 공백으로 잇는다.
  */
 export function joinTextItems(items: readonly PdfTextItem[]): string {
+  return joinTextItemsWithSpans(items).text;
+}
+
+/** joinTextItems와 같은 텍스트 + 항목마다 그 텍스트에서 차지하는 [시작, 끝) 위치(이어 붙이지 않은 항목은 null). */
+export function joinTextItemsWithSpans(items: readonly PdfTextItem[]): { text: string; spans: ([number, number] | null)[] } {
   let out = "";
+  const spans: ([number, number] | null)[] = [];
   let prev: { transform: number[]; width: number } | null = null;
   let eol = false;
   for (const it of items) {
-    if (!("str" in it)) continue;
+    if (!("str" in it)) {
+      spans.push(null);
+      continue;
+    }
     // 빈 항목은 대개 줄끝 표시뿐이고 위치값이 실제 글자와 달라 간격 계산에 쓰지 않는다
     if (!it.str) {
+      spans.push(null);
       eol ||= it.hasEOL;
       continue;
     }
@@ -329,11 +339,13 @@ export function joinTextItems(items: readonly PdfTextItem[]): string {
       else if (Math.abs(y - py) > LINE_BREAK_Y_RATIO * h) out += "\n";
       else if (x - (px + prev.width) > JOIN_GAP_RATIO * h) out += " ";
     }
+    const start = out.length;
     out += it.str;
+    spans.push([start, out.length]);
     prev = it;
     eol = it.hasEOL;
   }
-  return out;
+  return { text: out, spans };
 }
 
 export interface ReadResult {
