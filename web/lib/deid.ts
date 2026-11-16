@@ -42,6 +42,31 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   { type: "연락처", re: /(?:연락처|전화|휴대폰|핸드폰|tel)\s*[:：)]\s*([0-9+][0-9\-\s]{6,20})/gi },
 ];
 
+/** 주소 다음 줄을 이어 붙일 최대 길이(앞뒤 trim 후). 더 긴 줄은 본문 문장으로 본다. */
+const ADDRESS_CONT_MAX_LEN = 40;
+/** 주소 둘째 줄로 볼 단어. "으로" 같은 조사 오탐을 줄이려 토큰 끝(뒤가 공백·숫자·구두점·줄끝)에서만 인정한다. */
+const ADDRESS_CONT_WORDS = ["번지", "아파트", "빌딩", "빌라", "오피스텔", "맨션", "타워", "로", "길", "동", "호", "층", "리", "가"];
+/** 둘째 줄 판정: 숫자가 있거나 주소 단어가 토큰 끝에 있다. */
+const ADDRESS_CONT_RE = new RegExp(`\\d|(?:${ADDRESS_CONT_WORDS.join("|")})(?=[\\s\\d,.)\\]]|$)`);
+/** 줄 첫머리가 "라벨:" 형태(한두 단어 + 콜론)면 다음 항목이므로 주소에 붙이지 않는다. */
+const LABEL_LINE_RE = /^[^\s:：]{1,12}(?:\s[^\s:：]{1,12})?\s*[:：]/;
+
+/**
+ * 주소 값이 줄끝에서 끝났고 다음 한 줄이 주소의 연속이면 그 줄의 끝 위치를, 아니면 null.
+ * PDF 줄바꿈 보존 후 두 줄로 나뉜 주소의 둘째 줄이 마스킹에서 빠지던 회귀를 막는다. 최대 1줄만 붙인다.
+ */
+function addressContinuationEnd(text: string, valueEnd: number): number | null {
+  const nl = text.slice(valueEnd).match(/^[ \t]*\r?\n/);
+  if (!nl) return null;
+  const start = valueEnd + nl[0].length;
+  const lineEnd = text.indexOf("\n", start);
+  const end = lineEnd === -1 ? text.length : lineEnd;
+  const line = text.slice(start, end).trim();
+  if (!line || line.length > ADDRESS_CONT_MAX_LEN) return null;
+  if (LABEL_LINE_RE.test(line) || !ADDRESS_CONT_RE.test(line)) return null;
+  return end;
+}
+
 function clean(s: string): string {
   return s.trim().replace(/\s+/g, " ");
 }
@@ -54,8 +79,9 @@ export function detectMasks(text: string): Mask[] {
   const seen = new Map<string, Mask>();
   const counters: Partial<Record<MaskType, number>> = {};
 
-  function add(type: MaskType, raw: string, source: "auto") {
-    const original = clean(raw);
+  // exact: 줄바꿈 포함 원문을 그대로 둔다 — applyMasks가 원문 문자열 그대로 찾아 바꾸므로 공백을 정규화하면 못 찾는다
+  function add(type: MaskType, raw: string, source: "auto", exact = false) {
+    const original = exact ? raw.trim() : clean(raw);
     if (original.length < 2) return;
     const key = `${type}::${original}`;
     const existing = seen.get(key);
@@ -76,7 +102,13 @@ export function detectMasks(text: string): Mask[] {
   }
 
   for (const { type, re } of LABEL_PATTERNS) {
-    for (const m of text.matchAll(re)) if (m[1]) add(type, m[1], "auto");
+    for (const m of text.matchAll(re)) {
+      if (!m[1]) continue;
+      const valueEnd = m.index + m[0].length;
+      const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
+      if (contEnd === null) add(type, m[1], "auto");
+      else add(type, text.slice(valueEnd - m[1].length, contEnd), "auto", true);
+    }
   }
   for (const { type, re } of VALUE_PATTERNS) {
     for (const m of text.matchAll(re)) add(type, m[0], "auto");
@@ -260,6 +292,50 @@ export function extract(text: string): Extracted {
 // 로컬에서 실행하므로, PDF 원본 바이트는 어떤 서버로도 나가지 않는다.
 // 글자가 없는 스캔(이미지) PDF는 읽을 수 없으므로 자동 전송하지 않고 안내만 한다.
 
+/** 다음 항목의 y가 글자 높이의 이 배수보다 많이 움직이면 다른 줄로 보고 줄바꿈한다. */
+const LINE_BREAK_Y_RATIO = 0.5;
+/** 같은 줄에서 항목 사이 가로 간격이 글자 높이의 이 배수 이하면 한 단어(글자 쪼개짐)로 보고 붙인다. */
+const JOIN_GAP_RATIO = 0.2;
+
+/** pdf.js getTextContent()의 항목 중 필요한 필드만 (TextMarkedContent는 str이 없어 건너뛴다) */
+type PdfTextItem =
+  | { str: string; transform: number[]; width: number; hasEOL: boolean }
+  | { type: string };
+
+/**
+ * 한 페이지의 텍스트 항목을 위치 기준으로 잇는다.
+ * 글자 단위로 쪼개진 PDF("홍","길","동")도 단어로 붙이고, 줄이 바뀌면 \n을 넣는다.
+ * 회전·세로쓰기 항목은 가로 간격을 잴 수 없으므로 기존처럼 공백으로 잇는다.
+ */
+export function joinTextItems(items: readonly PdfTextItem[]): string {
+  let out = "";
+  let prev: { transform: number[]; width: number } | null = null;
+  let eol = false;
+  for (const it of items) {
+    if (!("str" in it)) continue;
+    // 빈 항목은 대개 줄끝 표시뿐이고 위치값이 실제 글자와 달라 간격 계산에 쓰지 않는다
+    if (!it.str) {
+      eol ||= it.hasEOL;
+      continue;
+    }
+    if (prev) {
+      const [a, b, c, d, x, y] = it.transform;
+      const [pa, pb, pc, pd, px, py] = prev.transform;
+      // 회전·세로쓰기·뒤집힌 글자: 가로 간격이 의미 없으므로 공백
+      const rotated = b !== 0 || c !== 0 || pb !== 0 || pc !== 0 || a <= 0 || pa <= 0;
+      const h = Math.max(Math.abs(d), Math.abs(pd));
+      if (rotated) out += " ";
+      else if (eol) out += "\n";
+      else if (Math.abs(y - py) > LINE_BREAK_Y_RATIO * h) out += "\n";
+      else if (x - (px + prev.width) > JOIN_GAP_RATIO * h) out += " ";
+    }
+    out += it.str;
+    prev = it;
+    eol = it.hasEOL;
+  }
+  return out;
+}
+
 export interface ReadResult {
   supported: boolean;
   text: string;
@@ -292,9 +368,7 @@ async function readPdfText(
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
       onProgress?.(Math.round((p / doc.numPages) * 100));
-      const line = content.items
-        .map((it) => ("str" in it ? it.str : ""))
-        .join(" ")
+      const line = joinTextItems(content.items)
         .replace(/[ \t]+/g, " ")
         .trim();
       if (line) out += line + "\n\n";
