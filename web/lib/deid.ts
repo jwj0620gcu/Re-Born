@@ -78,12 +78,17 @@ function clean(s: string): string {
 export function detectMasks(text: string): Mask[] {
   const seen = new Map<string, Mask>();
   const counters: Partial<Record<MaskType, number>> = {};
+  // 라벨 패턴과 값 패턴이 같은 자리를 둘 다 잡으면 한 곳으로 센다
+  const hits = new Set<string>();
 
   // exact: 줄바꿈 포함 원문을 그대로 둔다 — applyMasks가 원문 문자열 그대로 찾아 바꾸므로 공백을 정규화하면 못 찾는다
-  function add(type: MaskType, raw: string, source: "auto", exact = false) {
+  function add(type: MaskType, raw: string, start: number, source: "auto", exact = false) {
     const original = exact ? raw.trim() : clean(raw);
     if (original.length < 2) return;
     const key = `${type}::${original}`;
+    const hit = `${key}@${start}`;
+    if (hits.has(hit)) return;
+    hits.add(hit);
     const existing = seen.get(key);
     if (existing) {
       existing.count += 1;
@@ -105,13 +110,14 @@ export function detectMasks(text: string): Mask[] {
     for (const m of text.matchAll(re)) {
       if (!m[1]) continue;
       const valueEnd = m.index + m[0].length;
+      const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
-      if (contEnd === null) add(type, m[1], "auto");
-      else add(type, text.slice(valueEnd - m[1].length, contEnd), "auto", true);
+      if (contEnd === null) add(type, m[1], valueStart, "auto");
+      else add(type, text.slice(valueStart, contEnd), valueStart, "auto", true);
     }
   }
   for (const { type, re } of VALUE_PATTERNS) {
-    for (const m of text.matchAll(re)) add(type, m[0], "auto");
+    for (const m of text.matchAll(re)) add(type, m[0], m.index, "auto");
   }
 
   return [...seen.values()];
@@ -133,7 +139,7 @@ export function makeManualMask(term: string, text: string): Mask | null {
   };
 }
 
-function escapeRe(s: string): string {
+export function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
@@ -308,13 +314,23 @@ type PdfTextItem =
  * 회전·세로쓰기 항목은 가로 간격을 잴 수 없으므로 기존처럼 공백으로 잇는다.
  */
 export function joinTextItems(items: readonly PdfTextItem[]): string {
+  return joinTextItemsWithSpans(items).text;
+}
+
+/** joinTextItems와 같은 텍스트 + 항목마다 그 텍스트에서 차지하는 [시작, 끝) 위치(이어 붙이지 않은 항목은 null). */
+export function joinTextItemsWithSpans(items: readonly PdfTextItem[]): { text: string; spans: ([number, number] | null)[] } {
   let out = "";
+  const spans: ([number, number] | null)[] = [];
   let prev: { transform: number[]; width: number } | null = null;
   let eol = false;
   for (const it of items) {
-    if (!("str" in it)) continue;
+    if (!("str" in it)) {
+      spans.push(null);
+      continue;
+    }
     // 빈 항목은 대개 줄끝 표시뿐이고 위치값이 실제 글자와 달라 간격 계산에 쓰지 않는다
     if (!it.str) {
+      spans.push(null);
       eol ||= it.hasEOL;
       continue;
     }
@@ -329,11 +345,13 @@ export function joinTextItems(items: readonly PdfTextItem[]): string {
       else if (Math.abs(y - py) > LINE_BREAK_Y_RATIO * h) out += "\n";
       else if (x - (px + prev.width) > JOIN_GAP_RATIO * h) out += " ";
     }
+    const start = out.length;
     out += it.str;
+    spans.push([start, out.length]);
     prev = it;
     eol = it.hasEOL;
   }
-  return out;
+  return { text: out, spans };
 }
 
 export interface ReadResult {
