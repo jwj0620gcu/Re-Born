@@ -28,9 +28,13 @@ const MESSAGES = [
  */
 export default function ResearchStep({
   issues,
+  exportIssues,
   onBack,
 }: {
+  /** 화면 표시용 원문 */
   issues: string[];
+  /** ZIP 등 외부로 나가는 값 — maskOutbound를 거친 마스킹본 */
+  exportIssues: string[];
   onBack: () => void;
 }) {
   const [elapsed, setElapsed] = useState(0);
@@ -57,7 +61,7 @@ export default function ResearchStep({
   function downloadZip() {
     const picked = found.filter((ev) => adopted.has(ev.id));
     if (picked.length === 0) return;
-    const { blob, filename } = buildEvidenceZip(picked, issues);
+    const { blob, filename } = buildEvidenceZip(picked, exportIssues);
     downloadBlob(blob, filename);
     setSaved(true);
     setTimeout(() => setSaved(false), 2200);

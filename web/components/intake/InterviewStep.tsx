@@ -48,6 +48,7 @@ interface InterviewStepProps {
 }
 
 const EXTRA_Q = "추가로 알려 주신 내용";
+const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
 
 /** 업로드 자료의 빈틈·모호한 점을 확인하는 대화로 질문을 구성한다. 이미 확인된 기본 정보는 다시 묻지 않는다. */
 function buildQuestions(ex: Extracted | null): Question[] {
@@ -215,6 +216,7 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
                 <br />
                 이제 함께 <strong className="font-bold text-brand-blue">쟁점을 좁혀</strong>볼게요.
               </h2>
+              <p className="mt-3 text-[0.8rem] text-gray-400 [word-break:keep-all]">{NO_PII_NOTICE}</p>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
               <div className="msg-in mt-7 flex w-full flex-col items-start text-left">
                 {messages[0]?.ctx && <span className="mb-1 pl-1 text-[0.76rem] text-gray-400">{messages[0].ctx}</span>}
@@ -243,6 +245,7 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
           <div className="flex flex-none flex-col items-center gap-0.5 pb-2 text-center">
             <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
             <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
+            <span className="mt-0.5 text-[0.72rem] text-gray-400">{NO_PII_NOTICE}</span>
           </div>
           {/* 스크롤 영역을 좌우로 64px씩 넓히고(-mx-16) 같은 만큼 안쪽 여백(px-16)을 줘서, 말풍선 위치는 그대로 두고
               아바타 구슬의 빛(아래 22px·흐림 55px)과 떠다니는 움직임(최대 11px)이 영역 안에 들어오게 한다 */}

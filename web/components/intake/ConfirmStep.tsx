@@ -1,15 +1,17 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import StepShell, { PrimaryButton } from "./StepShell";
 import ResearchStep from "./ResearchStep";
 import type { QA } from "./InterviewStep";
-import type { Extracted } from "@/lib/deid";
+import { maskOutbound, type Extracted, type Mask } from "@/lib/deid";
 import { isNoAnswer, isNothingAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
 
 interface ConfirmStepProps {
   extracted: Extracted | null;
   qa: QA[];
+  /** 비식별 화면에서 확정한 마스킹 (외부로 나가는 값 만들 때 재사용) */
+  masks: Mask[];
   onBack: () => void;
 }
 
@@ -56,12 +58,14 @@ function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
 }
 
 /** ⑥ 인터뷰에서 확인한 내용을 "이렇게 조사할게요"로 정리해 보여 주고, 맞으면 조사를 시작한다. */
-export default function ConfirmStep({ extracted, qa, onBack }: ConfirmStepProps) {
+export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmStepProps) {
   const [started, setStarted] = useState(false);
-  const plan = buildPlan(extracted, qa);
+  const plan = useMemo(() => buildPlan(extracted, qa), [extracted, qa]);
+  // 화면에는 원문(plan.issues), 외부로 나가는 값(ZIP 등)에는 마스킹본
+  const exportIssues = useMemo(() => maskOutbound(plan.issues, masks), [plan.issues, masks]);
 
   if (started) {
-    return <ResearchStep issues={plan.issues} onBack={() => setStarted(false)} />;
+    return <ResearchStep issues={plan.issues} exportIssues={exportIssues} onBack={() => setStarted(false)} />;
   }
 
   return (

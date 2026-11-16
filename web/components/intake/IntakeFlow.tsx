@@ -138,7 +138,7 @@ export default function IntakeFlow() {
         );
 
       case "confirm":
-        return <ConfirmStep extracted={extracted} qa={qa} onBack={() => setStep("interview")} />;
+        return <ConfirmStep extracted={extracted} qa={qa} masks={masks} onBack={() => setStep("interview")} />;
 
       default:
         return null;
