@@ -4,15 +4,23 @@
  * 모르면 "모름/미상"으로 답할 수 있다(추정해서 채우지 않는다는 원칙).
  */
 
-export type QuestionKind =
-  | "country" // 출신 국가
-  | "countryRegion" // 출신 국가 + 지역
-  | "region" // 출신 지역(도·주 단위)
-  | "time" // 사건 시기
-  | "persecution" // 박해·위험과 행위자
-  | "issue" // 조사하고 싶은 쟁점
-  | "confirm" // "~를 우선 확인하면 될까요?"
-  | "open"; // 마지막 자유 보완
+/** 질문 종류 — 서버(api/interview)·클라이언트·LLM 응답 스키마가 함께 쓰는 단일 출처 */
+export const QUESTION_KINDS = [
+  "country", // 출신 국가
+  "countryRegion", // 출신 국가 + 지역
+  "region", // 출신 지역(도·주 단위)
+  "time", // 사건 시기
+  "persecution", // 박해·위험과 행위자
+  "issue", // 조사하고 싶은 쟁점
+  "confirm", // "~를 우선 확인하면 될까요?"
+  "open", // 마지막 자유 보완
+] as const;
+
+export type QuestionKind = (typeof QUESTION_KINDS)[number];
+
+export function isQuestionKind(v: unknown): v is QuestionKind {
+  return typeof v === "string" && (QUESTION_KINDS as readonly string[]).includes(v);
+}
 
 export interface CheckResult {
   ok: boolean;
@@ -41,7 +49,7 @@ const COUNTRIES_EN =
 
 /** 도·주 단위 지역 표현 */
 const REGION =
-  /([가-힣A-Za-z]+(도|주|성|지역|지방|州|省|province|state|region)\b|[가-힣]+(도|주|성|지역|지방)(\s|$|[,.·은는이가에서의])|북부|남부|동부|서부|중부|수도권|수도|북쪽|남쪽|동쪽|서쪽|province|state|region)/i;
+  /([가-힣A-Za-z]+(도|주|성|지역|지방|州|省|province|state|region)\b|[가-힣]+\s?(도|주|성|지역|지방)(\s|$|[,.·은는이가에서의]|입니|예요)|북부|남부|동부|서부|중부|수도권|수도|북쪽|남쪽|동쪽|서쪽|province|state|region)/i;
 
 /** 시기 표현: 연도·월·연대·계절·상대 시점 */
 const TIME =

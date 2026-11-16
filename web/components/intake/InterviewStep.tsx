@@ -5,8 +5,9 @@ import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
-import type { Extracted } from "@/lib/deid";
+import type { Extracted, Mask } from "@/lib/deid";
 import { checkAnswer, type QuestionKind } from "@/lib/interviewCheck";
+import { MAX_QUESTIONS, buildInterviewRequest, fetchNextQuestion } from "@/lib/interviewApi";
 
 interface Question {
   q: string;
@@ -36,10 +37,18 @@ export interface InterviewState {
   qa: QA[];
   messages: Msg[];
   startedAt: string;
+  /** 지금까지 물은 질문 (LLM이 만든 질문 포함). questions[idx]가 지금 질문 */
+  questions: Question[];
+  /** 다음에 쓸 규칙 기반 질문 위치 (LLM을 못 쓰면 여기서 이어 간다) */
+  rulePos: number;
+  /** 질문을 다 마쳤는지 */
+  done: boolean;
 }
 
 interface InterviewStepProps {
   extracted: Extracted | null;
+  /** 비식별 화면에서 확정한 마스킹 — 서버로 보낼 답변을 가릴 때 재사용 */
+  masks: Mask[];
   /** 이전에 나눈 대화 (없으면 처음부터) */
   saved: InterviewState | null;
   onSave: (state: InterviewState) => void;
@@ -86,15 +95,20 @@ function buildQuestions(ex: Extracted | null): Question[] {
 }
 
 /** ⑤ 파일 기반 인터뷰. AI 페르소나가 먼저 말을 걸고, 한 번에 하나씩 문서 맥락을 덧붙여 묻는다. */
-export default function InterviewStep({ extracted, saved, onSave, onFinish, onBack }: InterviewStepProps) {
-  const questions = useMemo(() => buildQuestions(extracted), [extracted]);
+export default function InterviewStep({ extracted, masks, saved, onSave, onFinish, onBack }: InterviewStepProps) {
+  // 규칙 기반 질문: 첫 질문이자, LLM을 못 쓸 때의 폴백
+  const ruleQuestions = useMemo(() => buildQuestions(extracted), [extracted]);
+  const [questions, setQuestions] = useState<Question[]>(() => saved?.questions ?? ruleQuestions.slice(0, 1));
+  const [rulePos, setRulePos] = useState(() => saved?.rulePos ?? 1);
+  const [done, setDone] = useState(() => saved?.done ?? false);
   const [idx, setIdx] = useState(() => saved?.idx ?? 0);
   const [value, setValue] = useState("");
   const [qa, setQa] = useState<QA[]>(() => saved?.qa ?? []);
+  const [pending, setPending] = useState(false); // 다음 질문을 서버에 묻는 중
   const [messages, setMessages] = useState<Msg[]>(() => {
-    if (!saved) return [{ role: "ai", text: questions[0].q, ctx: questions[0].ctx }];
+    if (!saved) return [{ role: "ai", text: ruleQuestions[0].q, ctx: ruleQuestions[0].ctx }];
     // 확정 화면에서 돌아왔다면 이어서 말을 건다
-    if (saved.idx >= questions.length)
+    if (saved.done)
       return [
         ...saved.messages,
         {
@@ -106,14 +120,22 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
   });
   const [startedAt] = useState(() => saved?.startedAt ?? new Date().toISOString());
 
-  const finished = idx >= questions.length;
+  /** LLM이 한 번 실패하면(키 없음 포함) 이 인터뷰는 규칙 기반 질문으로 이어 간다 */
+  const llmOff = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const finished = done;
   const started = messages.length > 1; // 첫 답변 전에는 히어로(오브) 화면
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
-  // 단계를 오가도 대화가 남도록 상위에 저장
+  // 단계를 오가도 대화가 남도록 상위에 저장. 다음 질문을 묻는 중인 상태는 저장하지 않는다
+  // (그때 떠나면 마지막 답변만 다시 적으면 된다)
   useEffect(() => {
-    onSave({ idx, qa, messages, startedAt });
-  }, [idx, qa, messages, startedAt, onSave]);
+    if (!pending) onSave({ idx, qa, messages, startedAt, questions, rulePos, done });
+  }, [pending, idx, qa, messages, startedAt, questions, rulePos, done, onSave]);
+
+  // 화면을 떠나면 진행 중인 요청을 끊는다
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   // 채팅은 자기 영역 안에서만 스크롤된다. 새 말풍선이 오면 그 영역의 맨 아래로 내린다
   // (effect는 화면이 그려진 뒤 실행되므로 바로 이동한다)
@@ -121,11 +143,60 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
   useEffect(() => {
     const el = listRef.current;
     if (started && el) el.scrollTop = el.scrollHeight;
-  }, [messages, started]);
+  }, [messages, started, pending]);
+
+  /**
+   * 다음 질문을 정한다: LLM(쓸 수 있으면) → 안 되면 규칙 기반 질문 → 둘 다 없거나 상한(MAX_QUESTIONS)이면 마침.
+   * 서버로는 buildInterviewRequest(= maskOutbound)를 거친 qa·쟁점만 보낸다.
+   * messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
+   */
+  async function produceNext(history: QA[], nextIdx: number) {
+    let nextQ: Question | null = null;
+    let nextRulePos = rulePos;
+    let llmDone = false;
+
+    if (!llmOff.current && history.length < MAX_QUESTIONS) {
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setPending(true);
+      const res = await fetchNextQuestion(buildInterviewRequest(history, extracted?.issues ?? [], masks), ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      setPending(false);
+      if (!res) llmOff.current = true;
+      else if (res.done) llmDone = true;
+      else
+        nextQ = {
+          q: res.question,
+          ctx: res.ctx || undefined,
+          kind: res.kind,
+          // confirm이면 서버가 ctx에 확인할 쟁점을 담는다 (확정 화면의 쟁점 정리에 쓴다)
+          issue: res.kind === "confirm" ? res.ctx || res.question : undefined,
+        };
+    }
+
+    if (!nextQ && !llmDone && history.length < MAX_QUESTIONS && rulePos < ruleQuestions.length) {
+      nextQ = ruleQuestions[rulePos];
+      nextRulePos = rulePos + 1;
+    }
+
+    setIdx(nextIdx);
+    if (nextQ) {
+      const q = nextQ;
+      setQuestions((prev) => [...prev, q]);
+      setRulePos(nextRulePos);
+      setMessages((prev) => [...prev, { role: "ai", text: q.q, ctx: q.ctx }]);
+    } else {
+      setDone(true);
+      setMessages((prev) => [
+        ...prev,
+        { role: "ai", text: "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요." },
+      ]);
+    }
+  }
 
   function send(answer: string) {
     const a = answer.trim();
-    if (!a) return;
+    if (!a || pending) return;
 
     // 질문을 다 마친 뒤에도 추가로 적을 수 있다
     if (finished) {
@@ -145,7 +216,9 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
     const current = questions[idx];
 
     // 동문서답이면 같은 질문을 다시 묻는다 (답변은 기록하지 않음)
-    const check = checkAnswer(current.kind, a);
+    // 국가를 이미 답했는데 LLM이 countryRegion으로 물으면 지역 질문으로 보고 검사한다
+    const countryAnswered = qa.some((p) => p.kind === "country" || p.kind === "countryRegion");
+    const check = checkAnswer(current.kind === "countryRegion" && countryAnswered ? "region" : current.kind, a);
     if (!check.ok) {
       setMessages((prev) => [
         ...prev,
@@ -160,16 +233,11 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
       return;
     }
 
-    const next = idx + 1;
-    setQa((prev) => [...prev, { q: current.q, a, kind: current.kind, issue: current.issue }]);
-    setMessages((prev) => {
-      const out: Msg[] = [...prev, { role: "user", text: a }];
-      if (next < questions.length) out.push({ role: "ai", text: questions[next].q, ctx: questions[next].ctx });
-      else out.push({ role: "ai", text: "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요." });
-      return out;
-    });
-    setIdx(next);
+    const history: QA[] = [...qa, { q: current.q, a, kind: current.kind, issue: current.issue }];
+    setQa(history);
+    setMessages((prev) => [...prev, { role: "user", text: a }]);
     setValue("");
+    void produceNext(history, idx + 1);
   }
 
   return (
@@ -191,7 +259,9 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
         <Composer
           value={value}
           onChange={setValue}
-          placeholder={finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"}
+          placeholder={
+            pending ? "다음 질문을 고르고 있어요…" : finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"
+          }
           onSend={send}
         />
       }
@@ -277,6 +347,16 @@ export default function InterviewStep({ extracted, saved, onSave, onFinish, onBa
                   </div>
                 );
               })}
+              {pending && (
+                <div className="mt-3 flex items-start gap-2.5" role="status">
+                  <div className="w-8 flex-none pt-0.5">
+                    <PersonaOrb size={32} />
+                  </div>
+                  <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-500">
+                    다음 질문을 고르고 있어요…
+                  </div>
+                </div>
+              )}
           </div>
         </div>
       )}
