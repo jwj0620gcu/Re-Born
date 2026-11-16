@@ -78,12 +78,17 @@ function clean(s: string): string {
 export function detectMasks(text: string): Mask[] {
   const seen = new Map<string, Mask>();
   const counters: Partial<Record<MaskType, number>> = {};
+  // 라벨 패턴과 값 패턴이 같은 자리를 둘 다 잡으면 한 곳으로 센다
+  const hits = new Set<string>();
 
   // exact: 줄바꿈 포함 원문을 그대로 둔다 — applyMasks가 원문 문자열 그대로 찾아 바꾸므로 공백을 정규화하면 못 찾는다
-  function add(type: MaskType, raw: string, source: "auto", exact = false) {
+  function add(type: MaskType, raw: string, start: number, source: "auto", exact = false) {
     const original = exact ? raw.trim() : clean(raw);
     if (original.length < 2) return;
     const key = `${type}::${original}`;
+    const hit = `${key}@${start}`;
+    if (hits.has(hit)) return;
+    hits.add(hit);
     const existing = seen.get(key);
     if (existing) {
       existing.count += 1;
@@ -105,13 +110,14 @@ export function detectMasks(text: string): Mask[] {
     for (const m of text.matchAll(re)) {
       if (!m[1]) continue;
       const valueEnd = m.index + m[0].length;
+      const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
-      if (contEnd === null) add(type, m[1], "auto");
-      else add(type, text.slice(valueEnd - m[1].length, contEnd), "auto", true);
+      if (contEnd === null) add(type, m[1], valueStart, "auto");
+      else add(type, text.slice(valueStart, contEnd), valueStart, "auto", true);
     }
   }
   for (const { type, re } of VALUE_PATTERNS) {
-    for (const m of text.matchAll(re)) add(type, m[0], "auto");
+    for (const m of text.matchAll(re)) add(type, m[0], m.index, "auto");
   }
 
   return [...seen.values()];
