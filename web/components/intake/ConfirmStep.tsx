@@ -124,6 +124,9 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
             <p className="text-[0.92rem] text-gray-600">따로 정한 쟁점은 없어요. 위 내용을 바탕으로 관련 COI를 찾아볼게요.</p>
           )}
         </Section>
+        <p className="text-[0.82rem] text-gray-500">
+          조사를 시작하면 위 내용이 AI 조사에 전송돼요. 이름·사건번호·구체적인 날짜나 장소는 지우고 진행해 주세요.
+        </p>
       </div>
     </StepShell>
   );

@@ -22,9 +22,9 @@ const MAX_SHOWN = 60;
 const HEAD_PARAS = 6;
 const MAX_PARAS_PER_CARD = 8;
 
+/** 판정·임베딩에 넘기는 쟁점. 쟁점 원문(한국어 사건 문장)은 외부로 보내지 않으려고 영문 명제만 둔다. */
 export interface IssueQuery {
   issueId: string;
-  issueText: string;
   englishIssue: string;
 }
 
@@ -122,7 +122,7 @@ const SELECT_SCHEMA = {
   },
 } as const;
 
-const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국정보(COI) 근거 선별자다. 한 문서에서 번호가 붙은 문단들과 쟁점 목록을 받는다.
+const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국정보(COI) 근거 선별자다. 한 문서에서 번호가 붙은 문단들과 쟁점 목록(영문 명제)을 받는다.
 할 일:
 1) meta: 문단에 적힌 값만 옮긴다. publisher(발행기관), title(문서 제목), published(발행일, 문서에 적힌 그대로), coverage(다루는 시기, 예: "2019" 또는 "2015-2017"). 문단에 없으면 null. 추정 금지.
 2) selections: 쟁점에 대한 근거가 되는 문단을 고른다.
@@ -202,7 +202,7 @@ export async function judgeDocument(
     `문서 URL: ${doc.finalUrl}`,
     `사건 조건: 국가=${hints.countryEn}, 지역=${hints.regionEn ?? "미상"}, 시기=${hints.period ?? "미상"}`,
     "쟁점:",
-    ...issues.map((i) => `- issue_id=${i.issueId}: ${i.issueText}\n  (영문 명제: ${i.englishIssue})`),
+    ...issues.map((i) => `- issue_id=${i.issueId}: ${i.englishIssue}`),
     "",
     `문단(전체 ${doc.paragraphs.length}개 중 ${shown.length}개):`,
     ...lines,

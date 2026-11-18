@@ -126,10 +126,29 @@ export function detectKind(bytes: Uint8Array, contentType: string): DocKind | nu
   return null;
 }
 
-export async function fetchDocument(url: string, opts: { resolve?: Resolver; fetchImpl?: typeof fetch } = {}): Promise<FetchResult> {
+/** 쿼리스트링·해시를 뗀 URL (형식이 틀리면 그대로 — urlProblem이 거른다) */
+export function stripQuery(raw: string): string {
+  try {
+    const u = new URL(raw);
+    u.search = "";
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * verified=false(검색 출처에 없던, 모델이 정한 URL)면 쿼리·해시를 떼고 요청한다 — 모델이 URL에 실은 값을 외부로 보내지 않는다.
+ * 기본값은 검증됨: 기존 호출자는 동작이 그대로다. 서버가 준 리다이렉트 주소는 손대지 않는다.
+ */
+export async function fetchDocument(
+  url: string,
+  opts: { resolve?: Resolver; fetchImpl?: typeof fetch; verified?: boolean } = {},
+): Promise<FetchResult> {
   const resolve = opts.resolve ?? defaultResolver;
   const doFetch = opts.fetchImpl ?? fetch;
-  let current = url;
+  let current = opts.verified === false ? stripQuery(url) : url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const problem = await assertPublic(current, resolve);
     if (problem) return { ok: false, url, reason: `접근 차단(${problem})` };

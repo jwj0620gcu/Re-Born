@@ -26,7 +26,7 @@ import type { CollectedDoc, DocRow, EvidenceCard, ResearchEvent, ResearchInput, 
 export interface PipelineDeps {
   plan: typeof planDefault;
   discover: typeof discoverDefault;
-  fetchDocument: (url: string) => Promise<FetchResult>;
+  fetchDocument: (url: string, verified: boolean) => Promise<FetchResult>;
   embed: typeof embedDefault;
   rank: typeof rankDefault;
   judge: typeof judgeDefault;
@@ -35,7 +35,7 @@ export interface PipelineDeps {
 export const defaultDeps: PipelineDeps = {
   plan: planDefault,
   discover: discoverDefault,
-  fetchDocument: (url) => fetchDefault(url),
+  fetchDocument: (url, verified) => fetchDefault(url, { verified }),
   embed: embedDefault,
   rank: rankDefault,
   judge: judgeDefault,
@@ -203,7 +203,7 @@ async function runInner(
     (c) => !chosenUrls.has(c.url),
   );
 
-  const issues: IssueQuery[] = plan.issues.map((i) => ({ issueId: i.issueId, issueText: i.issueText, englishIssue: i.englishIssue }));
+  const issues: IssueQuery[] = plan.issues.map((i) => ({ issueId: i.issueId, englishIssue: i.englishIssue }));
   const issueVecs = new Map<string, number[]>();
   const vecs = await deps.embed(cfg, issues.map((i) => i.englishIssue));
   issues.forEach((i, k) => issueVecs.set(i.issueId, vecs[k]));
@@ -222,7 +222,7 @@ async function runInner(
       return false;
     };
     // ⑤⑥ 접근·수집
-    const got = await deps.fetchDocument(c.url);
+    const got = await deps.fetchDocument(c.url, c.verified);
     if (!got.ok) return fail("access", got.reason);
     // ⑦ 추출
     let paragraphs, pages;
