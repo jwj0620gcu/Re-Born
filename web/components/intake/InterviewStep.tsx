@@ -6,7 +6,7 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import type { Extracted, Mask } from "@/lib/deid";
-import { checkAnswer, isAnsweredKind, nextRuleIndex, type QuestionKind } from "@/lib/interviewCheck";
+import { checkAnswer, nextRuleIndex, screenLlmQuestion, type QuestionKind } from "@/lib/interviewCheck";
 import { MAX_QUESTIONS, buildInterviewRequest, fetchNextQuestion } from "@/lib/interviewApi";
 import { askMissing, buildCaseConditions } from "@/lib/caseConditions";
 
@@ -162,13 +162,15 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     let nextQ: Question | null = null;
     let nextRulePos = rulePos;
     let llmDone = false;
+    const known = buildCaseConditions(extracted, history);
+    const missing = askMissing(known, history);
+    // 답하면 issue·confirm 답변이 생겨 missing에서 issues가 빠지므로 쟁점 질문은 한 번만 나간다
+    const needIssue = missing.includes("issues");
 
     if (!llmOff.current && history.length < MAX_QUESTIONS) {
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       setPending(true);
-      const known = buildCaseConditions(extracted, history);
-      const missing = askMissing(known, history);
       const res = await fetchNextQuestion(
         buildInterviewRequest(history, extracted?.issues ?? [], masks, known, missing),
         ctrl.signal,
@@ -176,21 +178,23 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       if (ctrl.signal.aborted) return;
       setPending(false);
       if (!res) llmOff.current = true;
-      // 쟁점을 한 번도 묻지 않고 끝내려 하면 규칙 쟁점 질문을 한 번 낸다.
-      // 답하면 issue 답변이 생겨 missing에서 issues가 빠지므로 다시 오지 않는다
+      // 쟁점을 한 번도 묻지 않고 끝내려 하면 규칙 쟁점 질문을 한 번 낸다
       else if (res.done) {
-        if (missing.includes("issues")) nextQ = ISSUE_Q;
+        if (needIssue) nextQ = ISSUE_Q;
         else llmDone = true;
+      } else {
+        // 이미 물은 종류·선택지형·직전 반복이면 버리고 이번 차례만 규칙 질문으로 대신한다 (LLM은 계속 쓴다)
+        const verdict = screenLlmQuestion(res, history, needIssue);
+        if (verdict === "issue") nextQ = ISSUE_Q;
+        else if (verdict === "use")
+          nextQ = {
+            q: res.question,
+            ctx: res.ctx || undefined,
+            kind: res.kind,
+            // confirm이면 서버가 ctx에 확인할 쟁점을 담는다 (확정 화면의 쟁점 정리에 쓴다)
+            issue: res.kind === "confirm" ? res.ctx || res.question : undefined,
+          };
       }
-      // 이미 답한 종류를 또 물으면 버리고 이번 차례만 규칙 질문으로 대신한다 (LLM은 계속 쓴다)
-      else if (!isAnsweredKind(res.kind, history))
-        nextQ = {
-          q: res.question,
-          ctx: res.ctx || undefined,
-          kind: res.kind,
-          // confirm이면 서버가 ctx에 확인할 쟁점을 담는다 (확정 화면의 쟁점 정리에 쓴다)
-          issue: res.kind === "confirm" ? res.ctx || res.question : undefined,
-        };
     }
 
     if (!nextQ && !llmDone && history.length < MAX_QUESTIONS) {
@@ -198,7 +202,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       if (i >= 0) {
         nextQ = ruleQuestions[i];
         nextRulePos = i + 1;
-      }
+      } else if (needIssue) nextQ = ISSUE_Q; // 규칙 질문이 바닥나도 쟁점이 비어 있으면 한 번은 묻는다
     }
 
     setIdx(nextIdx);

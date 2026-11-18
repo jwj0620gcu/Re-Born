@@ -194,6 +194,7 @@ const ONCE_GROUP: Partial<Record<QuestionKind, string>> = {
   time: "time",
   persecution: "persecution",
   profile: "profile",
+  issue: "issue", // 쟁점 질문은 한 번만 (모름이어도 다시 묻지 않는다)
 };
 
 /** 이미 history에 같은 묶음의 답변이 있는 종류인지 (LLM이 되묻는 질문을 버릴 때 쓴다) */
@@ -206,4 +207,56 @@ export function isAnsweredKind(kind: QuestionKind, history: readonly { kind: Que
 export function nextRuleIndex(rules: readonly { kind: QuestionKind }[], pos: number, history: readonly { kind: QuestionKind }[]): number {
   for (let i = pos; i < rules.length; i++) if (!isAnsweredKind(rules[i].kind, history)) return i;
   return -1;
+}
+
+/**
+ * 선택지를 나열해 고르게 하는 질문 ("A, B, 또는 C 중 선택", "A 또는 B 중 어느 것").
+ * shortcut: 표현 목록 기반이라 다른 말투의 선택지형은 놓친다. 새 표현이 보이면 여기에만 더한다.
+ */
+const CHOICE_QUESTION = /중(에서)?\s*(하나|선택|골라|고르)|(,|또는|혹은)[^?]*\s중(에서)?\s*(어느|무엇|뭐|택)|또는[^?]*\s중(에서)?\s*[?.]?\s*$/;
+
+export function isChoiceQuestion(q: string): boolean {
+  return CHOICE_QUESTION.test(q);
+}
+
+function bigrams(s: string): string[] {
+  const t = s.toLowerCase().replace(/[^가-힣a-z0-9]/g, "");
+  return Array.from({ length: Math.max(t.length - 1, 0) }, (_, i) => t.slice(i, i + 2));
+}
+
+/** 두 질문 문장이 거의 같은지 (글자 두 개씩 묶어 겹치는 비율 0.8 이상) */
+export function isNearlySame(a: string, b: string): boolean {
+  const x = bigrams(a);
+  const y = bigrams(b);
+  if (!x.length || !y.length) return a.trim() === b.trim();
+  const rest = [...y];
+  let common = 0;
+  for (const g of x) {
+    const j = rest.indexOf(g);
+    if (j >= 0) {
+      common++;
+      rest.splice(j, 1);
+    }
+  }
+  return (2 * common) / (x.length + y.length) >= 0.8;
+}
+
+/**
+ * LLM이 만든 다음 질문을 그대로 쓸지 정한다.
+ * - "use": 그대로 쓴다
+ * - "issue": 규칙 쟁점 질문(ISSUE_Q)으로 바꾼다 — 쟁점이 비어 있을 때 쟁점 질문은 LLM 문장 대신 규칙 문장으로
+ * - "rule": 버리고 다음 규칙 질문으로 넘어간다 — 이미 물은 종류, 선택지형, 직전 질문 반복
+ * needIssue: missing에 issues가 남아 있는지 (issue·confirm 답변이 생기면 false)
+ */
+export function screenLlmQuestion(
+  next: { question: string; kind: QuestionKind },
+  history: readonly { q: string; kind: QuestionKind }[],
+  needIssue: boolean,
+): "use" | "issue" | "rule" {
+  if (isAnsweredKind(next.kind, history)) return "rule";
+  if (next.kind === "issue" && needIssue) return "issue";
+  if (isChoiceQuestion(next.question)) return "rule";
+  const last = history[history.length - 1];
+  if (last && (last.kind === next.kind || isNearlySame(last.q, next.question))) return "rule";
+  return "use";
 }
