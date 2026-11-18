@@ -56,9 +56,15 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
   const plan = useMemo(() => buildPlan(extracted, qa), [extracted, qa]);
   // 화면에는 원문(plan.issues), 외부로 나가는 값(ZIP 등)에는 마스킹본
   const exportIssues = useMemo(() => maskOutbound(plan.issues, masks), [plan.issues, masks]);
+  // 조사 서버로 나가는 사건 조건도 마스킹본 (국가·도 단위 지역·연 단위 시기만)
+  const conditions = useMemo(() => {
+    const c = buildCaseConditions(extracted, qa);
+    const [country, region] = maskOutbound([c.country ?? "", c.region ?? ""], masks);
+    return { country: country || null, region: region || null, period: c.period };
+  }, [extracted, qa, masks]);
 
   if (started) {
-    return <ResearchStep issues={plan.issues} exportIssues={exportIssues} onBack={() => setStarted(false)} />;
+    return <ResearchStep issues={plan.issues} exportIssues={exportIssues} conditions={conditions} onBack={() => setStarted(false)} />;
   }
 
   return (
