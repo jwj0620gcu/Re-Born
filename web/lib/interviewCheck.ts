@@ -131,6 +131,16 @@ export function isUnknownAnswer(a: string) {
   return UNKNOWN.test(a.trim());
 }
 
+/** 직전 답변 n개가 모두 "모름"인지 (연속 모름이면 인터뷰를 마무리한다) */
+export function endsWithUnknowns(history: readonly { a: string }[], n = 2): boolean {
+  return history.length >= n && history.slice(-n).every((p) => isUnknownAnswer(p.a));
+}
+
+/** 확인 화면 표시용: 끝의 "입니다/이에요/예요"와 마침표만 뗀다 ("아이다"처럼 낱말 끝 "이다"는 둔다). 비면 원문 그대로 */
+export function displayAnswer(a: string): string {
+  return a.trim().replace(/(\s*(입니다|이에요|예요|\.))+$/, "") || a;
+}
+
 /** "~를 우선 확인하면 될까요?"에 대한 거절 */
 export function isNoAnswer(a: string) {
   return /^(아니|아뇨|no\b|필요\s*없|빼|제외|안\s*해)/i.test(a.trim());
@@ -244,7 +254,7 @@ export function isNearlySame(a: string, b: string): boolean {
 /**
  * LLM이 만든 다음 질문을 그대로 쓸지 정한다.
  * - "use": 그대로 쓴다
- * - "issue": 규칙 쟁점 질문(ISSUE_Q)으로 바꾼다 — 쟁점이 비어 있을 때 쟁점 질문은 LLM 문장 대신 규칙 문장으로
+ * - "issue": 규칙 쟁점 질문(ISSUE_Q)으로 바꾼다 — 쟁점이 비어 있을 때 쟁점·자유 보완 질문은 LLM 문장 대신 규칙 쟁점 문장으로
  * - "rule": 버리고 다음 규칙 질문으로 넘어간다 — 이미 물은 종류, 선택지형, 직전 질문 반복
  * needIssue: missing에 issues가 남아 있는지 (issue·confirm 답변이 생기면 false)
  */
@@ -254,7 +264,8 @@ export function screenLlmQuestion(
   needIssue: boolean,
 ): "use" | "issue" | "rule" {
   if (isAnsweredKind(next.kind, history)) return "rule";
-  if (next.kind === "issue" && needIssue) return "issue";
+  // 쟁점이 비어 있으면 쟁점을 자유 보완(open)보다 먼저 묻는다
+  if ((next.kind === "issue" || next.kind === "open") && needIssue) return "issue";
   if (isChoiceQuestion(next.question)) return "rule";
   const last = history[history.length - 1];
   if (last && (last.kind === next.kind || isNearlySame(last.q, next.question))) return "rule";

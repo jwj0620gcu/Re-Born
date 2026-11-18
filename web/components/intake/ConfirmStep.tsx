@@ -5,7 +5,7 @@ import StepShell, { PrimaryButton } from "./StepShell";
 import ResearchStep from "./ResearchStep";
 import type { QA } from "./InterviewStep";
 import { maskOutbound, type Extracted, type Mask } from "@/lib/deid";
-import { isUnknownAnswer } from "@/lib/interviewCheck";
+import { displayAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
 import { buildCaseConditions } from "@/lib/caseConditions";
 
 interface ConfirmStepProps {
@@ -26,7 +26,8 @@ interface Plan {
 }
 
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
-const answer = (a: string) => (isUnknownAnswer(a) ? "미상" : a);
+const UNKNOWN_LABEL = "아직 확인되지 않았어요";
+const answer = (a: string) => (isUnknownAnswer(a) ? UNKNOWN_LABEL : a);
 
 /**
  * 인터뷰 답변(+자료 분석값)을 항목별로 정리한다. 답변을 바꾸거나 지어내지 않고 그대로 옮긴다.
@@ -40,7 +41,7 @@ function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
   if (origin.length === 0 && c.country) origin.push([c.country, c.region].filter(Boolean).join(" · "));
 
   // 시기는 답변 원문 대신 conditions.period(답변 연도 → 없으면 문서 시기, 연 단위)만 보여 준다
-  const time = c.period ? [`${c.period}년`] : of("time").length > 0 ? ["미상"] : [];
+  const time = c.period ? [`${c.period}년`] : of("time").length > 0 ? [UNKNOWN_LABEL] : [];
 
   const risks = uniq([
     ...of("persecution").map((p) => answer(p.a)),
@@ -83,7 +84,12 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
     >
       <div className="flex flex-col gap-3">
         <Section label="출신 국가·지역">
-          <Values items={plan.origin} empty="확인되지 않았어요" />
+          <Values items={plan.origin} empty={UNKNOWN_LABEL} />
+          {plan.origin.every((v) => v === UNKNOWN_LABEL) && (
+            <p className="mt-1.5 text-[0.82rem] text-gray-500">
+              국가를 알아야 관련 COI를 찾을 수 있어요. ‘이전 단계’에서 알려 주세요.
+            </p>
+          )}
         </Section>
 
         {plan.time.length > 0 && (
@@ -99,7 +105,7 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
         )}
 
         <Section label="두려워하는 박해·위험">
-          <Values items={plan.risks} empty="확인되지 않았어요" />
+          <Values items={plan.risks} empty={UNKNOWN_LABEL} />
         </Section>
 
         <Section label="조사할 쟁점" highlight>
@@ -110,7 +116,7 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
                   <span className="flex size-6 flex-none items-center justify-center rounded-full bg-brand-blue text-[0.75rem] font-bold text-white">
                     {i + 1}
                   </span>
-                  {it}
+                  {displayAnswer(it)}
                 </li>
               ))}
             </ol>
@@ -143,7 +149,7 @@ function Values({ items, empty }: { items: string[]; empty?: string }) {
     <ul className="flex flex-col gap-1">
       {items.map((v, i) => (
         <li key={i} className="text-[0.95rem] leading-relaxed text-gray-800 [word-break:keep-all]">
-          {v}
+          {displayAnswer(v)}
         </li>
       ))}
     </ul>

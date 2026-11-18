@@ -128,3 +128,13 @@ const ASK_KINDS: Record<AskKey, readonly QuestionKind[]> = {
 export function askMissing(c: CaseConditions, qa: readonly ConditionAnswer[]): AskKey[] {
   return ASK_KEYS.filter((k) => c.missing.includes(k) && !qa.some((p) => ASK_KINDS[k].includes(p.kind)));
 }
+
+/**
+ * 진행 표시: 물어볼 항목(ASK_KEYS) + 박해 질문 1개.
+ * 박해는 CaseConditions 항목이 아니라 따로 센다 — 답했으면("모름" 포함) 살펴본 것으로 친다.
+ */
+export function interviewProgress(extracted: Extracted | null, qa: readonly ConditionAnswer[]): { n: number; total: number } {
+  const total = ASK_KEYS.length + 1;
+  const asked = ASK_KEYS.length - askMissing(buildCaseConditions(extracted, qa), qa).length;
+  return { n: asked + (qa.some((p) => p.kind === "persecution") ? 1 : 0), total };
+}

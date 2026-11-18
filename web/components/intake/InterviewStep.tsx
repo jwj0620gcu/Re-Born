@@ -6,9 +6,9 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import type { Extracted, Mask } from "@/lib/deid";
-import { checkAnswer, nextRuleIndex, screenLlmQuestion, type QuestionKind } from "@/lib/interviewCheck";
+import { checkAnswer, endsWithUnknowns, nextRuleIndex, screenLlmQuestion, type QuestionKind } from "@/lib/interviewCheck";
 import { MAX_QUESTIONS, buildInterviewRequest, fetchNextQuestion } from "@/lib/interviewApi";
-import { askMissing, buildCaseConditions } from "@/lib/caseConditions";
+import { askMissing, buildCaseConditions, interviewProgress } from "@/lib/caseConditions";
 
 interface Question {
   q: string;
@@ -59,6 +59,10 @@ interface InterviewStepProps {
 
 const EXTRA_Q = "추가로 알려 주신 내용";
 const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
+const UNKNOWN_A = "모름";
+const DONE_TEXT = "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
+const UNKNOWN_DONE_TEXT =
+  "모르는 항목은 건너뛰어도 괜찮아요. 여기까지만 정리할게요. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 /** LLM이 쟁점을 묻지 않고 끝내려 할 때 한 번 내는 규칙 질문 */
 const ISSUE_Q: Question = {
   q: "조사하고 싶은 쟁점은 무엇인가요? 하나만 적어 주세요. 예: 국가 보호의 실효성, 내부 이주 가능성, 귀국 시 재박해 위험",
@@ -134,6 +138,14 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
 
   const finished = done;
   const started = messages.length > 1; // 첫 답변 전에는 히어로(오브) 화면
+  // 국가를 이미 답했는데 LLM이 countryRegion으로 물으면 지역 질문으로 보고 검사한다
+  const currentKind = questions[idx]?.kind;
+  const countryAnswered = qa.some((p) => p.kind === "country" || p.kind === "countryRegion");
+  const checkKind = currentKind === "countryRegion" && countryAnswered ? "region" : currentKind;
+  // "모름" 버튼은 지금 질문이 "모름"을 받을 때만 보인다
+  const showUnknown = !finished && !pending && checkKind !== undefined && checkAnswer(checkKind, UNKNOWN_A).ok;
+  // 살펴본 항목 수 (박해 질문 포함, 새 상태 없이 qa에서 계산)
+  const progress = useMemo(() => interviewProgress(extracted, qa), [extracted, qa]);
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
   // 단계를 오가도 대화가 남도록 상위에 저장. 다음 질문을 묻는 중인 상태는 저장하지 않는다
@@ -166,8 +178,11 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     const missing = askMissing(known, history);
     // 답하면 issue·confirm 답변이 생겨 missing에서 issues가 빠지므로 쟁점 질문은 한 번만 나간다
     const needIssue = missing.includes("issues");
+    // 직전 답변 2개가 모두 "모름"이면 더 묻지 않는다 — 쟁점은 아직 안 물었으면 한 번만 묻고 마친다
+    const unknownStop = endsWithUnknowns(history);
+    if (unknownStop && needIssue && history.length < MAX_QUESTIONS) nextQ = ISSUE_Q;
 
-    if (!llmOff.current && history.length < MAX_QUESTIONS) {
+    if (!unknownStop && !llmOff.current && history.length < MAX_QUESTIONS) {
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       setPending(true);
@@ -197,9 +212,10 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       }
     }
 
-    if (!nextQ && !llmDone && history.length < MAX_QUESTIONS) {
+    if (!nextQ && !llmDone && !unknownStop && history.length < MAX_QUESTIONS) {
       const i = nextRuleIndex(ruleQuestions, rulePos, history);
-      if (i >= 0) {
+      // 쟁점이 비어 있으면 자유 보완(open)보다 쟁점을 먼저 묻는다 (open은 rulePos를 안 넘겨 다음 차례에 나간다)
+      if (i >= 0 && !(needIssue && ruleQuestions[i].kind === "open")) {
         nextQ = ruleQuestions[i];
         nextRulePos = i + 1;
       } else if (needIssue) nextQ = ISSUE_Q; // 규칙 질문이 바닥나도 쟁점이 비어 있으면 한 번은 묻는다
@@ -213,10 +229,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       setMessages((prev) => [...prev, { role: "ai", text: q.q, ctx: q.ctx }]);
     } else {
       setDone(true);
-      setMessages((prev) => [
-        ...prev,
-        { role: "ai", text: "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요." },
-      ]);
+      setMessages((prev) => [...prev, { role: "ai", text: unknownStop ? UNKNOWN_DONE_TEXT : DONE_TEXT }]);
     }
   }
 
@@ -242,16 +255,14 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     const current = questions[idx];
 
     // 동문서답이면 같은 질문을 다시 묻는다 (답변은 기록하지 않음)
-    // 국가를 이미 답했는데 LLM이 countryRegion으로 물으면 지역 질문으로 보고 검사한다
-    const countryAnswered = qa.some((p) => p.kind === "country" || p.kind === "countryRegion");
-    const check = checkAnswer(current.kind === "countryRegion" && countryAnswered ? "region" : current.kind, a);
+    const check = checkAnswer(checkKind, a);
     if (!check.ok) {
       setMessages((prev) => [
         ...prev,
         { role: "user", text: a },
         {
           role: "ai",
-          text: `질문과 맞지 않는 답변 같아요. ${check.hint ?? "다시 한 번 답해 주세요."}`,
+          text: `조금 다르게 이해한 것 같아요. ${check.hint ?? "다시 한 번 답해 주세요."}`,
           ctx: current.q,
         },
       ]);
@@ -282,14 +293,27 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       // 입력창은 화면 아래에 고정 — 대화가 길어져도 움직이지 않는다.
       // 질문을 다 마친 뒤에도 추가 내용을 적을 수 있고, 다 됐으면 바로 아래 줄의 "다음 단계".
       dock={
-        <Composer
-          value={value}
-          onChange={setValue}
-          placeholder={
-            pending ? "다음 질문을 고르고 있어요…" : finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"
-          }
-          onSend={send}
-        />
+        <>
+          {showUnknown && (
+            <div className="mb-2 flex">
+              <button
+                type="button"
+                onClick={() => send(UNKNOWN_A)}
+                className="cursor-pointer rounded-full border border-gray-200 bg-white px-3 py-1 text-[0.8rem] text-gray-600 transition-colors hover:border-brand-blue hover:text-brand-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+              >
+                {UNKNOWN_A}
+              </button>
+            </div>
+          )}
+          <Composer
+            value={value}
+            onChange={setValue}
+            placeholder={
+              pending ? "다음 질문을 고르고 있어요…" : finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"
+            }
+            onSend={send}
+          />
+        </>
       }
       onBack={
         onBack
@@ -342,6 +366,9 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
             <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
             <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
             <span className="mt-0.5 text-[0.72rem] text-gray-400">{NO_PII_NOTICE}</span>
+            <span className="mt-1 text-[0.76rem] font-medium text-brand-blue" aria-live="polite">
+              {progress.total}개 항목 중 {progress.n}개 살펴봤어요
+            </span>
           </div>
           {/* 스크롤 영역을 좌우로 64px씩 넓히고(-mx-16) 같은 만큼 안쪽 여백(px-16)을 줘서, 말풍선 위치는 그대로 두고
               아바타 구슬의 빛(아래 22px·흐림 55px)과 떠다니는 움직임(최대 11px)이 영역 안에 들어오게 한다 */}
