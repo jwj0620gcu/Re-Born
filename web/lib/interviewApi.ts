@@ -5,9 +5,10 @@
  * - 질문·답변·쟁점은 maskOutbound를 거친 마스킹본만 넣는다.
  * - messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
  * - known(이미 확인된 조건)도 같은 maskOutbound를 거치고, 항목마다 MAX_KNOWN_TEXT자로 자른다.
+ * - missing은 고정된 항목 이름(ASK_KEYS)만 담는다 — 사건 내용이 없다.
  */
 import { maskOutbound, type Mask } from "@/lib/deid";
-import type { CaseConditions } from "@/lib/caseConditions";
+import { ASK_KEYS, type AskKey, type CaseConditions } from "@/lib/caseConditions";
 import { QUESTION_KINDS, isQuestionKind, type QuestionKind } from "@/lib/interviewCheck";
 
 export const INTERVIEW_ENDPOINT = "/api/interview";
@@ -40,6 +41,8 @@ export interface InterviewRequest {
   issues: string[];
   /** 이미 확인된 조건 — LLM이 다시 묻지 않게 한다. 구버전 요청엔 없다(서버가 모두 null로 채움) */
   known: Known;
+  /** 아직 확인하지 않은 항목 (askMissing). 구버전 요청엔 없다(서버가 빈 배열로 채움) */
+  missing: AskKey[];
 }
 
 export interface NextQuestion {
@@ -93,6 +96,18 @@ function parseKnown(v: unknown): Known | null {
   return known;
 }
 
+/** missing 검증: 배열, ASK_KEYS 값만, 중복 없음 (그러면 길이도 ASK_KEYS.length 이하) */
+function parseMissing(v: unknown): AskKey[] | null {
+  if (!Array.isArray(v) || v.length > ASK_KEYS.length) return null;
+  const out: AskKey[] = [];
+  for (const x of v) {
+    const k = ASK_KEYS.find((a) => a === x);
+    if (!k || out.includes(k)) return null;
+    out.push(k);
+  }
+  return out;
+}
+
 /** 요청 본문 검증 (서버). 형식·개수·길이가 하나라도 어긋나면 null */
 export function parseInterviewRequest(v: unknown): InterviewRequest | null {
   if (!isRecord(v) || !Array.isArray(v.history) || !Array.isArray(v.issues)) return null;
@@ -110,7 +125,10 @@ export function parseInterviewRequest(v: unknown): InterviewRequest | null {
   // known은 선택 필드: 없으면(구버전) 모두 null, 있으면 엄격히 검사
   const known = v.known === undefined ? { ...EMPTY_KNOWN } : parseKnown(v.known);
   if (!known) return null;
-  return { history, issues, known };
+  // missing도 선택 필드: 없으면(구버전) 빈 배열
+  const missing = v.missing === undefined ? [] : parseMissing(v.missing);
+  if (!missing) return null;
+  return { history, issues, known, missing };
 }
 
 /** 다음 질문 검증 (서버: LLM 출력 / 클라이언트: API 응답) */
@@ -128,13 +146,14 @@ export function parseNextQuestion(v: unknown): NextQuestion | null {
 /**
  * 서버로 보낼 요청을 만든다 (클라이언트). 외부로 나가는 인터뷰 데이터는 반드시 이 함수를 거친다.
  * 질문·답변·쟁점·known을 한 번에 maskOutbound에 넣어 같은 값은 같은 자리표시자가 되게 한다.
- * conditions는 buildCaseConditions(extracted, qa)의 결과. 8KB를 넘으면 오래된 이력부터 뺀다.
+ * conditions는 buildCaseConditions(extracted, qa)의 결과, missing은 askMissing의 결과. 8KB를 넘으면 오래된 이력부터 뺀다.
  */
 export function buildInterviewRequest(
   qa: readonly HistoryItem[],
   issues: readonly string[],
   masks: readonly Mask[],
   conditions: Pick<CaseConditions, KnownKey>,
+  missing: readonly AskKey[] = [],
 ): InterviewRequest {
   const recent = qa.slice(-MAX_HISTORY);
   const topIssues = issues.slice(0, MAX_ISSUES);
@@ -150,10 +169,11 @@ export function buildInterviewRequest(
     // shortcut: 자리표시자 중간에서 잘리면 "[이름" 같은 조각이 남는다(서버 검사는 통과, LLM엔 무의미). 40자 넘는 조건이 흔해지면 낱말 경계로 자른다.
     known[k] = knownOut[i].slice(0, MAX_KNOWN_TEXT).trim() || null;
   });
-  while (history.length > 0 && byteLength(JSON.stringify({ history, issues: outIssues, known })) > MAX_BODY_BYTES) {
+  const outMissing = [...new Set(missing)];
+  while (history.length > 0 && byteLength(JSON.stringify({ history, issues: outIssues, known, missing: outMissing })) > MAX_BODY_BYTES) {
     history = history.slice(1);
   }
-  return { history, issues: outIssues, known };
+  return { history, issues: outIssues, known, missing: outMissing };
 }
 
 /** 다음 질문을 서버에 묻는다 (클라이언트). 실패·시간 초과·형식 오류면 null → 호출부가 규칙 기반 질문으로 폴백 */

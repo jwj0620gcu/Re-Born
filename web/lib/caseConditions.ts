@@ -83,13 +83,11 @@ export function buildCaseConditions(extracted: Extracted | null, qa: readonly Co
   ]);
   const region = joinOrNull(regionAnswers) ?? extracted?.region ?? null;
 
-  // 시기 답변이 하나라도 있으면 답변만 본다("최근"이라 답했으면 문서 날짜로 채우지 않는다).
-  // 답변이 없을 때만 문서 사건의 when(연·월)을 쓴다 — what(문장 조각)은 쓰지 않는다.
-  const timeAnswers = qa.filter((p) => p.kind === "time").map((p) => p.a);
+  // 시기 답변에서 연도를 뽑으면 그 답변만 쓴다. 모두 "모름"이거나 연도가 없으면 문서 사건의 when(연·월)을 쓴다
+  // — what(문장 조각)은 쓰지 않는다. ("모름"이 문서에서 읽은 시기를 지우지 않게)
+  const timeAnswers = qa.filter((p) => p.kind === "time" && !isUnknownAnswer(p.a)).map((p) => p.a);
   const period =
-    timeAnswers.length > 0
-      ? normalizePeriod(timeAnswers.filter((a) => !isUnknownAnswer(a)))
-      : normalizePeriod((extracted?.events ?? []).flatMap((e) => (e.when ? [e.when] : [])));
+    normalizePeriod(timeAnswers) ?? normalizePeriod((extracted?.events ?? []).flatMap((e) => (e.when ? [e.when] : [])));
 
   const issues = issuesFrom(qa);
   const base = { country, region, period, profile: null, issues };
@@ -98,4 +96,24 @@ export function buildCaseConditions(extracted: Extracted | null, qa: readonly Co
     return v === null || (Array.isArray(v) && v.length === 0);
   });
   return { ...base, missing };
+}
+
+/** 인터뷰에서 물어볼 수 있는 항목 (profile은 아직 질문 종류가 없어 뺀다) */
+export const ASK_KEYS = ["country", "region", "period", "issues"] as const;
+export type AskKey = (typeof ASK_KEYS)[number];
+
+const ASK_KINDS: Record<AskKey, readonly QuestionKind[]> = {
+  country: ["country", "countryRegion"],
+  region: ["region", "countryRegion"],
+  period: ["time"],
+  issues: ["issue"],
+};
+
+/**
+ * 아직 물어볼 항목: 값이 비어 있고 그 종류의 질문에 답한 적도 없는 것.
+ * "모름"으로 답한 항목은 빼서 같은 질문을 반복하지 않는다.
+ * issues는 confirm/open에 내용 있는 답이 있으면 이미 채워져 있으므로 값만 보면 된다.
+ */
+export function askMissing(c: CaseConditions, qa: readonly ConditionAnswer[]): AskKey[] {
+  return ASK_KEYS.filter((k) => c.missing.includes(k) && !qa.some((p) => ASK_KINDS[k].includes(p.kind)));
 }
