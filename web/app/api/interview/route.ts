@@ -5,6 +5,7 @@
  * - 서버는 원문을 받지 않는다: 받은 문자열에 개인정보 후보가 남아 있으면 400, OpenAI로 보내지 않는다.
  * - 로그를 남기지 않는다(키·사건 내용 보호). 오류는 일반 코드로만 응답한다.
  */
+import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
 import { hasUnmaskedPii } from "@/lib/deid";
 import {
   MAX_BODY_BYTES,
@@ -51,44 +52,8 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사를 돕는 COI(�
 - kind=confirm이면 ctx에는 확인하려는 쟁점 문구만 적는다.
 - 더 물을 것이 없으면 done=true, question은 빈 문자열.`;
 
-// shortcut: 메모리 방식 횟수 제한(IP당 10분 20회). 서버리스에서는 인스턴스끼리 메모리를 공유하지 않고
-// 콜드 스타트마다 초기화되며, 인스턴스가 늘면 한도도 늘어난다. x-forwarded-for는 위조할 수 있다.
-// 로그인(PRD 전제)이나 외부 저장소 기반 제한이 생기면 그쪽으로 바꾼다.
-const RATE_WINDOW_MS = 10 * 60 * 1000;
-const RATE_MAX = 20;
-const hits = new Map<string, number[]>();
-
-function rateLimited(key: string, now: number): boolean {
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-  const limited = recent.length >= RATE_MAX;
-  if (!limited) recent.push(now);
-  hits.set(key, recent);
-  if (hits.size > 5000) {
-    for (const [k, ts] of hits) if (!ts.some((t) => now - t < RATE_WINDOW_MS)) hits.delete(k);
-  }
-  return limited;
-}
-
-function clientKey(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || request.headers.get("x-real-ip") || "unknown";
-}
-
-/** 같은 출처의 브라우저 요청만 받는다 (curl 등은 못 막음 — 남용 방지의 보조 수단) */
-function sameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (!origin || !host) return false;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
-function fail(status: number, error: string): Response {
-  return Response.json({ error }, { status });
-}
+// IP당 10분 20회 (메모리 방식 — 한계는 lib/apiGuard.ts 주석 참고)
+const rateLimited = createRateLimiter(10 * 60 * 1000, 20);
 
 function outboundTexts(req: InterviewRequest): string[] {
   const known = Object.values(req.known).filter((v): v is string => v !== null);
