@@ -175,7 +175,7 @@ export default function UploadStep({ onText, onSkip }: UploadStepProps) {
                   <PdfBadge />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[0.9rem] font-semibold text-[#0f1b3d]">{it.name}</p>
-                    <p className={["truncate text-[0.78rem]", err ? "text-amber-700" : "text-gray-500"].join(" ")}>
+                    <p className={["text-[0.78rem]", err ? "text-amber-700" : "truncate text-gray-500"].join(" ")}>
                       {err
                         ? it.reason
                         : it.status === "reading"

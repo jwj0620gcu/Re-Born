@@ -422,6 +422,20 @@ export interface ReadResult {
   reason?: string;
 }
 
+/**
+ * 쪽당 평균 글자 수(공백 제외)가 이보다 적으면 텍스트 없는 스캔 PDF로 본다.
+ * 스캔본에서도 쪽번호·스캐너 워터마크("Scanned with CamScanner" = 20자) 정도는 잡히므로 그보다 높게,
+ * 실제 글 한 쪽(대개 수백 자)보다는 훨씬 낮게 잡았다.
+ */
+export const MIN_CHARS_PER_PAGE = 30;
+
+export const SCAN_REASON =
+  "자동 비식별이 어려운 파일입니다. 이름·사건번호 등 개인정보를 직접 가린 뒤 다시 올려 주세요.";
+
+export function isTextTooSparse(text: string, numPages: number): boolean {
+  return text.replace(/\s/g, "").length < MIN_CHARS_PER_PAGE * Math.max(1, numPages);
+}
+
 function isPdf(file: File): boolean {
   return (
     file.type === "application/pdf" ||
@@ -453,18 +467,10 @@ async function readPdfText(
         .trim();
       if (line) out += line + "\n\n";
     }
+    const numPages = doc.numPages;
     await doc.destroy();
 
-    if (!out.trim()) {
-      return {
-        supported: false,
-        text: "",
-        reason:
-          "이 PDF에서 글자를 찾지 못했어요. 스캔·사진으로 된 PDF일 수 있어요. " +
-          "비식별화는 브라우저 안에서만 하므로 원본을 서버로 자동 전송하지 않습니다. " +
-          "글자가 선택되는(복사되는) PDF로 다시 올려 주세요.",
-      };
-    }
+    if (isTextTooSparse(out, numPages)) return { supported: false, text: "", reason: SCAN_REASON };
     return { supported: true, text: out };
   } catch (err) {
     // 원인 파악용: 실제 오류를 브라우저 콘솔에 남긴다 (파일 이름·내용은 남기지 않음 — 개인정보가 있을 수 있음)
@@ -482,6 +488,8 @@ export async function readFileText(
   onProgress?: (pct: number) => void,
 ): Promise<ReadResult> {
   if (isPdf(file)) return readPdfText(file, onProgress);
+  // 사진·스캔 이미지는 OCR 없이는 글자를 읽을 수 없다
+  if (file.type.startsWith("image/")) return { supported: false, text: "", reason: SCAN_REASON };
   return {
     supported: false,
     text: "",
