@@ -28,7 +28,7 @@ const answer = (a: string) => (isUnknownAnswer(a) ? "미상" : a);
 
 /**
  * 인터뷰 답변(+자료 분석값)을 항목별로 정리한다. 답변을 바꾸거나 지어내지 않고 그대로 옮긴다.
- * 사용자가 직접 답한 값은 답변 그대로 보여 주고, 자료에서 채운 시기만 연 단위(conditions.period)로 보여 준다.
+ * 사용자가 직접 답한 값은 답변 그대로 보여 주고, 시기만 연 단위(conditions.period)로 보여 준다.
  */
 function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
   const c = buildCaseConditions(extracted, qa);
@@ -37,8 +37,8 @@ function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
   const origin = uniq(of("country", "countryRegion", "region").map((p) => answer(p.a)));
   if (origin.length === 0 && c.country) origin.push([c.country, c.region].filter(Boolean).join(" · "));
 
-  const time = uniq(of("time").map((p) => answer(p.a)));
-  if (time.length === 0 && c.period) time.push(`${c.period}년`);
+  // 시기는 답변 원문 대신 conditions.period(답변 연도 → 없으면 문서 시기, 연 단위)만 보여 준다
+  const time = c.period ? [`${c.period}년`] : of("time").length > 0 ? ["미상"] : [];
 
   const risks = uniq([
     ...of("persecution").map((p) => answer(p.a)),
