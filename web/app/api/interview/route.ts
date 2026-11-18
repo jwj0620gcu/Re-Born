@@ -30,12 +30,15 @@ const MAX_COMPLETION_TOKENS = 1500;
 const REASONING_EFFORT = "minimal";
 
 const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사를 돕는 COI(출신국정보) 리서치 어시스턴트다.
-입력으로 지금까지의 질문·답변 이력(history)과 쟁점 요약(issues)을 받는다. 모두 비식별된 내용이다.
+입력으로 지금까지의 질문·답변 이력(history), 쟁점 요약(issues), 이미 확인된 조건(known: country·region·period·profile, 모르면 null)을 받는다. 모두 비식별된 내용이다.
 할 일: 조사에 필요한데 아직 비어 있는 점을 채우는 다음 질문을 한국어로 정확히 1개 만든다.
-- 확인할 것: 출신 국가, 출신 지역(도·주 단위), 사건 시기, 박해·위험과 그 행위자, 조사할 쟁점.
+- 확인할 것: 출신 국가, 출신 지역(도·주 단위), 사건 시기(연도 또는 연 단위 기간), 박해·위험과 그 행위자, 조사할 쟁점.
 - 이름·사건번호·생년월일·정확한 주소·연락처는 절대 묻지 않는다.
 - [이름1]·[연락처2]처럼 대괄호로 된 값은 가려진 개인정보다. 추측하거나 되묻지 않는다.
 - 사실을 추정해 채우지 않는다. 이미 답한 내용은 다시 묻지 않는다.
+- known에 값이 있는 항목은 이미 확인된 것이므로 다시 묻지 않는다. known 값을 바꾸거나 추정하지 않는다.
+- 시기는 연도(또는 연 단위 기간)까지만 묻는다. 월·일·주·초순·중순 같은 세부 시점은 묻지 않는다.
+- history에 같은 kind의 답변이 이미 있으면 그 kind로 다시 묻지 않는다. 답이 모호하거나 "모름"이어도 되묻지 않고 다음 항목으로 넘어간다.
 - question은 ${MAX_QUESTION_TEXT}자 이내 한 문장, ctx는 왜 묻는지 짧게(없으면 빈 문자열).
 - kind: country(국가) countryRegion(국가+지역) region(지역) time(시기) persecution(박해·행위자) issue(쟁점) confirm(제안한 쟁점 확인, 예/아니오) open(자유 보완).
 - kind는 question 문장이 실제로 묻는 내용과 일치해야 한다. 국가와 지역을 함께 물을 때만 countryRegion을 쓴다.
@@ -83,7 +86,8 @@ function fail(status: number, error: string): Response {
 }
 
 function outboundTexts(req: InterviewRequest): string[] {
-  return [...req.history.flatMap((h) => [h.q, h.a]), ...req.issues];
+  const known = Object.values(req.known).filter((v): v is string => v !== null);
+  return [...req.history.flatMap((h) => [h.q, h.a]), ...req.issues, ...known];
 }
 
 /**
