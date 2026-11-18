@@ -23,11 +23,11 @@ const OPENAI_TIMEOUT_MS = 15_000;
 /** 추론 모델은 추론 토큰도 이 한도에 포함된다 — 작으면 답이 잘린다(llm_truncated) */
 const MAX_COMPLETION_TOKENS = 1500;
 /**
- * GPT-5 계열(gpt-5·mini·nano)은 "minimal"을 지원한다(OpenAI 문서, 2025-08 변경 기록).
+ * gpt-6-luna는 "minimal"을 거부한다(none·low·medium·high·xhigh만). "low"는 GPT-5 계열도 지원한다.
  * OPENAI_MODEL을 이 값을 지원하지 않는 모델로 바꾸면 llm_http_400이 난다 — 그때 이 값을 맞춘다.
  * temperature·top_p·logprobs는 추론 모델이 거부하므로 보내지 않는다.
  */
-const REASONING_EFFORT = "minimal";
+const REASONING_EFFORT = "low";
 
 const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사를 돕는 COI(출신국정보) 리서치 어시스턴트다.
 입력으로 지금까지의 질문·답변 이력(history), 쟁점 요약(issues), 이미 확인된 조건(known: country·region·period·profile, 모르면 null), 아직 확인하지 않은 항목(missing: country·region·period·profile·issues 중)을 받는다. 모두 비식별된 내용이다.
