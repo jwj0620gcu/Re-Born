@@ -121,6 +121,12 @@ export function safeQuery(q: string): boolean {
   return true;
 }
 
+/** 영문 명제는 임베딩·판정으로 외부에 나간다: 자리표시자·한글·개인정보 후보가 남으면 쓰지 않는다 */
+export function safeEnglishIssue(s: string): boolean {
+  const t = s.trim();
+  return !!t && !/\[[^\]]*\]/.test(t) && !/[가-힣]/.test(t) && !hasUnmaskedPii(t);
+}
+
 export async function buildPlan(cfg: LlmConfig, input: ResearchInput, now = new Date()): Promise<ResearchPlan> {
   const { value: raw } = await structured(cfg, {
     name: "research_plan",
@@ -140,7 +146,7 @@ export async function buildPlan(cfg: LlmConfig, input: ResearchInput, now = new 
     const r = raw.issues.find((x) => x.id === issue.id);
     const caseTypes = classifyCaseTypes([issue.text, r?.english_issue ?? "", r?.topic ?? ""]);
     const topic = r && safeQuery(r.topic) ? r.topic : "human rights situation";
-    const englishIssue = r && r.english_issue.trim() && !/\[[^\]]*\]/.test(r.english_issue) ? r.english_issue.trim() : `${countryEn} ${topic}`;
+    const englishIssue = r && safeEnglishIssue(r.english_issue) ? r.english_issue.trim() : `${countryEn} ${topic}`;
     const queries = (r?.queries ?? [])
       .filter((q) => safeQuery(q.text))
       .slice(0, 9)

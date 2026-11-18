@@ -136,9 +136,9 @@ describe("문서 하나의 예외", () => {
     const events: ResearchEvent[] = [];
     const deps = makeDeps([]);
     const realFetch = deps.fetchDocument;
-    deps.fetchDocument = async (url) => {
+    deps.fetchDocument = async (url, verified) => {
       if (url.includes("broken")) throw new Error("socket hang up");
-      return realFetch(url);
+      return realFetch(url, verified);
     };
     const cards = await runResearch(cfg, input, (e) => events.push(e), { maxDocs: 2, perIssueMin: 1, concurrency: 2, maxPdfPages: 400, discoverBudgetMs: 90_000, deadline: Date.now() + 600_000, now: NOW }, deps);
     expect(cards.length).toBeGreaterThan(0);
