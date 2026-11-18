@@ -19,6 +19,8 @@ interface ConfirmStepProps {
 interface Plan {
   origin: string[];
   time: string[];
+  /** 신청인 특성 (없으면 빈 배열 — 화면에 안 보인다) */
+  profile: string[];
   risks: string[];
   issues: string[];
 }
@@ -45,7 +47,7 @@ function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
     ...(extracted?.risks ?? []).map((r) => `${r.risk}${r.actor ? ` (${r.actor})` : ""}`),
   ]);
 
-  return { origin, time, risks, issues: c.issues };
+  return { origin, time, profile: c.profile ? [c.profile] : [], risks, issues: c.issues };
 }
 
 /** ⑥ 인터뷰에서 확인한 내용을 "이렇게 조사할게요"로 정리해 보여 주고, 맞으면 조사를 시작한다. */
@@ -81,6 +83,12 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
         {plan.time.length > 0 && (
           <Section label="사건 시기">
             <Values items={plan.time} />
+          </Section>
+        )}
+
+        {plan.profile.length > 0 && (
+          <Section label="신청인 특성">
+            <Values items={plan.profile} />
           </Section>
         )}
 

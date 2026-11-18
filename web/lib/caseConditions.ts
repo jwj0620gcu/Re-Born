@@ -22,7 +22,7 @@ export interface CaseConditions {
   region: string | null;
   /** "2015" 또는 "2015~2017". 연도를 못 찾으면 null */
   period: string | null;
-  /** 신청인 유형 — 다음 PR(kind 추가)까지 항상 null */
+  /** 신청인 특성(profile 답변, 서술어만 뗌). "모름"이거나 답이 없으면 null */
   profile: string | null;
   issues: string[];
   /** null이거나 비어 있는 항목 */
@@ -96,8 +96,11 @@ export function buildCaseConditions(extracted: Extracted | null, qa: readonly Co
   const period =
     normalizePeriod(timeAnswers) ?? normalizePeriod((extracted?.events ?? []).flatMap((e) => (e.when ? [e.when] : [])));
 
+  // 길이는 여기서 자르지 않는다 — 밖으로 나갈 때 buildInterviewRequest가 known 규칙(MAX_KNOWN_TEXT)으로 자른다
+  const profile = joinOrNull(uniq(answers("profile").map(trimAnswer)));
+
   const issues = issuesFrom(qa);
-  const base = { country, region, period, profile: null, issues };
+  const base = { country, region, period, profile, issues };
   const missing = (Object.keys(base) as ConditionKey[]).filter((k) => {
     const v = base[k];
     return v === null || (Array.isArray(v) && v.length === 0);
@@ -105,14 +108,15 @@ export function buildCaseConditions(extracted: Extracted | null, qa: readonly Co
   return { ...base, missing };
 }
 
-/** 인터뷰에서 물어볼 수 있는 항목 (profile은 아직 질문 종류가 없어 뺀다) */
-export const ASK_KEYS = ["country", "region", "period", "issues"] as const;
+/** 인터뷰에서 물어볼 수 있는 항목 */
+export const ASK_KEYS = ["country", "region", "period", "profile", "issues"] as const;
 export type AskKey = (typeof ASK_KEYS)[number];
 
 const ASK_KINDS: Record<AskKey, readonly QuestionKind[]> = {
   country: ["country", "countryRegion"],
   region: ["region", "countryRegion"],
   period: ["time"],
+  profile: ["profile"],
   issues: ["issue"],
 };
 

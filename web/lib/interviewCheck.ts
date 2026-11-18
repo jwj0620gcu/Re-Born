@@ -11,6 +11,7 @@ export const QUESTION_KINDS = [
   "region", // 출신 지역(도·주 단위)
   "time", // 사건 시기
   "persecution", // 박해·위험과 행위자
+  "profile", // 신청인 특성(박해 사유와 관련된 범주)
   "issue", // 조사하고 싶은 쟁점
   "confirm", // "~를 우선 확인하면 될까요?"
   "open", // 마지막 자유 보완
@@ -58,6 +59,10 @@ const TIME = /((?<!\d)(19|20)\d{2}(?!\d)|\d+\s*년\s*(전|쯤|경)|작년|재작
 /** 박해·위험 관련 어휘 */
 const PERSECUTION =
   /(박해|위협|협박|폭력|폭행|구타|구금|체포|감금|수감|투옥|고문|살해|살인|죽이|납치|실종|차별|강제|추방|처벌|사형|태형|징집|징병|성폭력|강간|학대|가정폭력|할례|조혼|강제\s*결혼|명예\s*살인|괴롭|공격|습격|테러|박탈|탄압|감시|추적|보복|경찰|군인|군대|정부|당국|정권|무장|반군|민병대|갱|조직|마피아|가족|친척|남편|부족|민족|종교|이슬람|기독교|정치|야당|시위|성소수자|동성애|LGBT|여성|젠더|두려|무서|위험|피해)/i;
+
+/** 신청인 특성: 박해 사유와 관련될 수 있는 범주 어휘 (나이·생년월일만 있는 답은 여기에 안 걸린다) */
+const PROFILE =
+  /(종교|신자|신앙|교인|기독교|개신교|가톨릭|천주교|이슬람|무슬림|수니|시아|아마디|불교|힌두|시크|유대|무신론|개종|배교|민족|부족|종족|인종|소수|성별|여성|남성|젠더|트랜스|성적\s*지향|성소수자|동성애|게이|레즈비언|양성애|LGBT|정치|정당|야당|당원|활동|운동가|시위|반정부|언론|기자|인권|직업|공무원|군인|경찰|교사|학생|의사|소속|단체|조직|노조|가족|부모|남편|아내|자녀|과부|씨족)/i;
 
 /** 조사 쟁점 관련 어휘 */
 const ISSUE =
@@ -162,6 +167,10 @@ export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
       return PERSECUTION.test(a) && a.length >= 4
         ? { ok: true }
         : { ok: false, hint: "어떤 피해나 위험이 있었는지, 누구에 의한 것인지 알려 주세요. (예: 경찰의 구금, 가족의 강제 결혼 위협)" };
+    case "profile":
+      return PROFILE.test(a)
+        ? { ok: true }
+        : { ok: false, hint: "박해와 관련될 수 있는 특성을 범주로 알려 주세요. (예: 기독교 신자, 야당 활동가, 소수 민족) 모르면 ‘모름’이라고 적어 주세요." };
     case "issue":
       return ISSUE.test(a)
         ? { ok: true }
@@ -184,6 +193,7 @@ const ONCE_GROUP: Partial<Record<QuestionKind, string>> = {
   region: "region",
   time: "time",
   persecution: "persecution",
+  profile: "profile",
 };
 
 /** 이미 history에 같은 묶음의 답변이 있는 종류인지 (LLM이 되묻는 질문을 버릴 때 쓴다) */
