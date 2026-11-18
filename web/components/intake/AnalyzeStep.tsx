@@ -52,10 +52,12 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
   const allDone = visible >= lines.length;
 
   useEffect(() => {
+    // 정리 함수가 쓸 타이머 목록을 효과 안에서 잡아 둔다 (ref가 바뀌어도 같은 목록을 지우게)
+    const list = timers.current;
     for (let i = 1; i <= lines.length; i++) {
-      timers.current.push(setTimeout(() => setVisible(i), i * 650));
+      list.push(setTimeout(() => setVisible(i), i * 650));
     }
-    return () => timers.current.forEach(clearTimeout);
+    return () => list.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

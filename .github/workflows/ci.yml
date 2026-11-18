@@ -1,8 +1,9 @@
 # PR마다 도는 검사. **여기서 깨지면 머지하지 않는다.**
 #
-# 이 저장소의 정적 검사는 두 축이다:
+# 이 저장소의 정적 검사는 세 축이다:
 #   1) web 프런트가 타입·빌드를 통과하는가
-#   2) 비식별 전 원본·정답셋이 저장소에 섞여 들어오지 않았는가 (프로젝트 절대 규칙)
+#   2) web 코드가 lint 규칙(Next.js 권장 + TypeScript)을 경고 없이 통과하는가
+#   3) 비식별 전 원본·정답셋이 저장소에 섞여 들어오지 않았는가 (프로젝트 절대 규칙)
 name: CI
 
 on:
@@ -55,3 +56,23 @@ jobs:
         run: npm run build
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+
+  # lint: Next.js 권장 규칙(core-web-vitals) + TypeScript. 경고도 실패로 본다(--max-warnings 0).
+  # 설정은 web/eslint.config.mjs. 로컬에서는 `cd web && npm run lint`로 같은 검사를 돌린다.
+  lint:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: ESLint
+        run: npm run lint -- --max-warnings 0

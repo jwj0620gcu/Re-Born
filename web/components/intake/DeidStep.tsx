@@ -23,7 +23,6 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const hasPdf = pdfFiles.length > 0;
   const masked = useMemo(() => applyMasks(rawText, masks), [rawText, masks]);
-  const activeCount = masks.filter((m) => m.enabled).length;
 
   // 사람이 읽는 라벨: 유형명(이름·연락처…), 같은 유형이 여럿이면 번호를 붙인다.
   const labelById = useMemo(() => {
