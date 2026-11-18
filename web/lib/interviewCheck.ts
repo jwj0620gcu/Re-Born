@@ -32,6 +32,7 @@ const UNKNOWN = /(모름|모르(겠|겟)|몰라|미상|확인\s*(불가|안\s*�
 
 /** 국가 이름(한국어·영어 일부). 포함 여부만 본다. */
 const COUNTRIES_KO = [
+  "남아프리카공화국", "콩고민주공화국", "중앙아프리카공화국", "도미니카공화국",
   "가나", "가봉", "가이아나", "감비아", "과테말라", "그리스", "기니", "기니비사우", "나미비아", "나이지리아", "남수단", "남아공", "남아프리카",
   "네팔", "네덜란드", "노르웨이", "뉴질랜드", "니제르", "니카라과", "대만", "덴마크", "도미니카", "독일", "동티모르", "라오스", "라이베리아",
   "러시아", "레바논", "레소토", "루마니아", "르완다", "리비아", "마다가스카르", "말라위", "말레이시아", "말리", "멕시코", "모로코", "모리타니",
@@ -51,9 +52,8 @@ const COUNTRIES_EN =
 const REGION =
   /([가-힣A-Za-z]+(도|주|성|지역|지방|州|省|province|state|region)\b|[가-힣]+\s?(도|주|성|지역|지방)(\s|$|[,.·은는이가에서의]|입니|예요)|북부|남부|동부|서부|중부|수도권|수도|북쪽|남쪽|동쪽|서쪽|province|state|region)/i;
 
-/** 시기 표현: 연도·월·연대·계절·상대 시점 */
-const TIME =
-  /((19|20)\d{2}|\d{1,2}\s*월|\d{1,4}\s*년|년대|(년|월)\s*(초|중순|말|경|무렵)|(초|중|후)반|봄|여름|가을|겨울|작년|재작년|올해|지난\s*(해|달|주)|최근|몇\s*(년|달|개월|주)\s*전|\d+\s*(년|개월|달|주)\s*전|(입국|출국|귀국|결혼|체포|탈출)\s*(전|직전|당시|후|직후)|어릴\s*때|어렸을)/;
+/** 연 단위로 짚을 수 있는 시기: 연도, N년 전·쯤·경, 작년·재작년·올해 ("최근"·"입국 전"·월·계절만은 안 됨) */
+const TIME = /((?<!\d)(19|20)\d{2}(?!\d)|\d+\s*년\s*(전|쯤|경)|작년|재작년|올해)/;
 
 /** 박해·위험 관련 어휘 */
 const PERSECUTION =
@@ -85,18 +85,40 @@ function isGibberish(a: string) {
 }
 
 /** 짧은 국가명(가나·말리·오만 등)은 다른 낱말 속에 묻힌 경우("가나다", "오만원")를 빼고 센다 */
+// 긴 이름부터 — 같은 자리에서 "남아프리카공화국"이 "남아프리카"로 잘리지 않게
 const COUNTRY_KO_RE = new RegExp(
-  COUNTRIES_KO.map((c) =>
+  [...COUNTRIES_KO].sort((x, y) => y.length - x.length).map((c) =>
     c.length <= 2 ? `${c}(?=$|[\\s,.·/)]|이|가|은|는|의|에|요|입니|이에|예요|출신|국적|사람|인|쪽)` : c,
   ).join("|"),
 );
+const COUNTRY_KO_G = new RegExp(COUNTRY_KO_RE.source, "g");
+const COUNTRIES_EN_G = new RegExp(COUNTRIES_EN.source, "gi");
 function mentionsCountry(a: string) {
   return COUNTRY_KO_RE.test(a) || COUNTRIES_EN.test(a);
 }
 
-/** 도·주 단위 지역 표현이 들어 있는지 (국가+지역 답변에서 지역도 답했는지 볼 때) */
+/** 답변 속 국가명 중 가장 긴 것. 없으면 null */
+export function findCountry(a: string): string | null {
+  const hits = [...a.matchAll(COUNTRY_KO_G), ...a.matchAll(COUNTRIES_EN_G)].map((m) => m[0]);
+  return hits.reduce<string | null>((best, h) => (best !== null && best.length >= h.length ? best : h), null);
+}
+
+/** 국가명을 뺀 나머지 ("인도"의 "도"가 지역 표현으로 잡히지 않게) */
+export function withoutCountry(a: string) {
+  return a.replace(COUNTRY_KO_G, " ").replace(COUNTRIES_EN_G, " ");
+}
+
+/** 도·주 단위 지역 표현이 들어 있는지 (국가명은 빼고 본다) */
 export function mentionsRegion(a: string) {
-  return REGION.test(a);
+  return REGION.test(withoutCountry(a));
+}
+
+const LEAD_FILLER = /^((저는|제가|아마도|아마|대략|제\s*출신은|출신은|고향은)\s+)+/;
+const TAIL_PREDICATE = /(\s*(입니다만|입니다|이에요|예요|이다|습니다|출신|이요|요|[.!?,~…]))+$/;
+
+/** 답변 앞의 "저는/아마"와 끝의 서술어·문장부호만 뗀다. 다른 글자는 바꾸지 않는다 */
+export function trimAnswer(a: string) {
+  return a.trim().replace(LEAD_FILLER, "").replace(TAIL_PREDICATE, "").replace(/^[\s,·]+/, "").trim();
 }
 
 /** "모름/미상" 류 답변 */
@@ -123,17 +145,19 @@ export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
   switch (kind) {
     case "country":
     case "countryRegion":
-      return mentionsCountry(a)
+      if (!mentionsCountry(a))
+        return { ok: false, hint: "출신 국가 이름을 알려 주세요. (예: 가나, 에티오피아) 모르면 ‘모름’이라고 적어 주세요." };
+      return kind === "country" || mentionsRegion(a)
         ? { ok: true }
-        : { ok: false, hint: "출신 국가 이름을 알려 주세요. (예: 가나, 에티오피아) 모르면 ‘모름’이라고 적어 주세요." };
+        : { ok: false, hint: "지역(도·주)도 함께 알려 주세요. 모르면 ‘모름’이라고 적어 주세요." };
     case "region":
-      return REGION.test(a) || mentionsCountry(a)
+      return mentionsRegion(a)
         ? { ok: true }
-        : { ok: false, hint: "도·주 단위의 지역을 알려 주세요. (예: ○○주, 북부 지역) 모르면 ‘모름’이라고 적어 주세요." };
+        : { ok: false, hint: "도·주 단위 지역을 알려 주세요. 모르면 ‘모름’이라고 적어 주세요." };
     case "time":
       return TIME.test(a)
         ? { ok: true }
-        : { ok: false, hint: "연도나 시기를 알려 주세요. (예: 2021년경, 입국 직전) 모르면 ‘모름’이라고 적어 주세요." };
+        : { ok: false, hint: "대략적인 연도로 알려 주세요(예: 2020년). 모르면 ‘모름’이라고 적어 주세요." };
     case "persecution":
       return PERSECUTION.test(a) && a.length >= 4
         ? { ok: true }

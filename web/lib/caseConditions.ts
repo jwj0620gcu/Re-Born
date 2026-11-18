@@ -1,10 +1,19 @@
 /**
  * 인터뷰 결과(+자료 분석값)를 사건 조건 구조로 정리한다. 브라우저 안에서만, 규칙 기반.
- * 답변을 바꾸거나 지어내지 않는다 — 옮기기만 하고, 모르는 값은 null(미상)로 둔다.
+ * 답변을 바꾸거나 지어내지 않는다 — 서술어·문장부호를 떼고 국가명만 뽑을 뿐, 모르는 값은 null(미상)로 둔다.
  * 시기(period)는 연 단위로만 남긴다: 월·일·문장 조각은 버린다(정확한 날짜가 밖으로 새지 않게).
  */
 import type { Extracted } from "@/lib/deid";
-import { isNoAnswer, isNothingAnswer, isUnknownAnswer, mentionsRegion, type QuestionKind } from "@/lib/interviewCheck";
+import {
+  findCountry,
+  isNoAnswer,
+  isNothingAnswer,
+  isUnknownAnswer,
+  mentionsRegion,
+  trimAnswer,
+  withoutCountry,
+  type QuestionKind,
+} from "@/lib/interviewCheck";
 
 export type ConditionKey = "country" | "region" | "period" | "profile" | "issues";
 
@@ -63,8 +72,15 @@ export function buildCaseConditions(extracted: Extracted | null, qa: readonly Co
   const answers = (...kinds: QuestionKind[]) =>
     uniq(qa.filter((p) => kinds.includes(p.kind) && !isUnknownAnswer(p.a)).map((p) => p.a));
 
-  const country = joinOrNull(answers("country", "countryRegion")) ?? extracted?.country ?? null;
-  const regionAnswers = uniq([...answers("region"), ...answers("countryRegion").filter(mentionsRegion)]);
+  // "가나입니다." → "가나": 국가명이 있으면 그것만, 없으면 서술어만 뗀 답변
+  const countryAnswers = uniq(answers("country", "countryRegion").map((a) => findCountry(a) ?? trimAnswer(a)));
+  const country = joinOrNull(countryAnswers) ?? extracted?.country ?? null;
+  // 국가+지역 답변("가나의 아샨티주")은 국가명을 뺀 나머지를 지역으로
+  const regionOf = (a: string) => trimAnswer(withoutCountry(a).replace(/^[\s,·]*(의\s*)?/, ""));
+  const regionAnswers = uniq([
+    ...answers("region").map(trimAnswer),
+    ...answers("countryRegion").filter(mentionsRegion).map(regionOf),
+  ]);
   const region = joinOrNull(regionAnswers) ?? extracted?.region ?? null;
 
   // 시기 답변이 하나라도 있으면 답변만 본다("최근"이라 답했으면 문서 날짜로 채우지 않는다).
