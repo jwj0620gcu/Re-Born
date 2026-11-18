@@ -43,6 +43,13 @@ const YES = /^(네|넵|예|응|ㅇㅇ|좋|맞|그래|오케이|ok|okay|yes|확�
 const YEAR = /(?<!\d)(?:19|20)\d{2}(?!\d)/g;
 // 전화번호 꼴(010-2015-0000)의 가운데 묶음이 연도로 잡히지 않게 먼저 지운다
 const PHONE_LIKE = /\d{2,4}-\d{3,4}-\d{4}/g;
+const FILLER_WORD = /^(네|넵|예|응|ㅇㅇ|아니요|아니오|아뇨|없음|없습니다|없어요|모름|몰라요|괜찮아요|그냥)$/;
+
+/** 내용 없는 답: 공백 뺀 길이 2자 이하이거나 짧은 응답어만으로 된 것 (끝 문장부호 무시) */
+function isEmptyAnswer(a: string) {
+  const words = a.split(/[\s,]+/).map((w) => w.replace(/[.!?~…]+$/, "")).filter(Boolean);
+  return words.join("").length <= 2 || words.every((w) => FILLER_WORD.test(w));
+}
 
 /** 글에서 연도만 뽑아 "2015" 또는 "2015~2017"로. 연도가 없으면("최근"·"모름" 등) null */
 export function normalizePeriod(texts: readonly string[]): string | null {
@@ -63,7 +70,7 @@ function issuesFrom(qa: readonly ConditionAnswer[]): string[] {
       if (isNoAnswer(p.a)) continue;
       issues.push(YES.test(p.a.trim()) ? (p.issue ?? p.a) : p.a);
     }
-    if (p.kind === "open" && !isNothingAnswer(p.a)) issues.push(p.a);
+    if (p.kind === "open" && !isNothingAnswer(p.a) && !isEmptyAnswer(p.a)) issues.push(p.a);
   }
   return uniq(issues);
 }
