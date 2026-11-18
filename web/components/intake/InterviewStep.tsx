@@ -6,8 +6,9 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import type { Extracted, Mask } from "@/lib/deid";
-import { checkAnswer, type QuestionKind } from "@/lib/interviewCheck";
+import { checkAnswer, isAnsweredKind, nextRuleIndex, type QuestionKind } from "@/lib/interviewCheck";
 import { MAX_QUESTIONS, buildInterviewRequest, fetchNextQuestion } from "@/lib/interviewApi";
+import { buildCaseConditions } from "@/lib/caseConditions";
 
 interface Question {
   q: string;
@@ -159,12 +160,14 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       setPending(true);
-      const res = await fetchNextQuestion(buildInterviewRequest(history, extracted?.issues ?? [], masks), ctrl.signal);
+      const known = buildCaseConditions(extracted, history);
+      const res = await fetchNextQuestion(buildInterviewRequest(history, extracted?.issues ?? [], masks, known), ctrl.signal);
       if (ctrl.signal.aborted) return;
       setPending(false);
       if (!res) llmOff.current = true;
       else if (res.done) llmDone = true;
-      else
+      // 이미 답한 종류를 또 물으면 버리고 이번 차례만 규칙 질문으로 대신한다 (LLM은 계속 쓴다)
+      else if (!isAnsweredKind(res.kind, history))
         nextQ = {
           q: res.question,
           ctx: res.ctx || undefined,
@@ -174,9 +177,12 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
         };
     }
 
-    if (!nextQ && !llmDone && history.length < MAX_QUESTIONS && rulePos < ruleQuestions.length) {
-      nextQ = ruleQuestions[rulePos];
-      nextRulePos = rulePos + 1;
+    if (!nextQ && !llmDone && history.length < MAX_QUESTIONS) {
+      const i = nextRuleIndex(ruleQuestions, rulePos, history);
+      if (i >= 0) {
+        nextQ = ruleQuestions[i];
+        nextRulePos = i + 1;
+      }
     }
 
     setIdx(nextIdx);

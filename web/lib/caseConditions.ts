@@ -1,0 +1,85 @@
+/**
+ * 인터뷰 결과(+자료 분석값)를 사건 조건 구조로 정리한다. 브라우저 안에서만, 규칙 기반.
+ * 답변을 바꾸거나 지어내지 않는다 — 옮기기만 하고, 모르는 값은 null(미상)로 둔다.
+ * 시기(period)는 연 단위로만 남긴다: 월·일·문장 조각은 버린다(정확한 날짜가 밖으로 새지 않게).
+ */
+import type { Extracted } from "@/lib/deid";
+import { isNoAnswer, isNothingAnswer, isUnknownAnswer, mentionsRegion, type QuestionKind } from "@/lib/interviewCheck";
+
+export type ConditionKey = "country" | "region" | "period" | "profile" | "issues";
+
+export interface CaseConditions {
+  country: string | null;
+  region: string | null;
+  /** "2015" 또는 "2015~2017". 연도를 못 찾으면 null */
+  period: string | null;
+  /** 신청인 유형 — 다음 PR(kind 추가)까지 항상 null */
+  profile: string | null;
+  issues: string[];
+  /** null이거나 비어 있는 항목 */
+  missing: ConditionKey[];
+}
+
+/** 조건 계산에 필요한 답변 필드만 (InterviewStep의 QA, interviewApi의 HistoryItem 모두 맞는다) */
+export interface ConditionAnswer {
+  a: string;
+  kind: QuestionKind;
+  issue?: string;
+}
+
+const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
+const joinOrNull = (xs: string[]) => (xs.length > 0 ? xs.join(" · ") : null);
+const YES = /^(네|넵|예|응|ㅇㅇ|좋|맞|그래|오케이|ok|okay|yes|확인|진행)/i;
+// 앞뒤가 숫자가 아닌 19xx·20xx만 연도로 본다 (긴 번호 속 숫자 제외)
+const YEAR = /(?<!\d)(?:19|20)\d{2}(?!\d)/g;
+// 전화번호 꼴(010-2015-0000)의 가운데 묶음이 연도로 잡히지 않게 먼저 지운다
+const PHONE_LIKE = /\d{2,4}-\d{3,4}-\d{4}/g;
+
+/** 글에서 연도만 뽑아 "2015" 또는 "2015~2017"로. 연도가 없으면("최근"·"모름" 등) null */
+export function normalizePeriod(texts: readonly string[]): string | null {
+  const years = texts.flatMap((t) => t.replace(PHONE_LIKE, " ").match(YEAR) ?? []).map(Number);
+  if (years.length === 0) return null;
+  const lo = Math.min(...years);
+  const hi = Math.max(...years);
+  return lo === hi ? String(lo) : `${lo}~${hi}`;
+}
+
+/** 사용자가 직접 답한 쟁점 (confirm은 "네"면 제안 쟁점, 다른 내용이면 그 내용) */
+function issuesFrom(qa: readonly ConditionAnswer[]): string[] {
+  const issues: string[] = [];
+  for (const p of qa) {
+    if (isUnknownAnswer(p.a)) continue;
+    if (p.kind === "issue") issues.push(p.a);
+    if (p.kind === "confirm") {
+      if (isNoAnswer(p.a)) continue;
+      issues.push(YES.test(p.a.trim()) ? (p.issue ?? p.a) : p.a);
+    }
+    if (p.kind === "open" && !isNothingAnswer(p.a)) issues.push(p.a);
+  }
+  return uniq(issues);
+}
+
+export function buildCaseConditions(extracted: Extracted | null, qa: readonly ConditionAnswer[]): CaseConditions {
+  const answers = (...kinds: QuestionKind[]) =>
+    uniq(qa.filter((p) => kinds.includes(p.kind) && !isUnknownAnswer(p.a)).map((p) => p.a));
+
+  const country = joinOrNull(answers("country", "countryRegion")) ?? extracted?.country ?? null;
+  const regionAnswers = uniq([...answers("region"), ...answers("countryRegion").filter(mentionsRegion)]);
+  const region = joinOrNull(regionAnswers) ?? extracted?.region ?? null;
+
+  // 시기 답변이 하나라도 있으면 답변만 본다("최근"이라 답했으면 문서 날짜로 채우지 않는다).
+  // 답변이 없을 때만 문서 사건의 when(연·월)을 쓴다 — what(문장 조각)은 쓰지 않는다.
+  const timeAnswers = qa.filter((p) => p.kind === "time").map((p) => p.a);
+  const period =
+    timeAnswers.length > 0
+      ? normalizePeriod(timeAnswers.filter((a) => !isUnknownAnswer(a)))
+      : normalizePeriod((extracted?.events ?? []).flatMap((e) => (e.when ? [e.when] : [])));
+
+  const issues = issuesFrom(qa);
+  const base = { country, region, period, profile: null, issues };
+  const missing = (Object.keys(base) as ConditionKey[]).filter((k) => {
+    const v = base[k];
+    return v === null || (Array.isArray(v) && v.length === 0);
+  });
+  return { ...base, missing };
+}

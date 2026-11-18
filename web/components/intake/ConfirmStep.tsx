@@ -5,7 +5,8 @@ import StepShell, { PrimaryButton } from "./StepShell";
 import ResearchStep from "./ResearchStep";
 import type { QA } from "./InterviewStep";
 import { maskOutbound, type Extracted, type Mask } from "@/lib/deid";
-import { isNoAnswer, isNothingAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
+import { isUnknownAnswer } from "@/lib/interviewCheck";
+import { buildCaseConditions } from "@/lib/caseConditions";
 
 interface ConfirmStepProps {
   extracted: Extracted | null;
@@ -25,36 +26,26 @@ interface Plan {
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
 const answer = (a: string) => (isUnknownAnswer(a) ? "미상" : a);
 
-/** 인터뷰 답변(+자료 분석값)을 항목별로 정리한다. 답변을 바꾸거나 지어내지 않고 그대로 옮긴다. */
+/**
+ * 인터뷰 답변(+자료 분석값)을 항목별로 정리한다. 답변을 바꾸거나 지어내지 않고 그대로 옮긴다.
+ * 사용자가 직접 답한 값은 답변 그대로 보여 주고, 자료에서 채운 시기만 연 단위(conditions.period)로 보여 준다.
+ */
 function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
+  const c = buildCaseConditions(extracted, qa);
   const of = (...kinds: QA["kind"][]) => qa.filter((p) => kinds.includes(p.kind));
 
   const origin = uniq(of("country", "countryRegion", "region").map((p) => answer(p.a)));
-  if (origin.length === 0 && extracted?.country)
-    origin.push([extracted.country, extracted.region].filter(Boolean).join(" · "));
+  if (origin.length === 0 && c.country) origin.push([c.country, c.region].filter(Boolean).join(" · "));
 
   const time = uniq(of("time").map((p) => answer(p.a)));
-  if (time.length === 0 && extracted)
-    time.push(...extracted.events.filter((e) => e.when).slice(0, 2).map((e) => `${e.when} ${e.what}`));
+  if (time.length === 0 && c.period) time.push(`${c.period}년`);
 
   const risks = uniq([
     ...of("persecution").map((p) => answer(p.a)),
     ...(extracted?.risks ?? []).map((r) => `${r.risk}${r.actor ? ` (${r.actor})` : ""}`),
   ]);
 
-  const issues: string[] = [];
-  for (const p of qa) {
-    if (isUnknownAnswer(p.a)) continue;
-    if (p.kind === "issue") issues.push(p.a);
-    if (p.kind === "confirm") {
-      if (isNoAnswer(p.a)) continue;
-      // "네" 류면 제안한 쟁점을, 다른 내용을 적었으면 그 내용을 쟁점으로
-      issues.push(/^(네|넵|예|응|ㅇㅇ|좋|맞|그래|오케이|ok|okay|yes|확인|진행)/i.test(p.a.trim()) ? (p.issue ?? p.a) : p.a);
-    }
-    if (p.kind === "open" && !isNothingAnswer(p.a)) issues.push(p.a);
-  }
-
-  return { origin, time: uniq(time), risks, issues: uniq(issues) };
+  return { origin, time, risks, issues: c.issues };
 }
 
 /** ⑥ 인터뷰에서 확인한 내용을 "이렇게 조사할게요"로 정리해 보여 주고, 맞으면 조사를 시작한다. */

@@ -4,8 +4,10 @@
  * 비식별 경계: 서버로 가는 요청은 반드시 buildInterviewRequest로 만든다.
  * - 질문·답변·쟁점은 maskOutbound를 거친 마스킹본만 넣는다.
  * - messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
+ * - known(이미 확인된 조건)도 같은 maskOutbound를 거치고, 항목마다 MAX_KNOWN_TEXT자로 자른다.
  */
 import { maskOutbound, type Mask } from "@/lib/deid";
+import type { CaseConditions } from "@/lib/caseConditions";
 import { QUESTION_KINDS, isQuestionKind, type QuestionKind } from "@/lib/interviewCheck";
 
 export const INTERVIEW_ENDPOINT = "/api/interview";
@@ -14,6 +16,8 @@ export const MAX_HISTORY = 12;
 export const MAX_ISSUES = 10;
 export const MAX_TEXT = 500;
 export const MAX_QUESTION_TEXT = 200;
+export const MAX_KNOWN_TEXT = 40;
+export const KNOWN_KEYS = ["country", "region", "period", "profile"] as const;
 /** 이 수만큼 답하면 더 묻지 않는다 (LLM·규칙 공통) */
 export const MAX_QUESTIONS = 10;
 /** 서버의 OpenAI 시간 초과(15초)보다 조금 길게 — 서버가 llm_timeout을 돌려줄 여유 */
@@ -25,11 +29,17 @@ export interface HistoryItem {
   kind: QuestionKind;
 }
 
+export type KnownKey = (typeof KNOWN_KEYS)[number];
+/** 이미 확인된 사건 조건 (마스킹·MAX_KNOWN_TEXT자 이내). 모르면 null */
+export type Known = Record<KnownKey, string | null>;
+
 export interface InterviewRequest {
   /** 마스킹된 질문·답변 이력 */
   history: HistoryItem[];
   /** 마스킹된 쟁점 요약 */
   issues: string[];
+  /** 이미 확인된 조건 — LLM이 다시 묻지 않게 한다. 구버전 요청엔 없다(서버가 모두 null로 채움) */
+  known: Known;
 }
 
 export interface NextQuestion {
@@ -66,6 +76,23 @@ function isText(v: unknown, max: number): v is string {
   return typeof v === "string" && v.length <= max;
 }
 
+const EMPTY_KNOWN: Known = { country: null, region: null, period: null, profile: null };
+
+/** known 검증: 정확히 KNOWN_KEYS만, 각 값은 null 또는 비어 있지 않은 MAX_KNOWN_TEXT자 이내 문자열 */
+function parseKnown(v: unknown): Known | null {
+  if (!isRecord(v)) return null;
+  const keys = Object.keys(v);
+  if (keys.length !== KNOWN_KEYS.length || !keys.every((k) => (KNOWN_KEYS as readonly string[]).includes(k))) return null;
+  const known: Known = { ...EMPTY_KNOWN };
+  for (const k of KNOWN_KEYS) {
+    const x = v[k];
+    if (x === null) continue;
+    if (!isText(x, MAX_KNOWN_TEXT) || !x.trim()) return null;
+    known[k] = x;
+  }
+  return known;
+}
+
 /** 요청 본문 검증 (서버). 형식·개수·길이가 하나라도 어긋나면 null */
 export function parseInterviewRequest(v: unknown): InterviewRequest | null {
   if (!isRecord(v) || !Array.isArray(v.history) || !Array.isArray(v.issues)) return null;
@@ -80,7 +107,10 @@ export function parseInterviewRequest(v: unknown): InterviewRequest | null {
     if (!isText(it, MAX_TEXT)) return null;
     issues.push(it);
   }
-  return { history, issues };
+  // known은 선택 필드: 없으면(구버전) 모두 null, 있으면 엄격히 검사
+  const known = v.known === undefined ? { ...EMPTY_KNOWN } : parseKnown(v.known);
+  if (!known) return null;
+  return { history, issues, known };
 }
 
 /** 다음 질문 검증 (서버: LLM 출력 / 클라이언트: API 응답) */
@@ -97,25 +127,33 @@ export function parseNextQuestion(v: unknown): NextQuestion | null {
 
 /**
  * 서버로 보낼 요청을 만든다 (클라이언트). 외부로 나가는 인터뷰 데이터는 반드시 이 함수를 거친다.
- * 질문·답변·쟁점을 한 번에 maskOutbound에 넣어 같은 값은 같은 자리표시자가 되게 한다.
- * 8KB를 넘으면 오래된 이력부터 뺀다.
+ * 질문·답변·쟁점·known을 한 번에 maskOutbound에 넣어 같은 값은 같은 자리표시자가 되게 한다.
+ * conditions는 buildCaseConditions(extracted, qa)의 결과. 8KB를 넘으면 오래된 이력부터 뺀다.
  */
 export function buildInterviewRequest(
   qa: readonly HistoryItem[],
   issues: readonly string[],
   masks: readonly Mask[],
+  conditions: Pick<CaseConditions, KnownKey>,
 ): InterviewRequest {
   const recent = qa.slice(-MAX_HISTORY);
   const topIssues = issues.slice(0, MAX_ISSUES);
-  const masked = maskOutbound([...recent.flatMap((h) => [h.q, h.a]), ...topIssues], masks);
+  const knownIn = KNOWN_KEYS.map((k) => conditions[k]?.trim() ?? "");
+  const masked = maskOutbound([...recent.flatMap((h) => [h.q, h.a]), ...topIssues, ...knownIn], masks);
   const cut = (s: string) => s.slice(0, MAX_TEXT);
 
   let history: HistoryItem[] = recent.map((h, i) => ({ q: cut(masked[2 * i]), a: cut(masked[2 * i + 1]), kind: h.kind }));
-  const outIssues = masked.slice(recent.length * 2).map(cut);
-  while (history.length > 0 && byteLength(JSON.stringify({ history, issues: outIssues })) > MAX_BODY_BYTES) {
+  const outIssues = masked.slice(recent.length * 2, recent.length * 2 + topIssues.length).map(cut);
+  const knownOut = masked.slice(recent.length * 2 + topIssues.length);
+  const known: Known = { ...EMPTY_KNOWN };
+  KNOWN_KEYS.forEach((k, i) => {
+    // shortcut: 자리표시자 중간에서 잘리면 "[이름" 같은 조각이 남는다(서버 검사는 통과, LLM엔 무의미). 40자 넘는 조건이 흔해지면 낱말 경계로 자른다.
+    known[k] = knownOut[i].slice(0, MAX_KNOWN_TEXT).trim() || null;
+  });
+  while (history.length > 0 && byteLength(JSON.stringify({ history, issues: outIssues, known })) > MAX_BODY_BYTES) {
     history = history.slice(1);
   }
-  return { history, issues: outIssues };
+  return { history, issues: outIssues, known };
 }
 
 /** 다음 질문을 서버에 묻는다 (클라이언트). 실패·시간 초과·형식 오류면 null → 호출부가 규칙 기반 질문으로 폴백 */

@@ -94,6 +94,11 @@ function mentionsCountry(a: string) {
   return COUNTRY_KO_RE.test(a) || COUNTRIES_EN.test(a);
 }
 
+/** 도·주 단위 지역 표현이 들어 있는지 (국가+지역 답변에서 지역도 답했는지 볼 때) */
+export function mentionsRegion(a: string) {
+  return REGION.test(a);
+}
+
 /** "모름/미상" 류 답변 */
 export function isUnknownAnswer(a: string) {
   return UNKNOWN.test(a.trim());
@@ -146,4 +151,25 @@ export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
         ? { ok: true }
         : { ok: false, hint: "더 확인할 점이 있으면 적어 주세요. 없으면 ‘없음’이라고 적어 주세요." };
   }
+}
+
+/** 한 번 답하면 다시 묻지 않는 질문 종류 → 묶음. country·countryRegion은 같은 묶음 */
+const ONCE_GROUP: Partial<Record<QuestionKind, string>> = {
+  country: "country",
+  countryRegion: "country",
+  region: "region",
+  time: "time",
+  persecution: "persecution",
+};
+
+/** 이미 history에 같은 묶음의 답변이 있는 종류인지 (LLM이 되묻는 질문을 버릴 때 쓴다) */
+export function isAnsweredKind(kind: QuestionKind, history: readonly { kind: QuestionKind }[]): boolean {
+  const g = ONCE_GROUP[kind];
+  return g !== undefined && history.some((h) => ONCE_GROUP[h.kind] === g);
+}
+
+/** pos부터 아직 답하지 않은 종류의 첫 규칙 질문 위치. 없으면 -1 */
+export function nextRuleIndex(rules: readonly { kind: QuestionKind }[], pos: number, history: readonly { kind: QuestionKind }[]): number {
+  for (let i = pos; i < rules.length; i++) if (!isAnsweredKind(rules[i].kind, history)) return i;
+  return -1;
 }
