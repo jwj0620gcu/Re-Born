@@ -31,6 +31,7 @@
 - `tools/eval_report.py` — 호증별 채점 리포트.
 - `tools/source_policy.json` — 수집 정책(robots off, 우회 금지는 코드/규칙으로 유지).
 - `.claude/skills/coi-research/` — 리서치 스킬(`SKILL.md` 절차, `references/sources.md` 소스 30개 + 유형별 우선 소스).
+- `web/lib/research/` — 서비스용 COI 조사 파이프라인(2·3단계): `plan`(③ 판본 매트릭스·검색어) → `discover`(④ 웹 검색) → `fetchDoc`(⑥ SSRF 방어·SHA-256) → `extract`(⑦ PDF/HTML 문단) → `select`(⑧ 임베딩 순위·⑨⑩ 선별·번역·⑪ 게이트) → `score`(타당성 %, `coi.py` ASSESS v3와 동일 가중치). API `web/app/api/research`(NDJSON 진행 스트림). 테스트 `cd web && npm test`, 실제 실행 `npm run test:live`.
 - `web/` — 변호사용 웹앱(Next.js 15 App Router + TS + Tailwind v4). 디자인 시스템 `design/apil-theme.css`(APIL 브랜드), 가이드 `design/DESIGN.md`. 인터뷰 UI 컴포넌트는 `web/components/interview/`.
 - `PRD.md` — 제품 PRD(성공 기준 §11 포함). `reports/` — 결과 리포트, 카드 검토 화면.
 - `cases/<ID>/` — `case_input.md`, `issues.md`, `selection.json`, `evidence.md`, `failure_report.md`, `ledger.jsonl`, `docs/`.

@@ -1,0 +1,352 @@
+/**
+ * COI 조사 파이프라인 (2단계 ③~⑪). 진행 상황을 이벤트로 흘려보낸다(2.I5).
+ *
+ *   계획(③) → 발견(④) → [문서마다: 접근·수집(⑤⑥) → 추출(⑦) → 의미검색(⑧) → 선별·번역(⑨⑩) → 카드 게이트(⑪)]
+ *
+ * 외부 호출(LLM·웹)은 deps로 주입해 테스트에서 바꿀 수 있게 한다.
+ */
+import { chooseForCollection, discover as discoverDefault, type Candidate } from "./discover";
+import { docIdFor, fetchDocument as fetchDefault, type FetchResult } from "./fetchDoc";
+import { PdfTooLongError, extractParagraphs, looksLikeErrorPage } from "./extract";
+import { embed as embedDefault, type LlmConfig } from "./openai";
+import { buildPlan as planDefault, type ResearchPlan } from "./plan";
+import { issueSupport } from "./score";
+import {
+  buildCards,
+  dedupeAcrossDocs,
+  judgeDocument as judgeDefault,
+  rankParagraphs as rankDefault,
+  shownSet,
+  verifyMeta,
+  type IssueQuery,
+} from "./select";
+import { CASE_TYPE_LABEL, issueKeywords, publisherForUrl, seriesForUrl } from "./sources";
+import type { CollectedDoc, DocRow, EvidenceCard, ResearchEvent, ResearchInput, Stage } from "./types";
+
+export interface PipelineDeps {
+  plan: typeof planDefault;
+  discover: typeof discoverDefault;
+  fetchDocument: (url: string) => Promise<FetchResult>;
+  embed: typeof embedDefault;
+  rank: typeof rankDefault;
+  judge: typeof judgeDefault;
+}
+
+export const defaultDeps: PipelineDeps = {
+  plan: planDefault,
+  discover: discoverDefault,
+  fetchDocument: (url) => fetchDefault(url),
+  embed: embedDefault,
+  rank: rankDefault,
+  judge: judgeDefault,
+};
+
+export interface PipelineOptions {
+  /** 수집해 읽을 문서 수 상한 */
+  maxDocs: number;
+  /** 쟁점마다 최소 수집 시도 수 */
+  perIssueMin: number;
+  /** 문서 처리 동시 실행 수 */
+  concurrency: number;
+  /** 이 시각(ms epoch)이 지나면 새 문서를 시작하지 않는다 */
+  deadline: number;
+  /** PDF 쪽 수 상한 (넘으면 수집 실패로 기록 — 국가별 장이 아닌 전권일 가능성이 큼) */
+  maxPdfPages: number;
+  /** 발견(웹 검색) 단계 시간 상한 */
+  discoverBudgetMs: number;
+  now?: Date;
+}
+
+export const DEFAULT_OPTIONS: Omit<PipelineOptions, "deadline"> = {
+  maxDocs: 20,
+  perIssueMin: 4,
+  concurrency: 6,
+  // Amnesty 연례보고서 전권(400쪽 남짓)은 받고, Freedom House 전권(900~1500쪽)은 거른다
+  maxPdfPages: 600,
+  discoverBudgetMs: 90_000,
+};
+
+async function pool<T>(items: readonly T[], limit: number, fn: (t: T) => Promise<void>) {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) await fn(items[next++]);
+    }),
+  );
+}
+
+export async function runResearch(
+  baseCfg: LlmConfig,
+  input: ResearchInput,
+  emit: (e: ResearchEvent) => void,
+  opts: PipelineOptions,
+  deps: PipelineDeps = defaultDeps,
+): Promise<EvidenceCard[]> {
+  const started = Date.now();
+  // 마감 시각(또는 바깥 취소)에 진행 중인 LLM 호출까지 모두 멈춘다 → 그때까지의 카드로 마무리
+  const stop = new AbortController();
+  const stopTimer = setTimeout(() => stop.abort(), Math.max(0, opts.deadline - Date.now()));
+  const outer = baseCfg.signal;
+  if (outer) outer.addEventListener("abort", () => stop.abort(), { once: true });
+  const cfg: LlmConfig = { ...baseCfg, signal: stop.signal };
+  try {
+    return await runInner(cfg, input, emit, opts, deps, started, stop.signal);
+  } finally {
+    clearTimeout(stopTimer);
+  }
+}
+
+/** 문서 하나에 쓸 수 있는 최대 시간 */
+const PER_DOC_MS = 150_000;
+
+function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("doc_timeout")), ms);
+    const onAbort = () => reject(new Error("cancelled"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
+async function runInner(
+  cfg: LlmConfig,
+  input: ResearchInput,
+  emit: (e: ResearchEvent) => void,
+  opts: PipelineOptions,
+  deps: PipelineDeps,
+  started: number,
+  stopSignal: AbortSignal,
+): Promise<EvidenceCard[]> {
+  const now = opts.now ?? new Date();
+  const rows = new Map<string, DocRow>();
+  const pushRowRaw = (row: DocRow) => {
+    rows.set(row.url, row);
+    emit({ type: "doc", row });
+  };
+  const pushRow = pushRowRaw;
+
+  // ③ 계획
+  emit({ type: "stage", stage: "plan", issueId: null, status: "start" });
+  const planStarted = Date.now();
+  let plan: ResearchPlan;
+  try {
+    plan = await deps.plan(cfg, input, now);
+  } catch (e) {
+    emit({ type: "error", code: "plan_failed", message: "검색 계획을 만들지 못했어요. 국가·쟁점을 확인해 주세요." });
+    throw e;
+  }
+  for (const ip of plan.issues) {
+    emit({
+      type: "plan",
+      issueId: ip.issueId,
+      caseTypes: ip.caseTypes.map((t) => CASE_TYPE_LABEL[t]),
+      queries: ip.queries.map((q) => q.text),
+      editions: plan.editions.map((e) => e.label),
+    });
+  }
+  emit({
+    type: "stage",
+    stage: "plan",
+    issueId: null,
+    status: "done",
+    detail: `검색어 ${plan.editions.length + plan.issues.reduce((s, i) => s + i.queries.length, 0)}개 · ${Math.round((Date.now() - planStarted) / 1000)}초`,
+  });
+
+  // ④ 발견 — 웹 검색 지연이 들쭉날쭉하므로 시간 상한을 둔다. 상한이 되면 끝난 묶음의 후보로 진행한다
+  emit({ type: "stage", stage: "discover", issueId: null, status: "start" });
+  const discoverStarted = Date.now();
+  const discoverBudget = Math.max(20_000, Math.min(opts.discoverBudgetMs, opts.deadline - Date.now() - 120_000));
+  const discoverCfg: LlmConfig = { ...cfg, signal: AbortSignal.any([stopSignal, AbortSignal.timeout(discoverBudget)]) };
+  const { candidates, failedBatches } = await deps.discover(discoverCfg, plan, (found, done, total) => {
+    emit({ type: "log", message: `웹 검색 ${done}/${total}묶음 · 후보 ${found.length}건` });
+    for (const c of found) {
+      if (!rows.has(c.url)) pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "found" } });
+    }
+  });
+  if (failedBatches > 0) emit({ type: "log", message: `웹 검색 ${failedBatches}묶음 실패·시간 초과 — 끝난 묶음의 후보로 진행` });
+  emit({
+    type: "stage",
+    stage: "discover",
+    issueId: null,
+    status: "done",
+    detail: `후보 문서 ${candidates.length}건 · ${Math.round((Date.now() - discoverStarted) / 1000)}초`,
+  });
+  if (candidates.length === 0) {
+    emit({ type: "error", code: "no_candidates", message: "후보 문서를 찾지 못했어요." });
+    emit({ type: "support", support: plan.issues.map((i) => ({ issueId: i.issueId, supportPct: 0, publishers: 0, counterCards: 0, cards: 0 })) });
+    emit({ type: "done", cards: 0, docs: 0, elapsedMs: Date.now() - started, keptIds: [] });
+    return [];
+  }
+
+  const priorityCtx = {
+    periodText: input.period,
+    caseTypes: [...new Set(plan.issues.flatMap((i) => i.caseTypes))],
+    issueKeywords: new Map(plan.issues.map((i) => [i.issueId, issueKeywords([i.englishIssue, i.topic], plan.countryEn)])),
+    countryEn: plan.countryEn,
+    now,
+  };
+  const chosen = chooseForCollection(candidates, { ...priorityCtx, max: opts.maxDocs, perIssueMin: opts.perIssueMin });
+  // 수집 실패 시 대신 시도할 예비 후보 (우선순위 순). chooseForCollection은 복사본을 돌려주므로 URL로 비교한다
+  const chosenUrls = new Set(chosen.map((c) => c.url));
+  const reserve = chooseForCollection(candidates, { ...priorityCtx, max: candidates.length, perIssueMin: 0 }).filter(
+    (c) => !chosenUrls.has(c.url),
+  );
+
+  const issues: IssueQuery[] = plan.issues.map((i) => ({ issueId: i.issueId, issueText: i.issueText, englishIssue: i.englishIssue }));
+  const issueVecs = new Map<string, number[]>();
+  const vecs = await deps.embed(cfg, issues.map((i) => i.englishIssue));
+  issues.forEach((i, k) => issueVecs.set(i.issueId, vecs[k]));
+
+  const allCards: EvidenceCard[] = [];
+  let collected = 0;
+  const hints = { countryEn: plan.countryEn, regionEn: plan.regionEn, period: input.period };
+
+  async function processOne(c: Candidate, token: { abandoned: boolean }): Promise<boolean> {
+    // 시간 초과로 포기한 문서는 늦게 끝나도 기록·카드를 내보내지 않는다
+    const pushRow = (row: DocRow) => {
+      if (!token.abandoned) pushRowRaw(row);
+    };
+    const fail = (stage: Stage, reason: string) => {
+      pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "failed", stage, reason } });
+      return false;
+    };
+    // ⑤⑥ 접근·수집
+    const got = await deps.fetchDocument(c.url);
+    if (!got.ok) return fail("access", got.reason);
+    // ⑦ 추출
+    let paragraphs, pages;
+    try {
+      if (got.kind === "pdf") {
+        // 쪽 수를 먼저 보지 않고 추출하면 큰 전권 PDF에서 시간이 오래 걸린다 → 크기로 1차 거름(평균 1쪽 ≈ 100KB 미만 가정)
+        if (got.bytes.byteLength > 25 * 1024 * 1024) return fail("extract", "PDF가 너무 큼 — 국가별 장 대신 전권일 수 있음");
+      }
+      ({ paragraphs, pages } = await extractParagraphs(got.bytes, got.kind, opts.maxPdfPages));
+    } catch (e) {
+      if (e instanceof PdfTooLongError) return fail("extract", `PDF ${e.pages}쪽 — 상한 ${opts.maxPdfPages}쪽 초과(전권일 수 있음)`);
+      return fail("extract", got.kind === "pdf" ? "PDF를 읽지 못함(손상·암호화)" : "본문 추출 실패");
+    }
+    if (paragraphs.length === 0) return fail("extract", got.kind === "pdf" ? "텍스트 없음(스캔본일 수 있음)" : "본문 없음");
+    if (looksLikeErrorPage(paragraphs)) return fail("access", "오류·차단 페이지로 보임 — 근거로 쓰지 않음");
+
+    const doc: CollectedDoc = {
+      docId: docIdFor(got.finalUrl),
+      url: c.url,
+      finalUrl: got.finalUrl,
+      kind: got.kind,
+      sha256: got.sha256,
+      bytes: got.bytes.byteLength,
+      accessedAt: got.accessedAt,
+      pages,
+      paragraphs,
+      meta: { publisher: publisherForUrl(got.finalUrl), title: c.title || null, published: null, coverage: null },
+      seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
+    };
+    if (token.abandoned) return false;
+    collected += 1;
+    pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "collected" } });
+
+    // ⑧ 의미검색 — 이 문서를 찾은 쟁점뿐 아니라 모든 쟁점에 대해 순위를 매긴다(다른 쟁점 근거도 놓치지 않게)
+    let ranked;
+    try {
+      ranked = await deps.rank(cfg, doc, issues, issueVecs);
+    } catch {
+      return fail("rank", "의미검색 실패");
+    }
+    const shown = shownSet(doc, ranked);
+    // ⑨⑩ 선별·번역
+    let judgement;
+    try {
+      judgement = await deps.judge(cfg, doc, shown, issues, hints);
+    } catch (e) {
+      return fail("select", `문단 선별 실패(${e instanceof Error ? e.message : "오류"})`);
+    }
+    const shownText = shown.map((id) => doc.paragraphs.find((p) => p.paraId === id)?.text ?? "").join("\n");
+    doc.meta = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: c.title });
+    // ⑪ 게이트·카드
+    const { cards, rejected } = buildCards(doc, shown, judgement, issues.map((i) => i.issueId), {
+      period: input.period,
+      regionEn: plan.regionEn,
+      searchTitle: c.title,
+      now,
+    });
+    if (rejected.length) emit({ type: "log", message: `${doc.meta.title ?? doc.docId}: 게이트에서 ${rejected.length}건 제외 (${rejected.slice(0, 3).join(" / ")})` });
+    const pct = Math.round((shown.length * 100) / paragraphs.length);
+    pushRow({ url: c.url, title: doc.meta.title ?? c.title, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
+    if (token.abandoned) return false;
+    for (const card of cards) {
+      allCards.push(card);
+      emit({ type: "card", card });
+    }
+    return true;
+  }
+
+  /** 문서 하나의 예외가 전체 조사를 멈추지 않게: 그 문서만 실패로 기록한다 */
+  async function safeProcess(c: Candidate): Promise<boolean> {
+    if (stopSignal.aborted) return false;
+    const token = { abandoned: false };
+    try {
+      return await withTimeout(processOne(c, token), Math.min(PER_DOC_MS, Math.max(1_000, opts.deadline - Date.now())), stopSignal);
+    } catch (e) {
+      token.abandoned = true;
+      const msg = e instanceof Error ? e.message : "";
+      const reason = msg === "doc_timeout" ? "문서 처리 시간 초과" : msg === "cancelled" || stopSignal.aborted ? "시간 예산 종료로 중단" : "처리 중 오류";
+      pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "failed", stage: "collect", reason } });
+      return false;
+    }
+  }
+
+  emit({ type: "stage", stage: "collect", issueId: null, status: "start" });
+  const collectStarted = Date.now();
+  const queue = [...chosen];
+  const timeLeft = () => opts.deadline - Date.now();
+  await pool(queue, opts.concurrency, async (c) => {
+    if (timeLeft() < 45_000) {
+      pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "failed", stage: "collect", reason: "시간 예산 초과로 건너뜀" } });
+      return;
+    }
+    let ok = await safeProcess(c);
+    // 실패하면 같은 쟁점의 예비 후보로 대체한다
+    while (!ok && timeLeft() > 60_000) {
+      const idx = reserve.findIndex((r) => r.issueIds.some((id) => c.issueIds.includes(id)));
+      if (idx === -1) break;
+      const [alt] = reserve.splice(idx, 1);
+      ok = await safeProcess(alt);
+    }
+  });
+  emit({
+    type: "stage",
+    stage: "collect",
+    issueId: null,
+    status: "done",
+    detail: `수집·선별 ${collected}건 · ${Math.round((Date.now() - collectStarted) / 1000)}초`,
+  });
+
+  // 3.I4 중복 제거(게재본) → 쟁점별 뒷받침
+  const final = dedupeAcrossDocs(allCards);
+  const support = plan.issues.map((i) => ({
+    issueId: i.issueId,
+    ...issueSupport(
+      i.issueId,
+      final.map((c) => ({
+        issueId: c.issueId,
+        pct: c.pct,
+        stance: c.assessment.stance,
+        publisherKey: c.meta.publisher ?? c.docId,
+      })),
+    ),
+  }));
+  emit({ type: "support", support });
+  emit({ type: "done", cards: final.length, docs: collected, elapsedMs: Date.now() - started, keptIds: final.map((c) => c.id) });
+  return final;
+}

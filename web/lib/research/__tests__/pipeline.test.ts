@@ -1,0 +1,170 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { extractParagraphs } from "../extract";
+import { sha256 } from "../fetchDoc";
+import type { LlmConfig } from "../openai";
+import { runResearch, type PipelineDeps } from "../pipeline";
+import type { ResearchPlan } from "../plan";
+import type { RawJudgement } from "../select";
+import type { ResearchEvent, ResearchInput } from "../types";
+
+const PDF = new Uint8Array(readFileSync(path.join(__dirname, "fixtures", "layout.pdf")));
+const NOW = new Date("2026-11-18T00:00:00Z");
+const cfg: LlmConfig = { apiKey: "k", model: "m", embeddingModel: "e" };
+const input: ResearchInput = {
+  issues: [
+    { id: "1", text: "야당 지지자의 구금 위험" },
+    { id: "2", text: "귀국 시 공항 심문 위험" },
+  ],
+  country: "샘플랜드",
+  region: null,
+  period: "2019",
+};
+
+/** 단어 가방 임베딩: 같은 단어가 많을수록 가깝다 (결정적) */
+const VOCAB = ["arrest", "detain", "opposition", "airport", "return", "asylum", "questioning", "movement", "police"];
+const bow = (t: string) => VOCAB.map((w) => (t.toLowerCase().includes(w) ? 1 : 0) + 0.01);
+
+function makeDeps(log: string[]): PipelineDeps {
+  return {
+    plan: async (): Promise<ResearchPlan> => ({
+      countryEn: "Sampleland",
+      regionEn: null,
+      editions: [],
+      issues: [
+        { issueId: "1", issueText: input.issues[0].text, englishIssue: "opposition supporters arrest detain", topic: "opposition", caseTypes: ["political"], queries: [] },
+        { issueId: "2", issueText: input.issues[1].text, englishIssue: "return asylum airport questioning", topic: "returnees", caseTypes: ["return"], queries: [] },
+      ],
+    }),
+    discover: async (_c, _p, onBatch) => {
+      const candidates = [
+        { url: "https://broken.example/missing.pdf", title: "Broken", query: "q", issueIds: ["1", "2"], seriesId: null, targetCovers: null, verified: true, priority: 0 },
+        { url: "https://reports.example/sampleland-2019.pdf", title: "Sample Country Report 2019", query: "q", issueIds: ["1"], seriesId: null, targetCovers: null, verified: true, priority: 0 },
+      ];
+      onBatch?.(candidates, 1, 1);
+      return { candidates, failedBatches: 0 };
+    },
+    fetchDocument: async (url) => {
+      log.push(`fetch ${url}`);
+      if (url.includes("broken")) return { ok: false, url, reason: "HTTP 404" };
+      return { ok: true, url, finalUrl: url, kind: "pdf", bytes: PDF, sha256: sha256(PDF), accessedAt: NOW.toISOString() };
+    },
+    embed: async (_c, texts) => texts.map(bow),
+    rank: async (_c, doc, issues, vecs) => {
+      const m = new Map<string, { paraId: number; score: number }[]>();
+      for (const i of issues) {
+        const q = vecs.get(i.issueId)!;
+        const scored = doc.paragraphs.filter((p) => !p.heading).map((p) => ({ paraId: p.paraId, score: bow(p.text).reduce((s, v, k) => s + v * q[k], 0) }));
+        m.set(i.issueId, scored.sort((a, b) => b.score - a.score));
+      }
+      return m;
+    },
+    judge: async (_c, doc, shown): Promise<RawJudgement> => {
+      log.push(`judge shown=${shown.join(",")}`);
+      const find = (s: string) => doc.paragraphs.find((p) => p.text.includes(s))!.paraId;
+      const a = { issue_fit: "direct", time: "match", region: "national", group: "match", activity_level: "broader", risk_type: "match", source_tier: "gov_io", specificity: "concrete", stance: "supports" };
+      return {
+        meta: { publisher: "Sample Agency", title: "Sample Country Report", published: "2020", coverage: "2019" },
+        selections: [
+          { issue_id: "1", para_ids: [find("Authorities arrested"), find("Human rights organizations")], translation: ["당국은 체포하였다.", "단체들은 기록하였다."], relevance: "구금 양상", limits: "지역 미상", assessment: a },
+          { issue_id: "2", para_ids: [find("Returnees who had sought asylum")], translation: ["귀환자는 공항에서 심문을 받았다."], relevance: "귀국 시 심문", limits: "빈도 미상", assessment: { ...a, risk_type: "related" } },
+          // 열람하지 않은 문단을 고른 경우 → 게이트에서 제외되어야 한다
+          { issue_id: "2", para_ids: [999], translation: ["x"], relevance: "r", limits: "l", assessment: a },
+        ],
+      };
+    },
+  };
+}
+
+describe("파이프라인 통합 (모의 LLM·웹, 실제 PDF 추출)", () => {
+  it("발견→수집→추출→선별→카드를 거쳐 원문 그대로의 카드를 낸다", async () => {
+    const events: ResearchEvent[] = [];
+    const log: string[] = [];
+    const cards = await runResearch(cfg, input, (e) => events.push(e), { maxDocs: 1, perIssueMin: 1, concurrency: 1, maxPdfPages: 400, discoverBudgetMs: 90_000, deadline: Date.now() + 600_000, now: NOW }, makeDeps(log));
+
+    // 실패한 URL 다음에 예비 후보로 대체 수집
+    expect(log.filter((l) => l.startsWith("fetch"))).toEqual(["fetch https://broken.example/missing.pdf", "fetch https://reports.example/sampleland-2019.pdf"]);
+    const failedRow = events.find((e) => e.type === "doc" && e.row.level.kind === "failed");
+    expect(failedRow && failedRow.type === "doc" && failedRow.row.level.kind === "failed" && failedRow.row.level.reason).toBe("HTTP 404");
+
+    // 카드 원문 = 추출기가 원본에서 잘라낸 문단 그대로
+    const { paragraphs } = await extractParagraphs(PDF, "pdf");
+    expect(cards).toHaveLength(2);
+    for (const c of cards) {
+      for (const o of c.original) expect(o.text).toBe(paragraphs.find((p) => p.paraId === o.paraId)!.text);
+      expect(c.translation).toHaveLength(c.original.length);
+      expect(c.sha256).toBe(sha256(PDF));
+      expect(c.links.pdfPage).toMatch(/#page=\d+$/);
+    }
+    const c1 = cards.find((c) => c.issueId === "1")!;
+    expect(c1.original[0].page).toBe(1);
+    expect(c1.links.pdfPage).toBe("https://reports.example/sampleland-2019.pdf#page=1");
+    // 메타: 발행 연도 2020은 문서에 없으므로 미상, 다루는 연도 2019는 머리말에 있었지만 머리말은 버려졌으므로 검색 제목에서 확인
+    expect(c1.meta.published).toBeNull();
+    expect(c1.meta.coverage).toBe("2019");
+    // 열람하지 않은 문단 선택은 제외되고 로그에 남는다
+    expect(events.some((e) => e.type === "log" && e.message.includes("열람하지 않은 문단"))).toBe(true);
+
+    // 진행 이벤트 순서: plan → discover → collect → support → done
+    const stages = events.filter((e) => e.type === "stage").map((e) => (e.type === "stage" ? `${e.stage}:${e.status}` : ""));
+    expect(stages).toEqual(["plan:start", "plan:done", "discover:start", "discover:done", "collect:start", "collect:done"]);
+    const support = events.find((e) => e.type === "support");
+    expect(support && support.type === "support" && support.support.map((s) => s.issueId)).toEqual(["1", "2"]);
+    const done = events[events.length - 1];
+    expect(done.type).toBe("done");
+    if (done.type === "done") expect(done.keptIds).toEqual(cards.map((c) => c.id));
+    // 문서 행은 마지막에 '열람' 수준으로 갱신
+    const rows = events.filter((e) => e.type === "doc" && e.row.url.includes("sampleland"));
+    const last = rows[rows.length - 1];
+    expect(last.type === "doc" && last.row.level.kind).toBe("read");
+  });
+
+  it("후보가 없으면 빈 결과로 끝내고 오류 이벤트를 낸다", async () => {
+    const events: ResearchEvent[] = [];
+    const deps = makeDeps([]);
+    deps.discover = async () => ({ candidates: [], failedBatches: 2 });
+    const cards = await runResearch(cfg, input, (e) => events.push(e), { maxDocs: 3, perIssueMin: 1, concurrency: 1, maxPdfPages: 400, discoverBudgetMs: 90_000, deadline: Date.now() + 600_000, now: NOW }, deps);
+    expect(cards).toEqual([]);
+    expect(events.some((e) => e.type === "error" && e.code === "no_candidates")).toBe(true);
+    expect(events[events.length - 1].type).toBe("done");
+  });
+});
+
+describe("문서 하나의 예외", () => {
+  it("전체 조사를 멈추지 않고 그 문서만 실패로 기록한다", async () => {
+    const events: ResearchEvent[] = [];
+    const deps = makeDeps([]);
+    const realFetch = deps.fetchDocument;
+    deps.fetchDocument = async (url) => {
+      if (url.includes("broken")) throw new Error("socket hang up");
+      return realFetch(url);
+    };
+    const cards = await runResearch(cfg, input, (e) => events.push(e), { maxDocs: 2, perIssueMin: 1, concurrency: 2, maxPdfPages: 400, discoverBudgetMs: 90_000, deadline: Date.now() + 600_000, now: NOW }, deps);
+    expect(cards.length).toBeGreaterThan(0);
+    expect(events.some((e) => e.type === "doc" && e.row.level.kind === "failed" && e.row.level.reason === "처리 중 오류")).toBe(true);
+    expect(events[events.length - 1].type).toBe("done");
+  });
+});
+
+describe("시간 예산", () => {
+  it("마감이 지나면 진행 중인 선별을 멈추고 그때까지의 결과로 끝낸다", async () => {
+    const events: ResearchEvent[] = [];
+    const deps = makeDeps([]);
+    // 선별(LLM)이 취소 신호를 받을 때까지 끝나지 않는 상황
+    deps.judge = (c) => new Promise((_, reject) => c.signal?.addEventListener("abort", () => reject(new Error("cancelled"))));
+    const t0 = Date.now();
+    const cards = await runResearch(cfg, input, (e) => events.push(e), { maxDocs: 2, perIssueMin: 1, concurrency: 2, maxPdfPages: 400, discoverBudgetMs: 90_000, deadline: Date.now() + 1500, now: NOW }, deps);
+    expect(Date.now() - t0).toBeLessThan(5000);
+    expect(cards).toEqual([]);
+    expect(events[events.length - 1].type).toBe("done");
+    // 중단된 문서는 실패로 기록되고, 그 뒤에 카드가 나오지 않는다
+    expect(events.some((e) => e.type === "doc" && e.row.level.kind === "failed" && /시간|중단/.test(e.row.level.reason))).toBe(true);
+  });
+
+  it("쪽 수 상한을 넘는 PDF는 글자를 꺼내기 전에 거절한다", async () => {
+    const events: ResearchEvent[] = [];
+    await runResearch(cfg, input, (e) => events.push(e), { maxDocs: 1, perIssueMin: 1, concurrency: 1, maxPdfPages: 1, discoverBudgetMs: 90_000, deadline: Date.now() + 600_000, now: NOW }, makeDeps([]));
+    expect(events.some((e) => e.type === "doc" && e.row.level.kind === "failed" && e.row.level.reason.includes("상한 1쪽 초과"))).toBe(true);
+  });
+});

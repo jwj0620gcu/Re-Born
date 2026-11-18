@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import { buildCards, constrainAssessment, dedupeAcrossDocs, shownSet, verifyMeta, type RawJudgement } from "../select";
+import type { Assessment, CollectedDoc, Paragraph } from "../types";
+
+const NOW = new Date("2026-11-18T00:00:00Z");
+const para = (id: number, text: string, extra: Partial<Paragraph> = {}): Paragraph => ({
+  paraId: id, page: 3, pageEnd: 3, text, fragment: false, heading: false, footnote: false, ...extra,
+});
+const DOC: CollectedDoc = {
+  docId: "state-gov-aaaa",
+  url: "https://www.state.gov/reports/2019-country-reports-on-human-rights-practices/sampleland/",
+  finalUrl: "https://www.state.gov/reports/2019-country-reports-on-human-rights-practices/sampleland/",
+  kind: "html",
+  sha256: "a".repeat(64),
+  bytes: 1000,
+  accessedAt: "2026-11-18T00:00:00.000Z",
+  pages: null,
+  paragraphs: [
+    para(1, "2019 Country Reports on Human Rights Practices: Sampleland", { heading: true }),
+    para(2, "Section 1. Arbitrary Arrest", { heading: true }),
+    para(3, "Authorities arrested opposition supporters in the Northern Province during 2019."),
+    para(4, "Detainees were held without charge for weeks."),
+    para(5, "The government denied political motivation."),
+    para(6, "Unrelated paragraph about tourism statistics."),
+  ],
+  meta: { publisher: "U.S. Department of State", title: "2019 Country Reports on Human Rights Practices: Sampleland", published: null, coverage: null },
+  seriesId: "usdos_hr",
+};
+const A: Assessment = {
+  issue_fit: "direct", time: "match", region: "match", group: "match", activity_level: "broader",
+  risk_type: "match", source_tier: "ngo_major", specificity: "concrete", stance: "supports",
+};
+const sel = (o: Partial<RawJudgement["selections"][number]> = {}): RawJudgement["selections"][number] => ({
+  issue_id: "1", para_ids: [3, 4], translation: ["번역3", "번역4"], relevance: "관련", limits: "한계",
+  assessment: { ...A } as unknown as Record<string, unknown>, ...o,
+});
+const ctx = { period: "2019", regionEn: "Northern Province", searchTitle: "t", now: NOW };
+
+describe("카드 게이트 (⑪)", () => {
+  it("원문은 수집본에서 잘라 넣고, 번역은 문단 순서와 맞춘다", () => {
+    const { cards, rejected } = buildCards(DOC, [1, 2, 3, 4, 5], { meta: DOC.meta, selections: [sel({ para_ids: [4, 3], translation: ["번역4", "번역3"] })] }, ["1"], ctx);
+    expect(rejected).toEqual([]);
+    expect(cards).toHaveLength(1);
+    expect(cards[0].original.map((o) => o.text)).toEqual([DOC.paragraphs[2].text, DOC.paragraphs[3].text]);
+    expect(cards[0].translation).toEqual(["번역3", "번역4"]);
+    expect(cards[0].paraIds).toEqual([3, 4]);
+  });
+
+  it("열람하지 않은 문단은 인용할 수 없다", () => {
+    const { cards, rejected } = buildCards(DOC, [1, 2, 3], { meta: DOC.meta, selections: [sel()] }, ["1"], ctx);
+    expect(cards).toHaveLength(0);
+    expect(rejected[0]).toMatch(/열람하지 않은 문단 #4/);
+  });
+
+  it("번역 수가 다르거나 관련성·한계가 비면 카드를 만들지 않는다", () => {
+    const r1 = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel({ translation: ["하나만"] })] }, ["1"], ctx);
+    expect(r1.cards).toHaveLength(0);
+    const r2 = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel({ limits: " " })] }, ["1"], ctx);
+    expect(r2.cards).toHaveLength(0);
+  });
+
+  it("범주 값 오류·모르는 쟁점·소제목만·무관(none)은 거른다", () => {
+    const bad = buildCards(DOC, [1, 2, 3, 4], {
+      meta: DOC.meta,
+      selections: [
+        sel({ assessment: { ...A, time: "recent" } as unknown as Record<string, unknown> }),
+        sel({ issue_id: "9" }),
+        sel({ para_ids: [1, 2], translation: ["a", "b"] }),
+        sel({ assessment: { ...A, issue_fit: "none" } as unknown as Record<string, unknown> }),
+      ],
+    }, ["1"], ctx);
+    expect(bad.cards).toHaveLength(0);
+    expect(bad.rejected).toHaveLength(4);
+  });
+
+  it("같은 쟁점 안에서 문단이 겹치는 카드는 하나만 남긴다 (3.I4)", () => {
+    const r = buildCards(DOC, [3, 4, 5], { meta: DOC.meta, selections: [sel(), sel({ para_ids: [4, 5], translation: ["a", "b"] })] }, ["1"], ctx);
+    expect(r.cards).toHaveLength(1);
+    expect(r.rejected[0]).toMatch(/중복/);
+  });
+
+  it("% 는 범주로 계산되고 원문·PDF 링크가 붙는다", () => {
+    const { cards } = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel()] }, ["1"], ctx);
+    // 출처는 도메인(state.gov)으로 gov_io 10점으로 고정, 지역은 문단에 "Northern Province"가 있어 match 유지
+    expect(cards[0].assessment.source_tier).toBe("gov_io");
+    expect(cards[0].assessment.region).toBe("match");
+    expect(cards[0].pct).toBe(34 + 15 + 8 + 8 + 4 + 12 + 10 + 3 + 5);
+    expect(cards[0].links.source).toContain("#:~:text=");
+    expect(cards[0].links.pdfPage).toBeNull();
+  });
+});
+
+describe("범주 하향 (과대평가 방지)", () => {
+  const base = { url: DOC.finalUrl, title: DOC.meta.title!, texts: ["Arrests in the Northern Province."], period: "2015", regionEn: "Northern Province", now: NOW };
+  it("다루는 연도가 사건 시기·현재와 멀면 시기를 mismatch로", () => {
+    // 2019년판, 사건 2015, 현재 2025~2026 → 거리 4
+    expect(constrainAssessment(A, base).time).toBe("mismatch");
+  });
+  it("1~2년 차이면 match → adjacent", () => {
+    expect(constrainAssessment(A, { ...base, period: "2018" }).time).toBe("adjacent");
+    expect(constrainAssessment(A, { ...base, period: "2017~2020" }).time).toBe("match");
+  });
+  it("문단에 지명이 없으면 지역 match 불인정", () => {
+    expect(constrainAssessment(A, { ...base, texts: ["Arrests nationwide."] }).region).toBe("unknown");
+    expect(constrainAssessment(A, { ...base, regionEn: null }).region).toBe("unknown");
+  });
+  it("사건 지역이 미상이면 문단 지역을 '다름'으로 두지 않는다", () => {
+    expect(constrainAssessment({ ...A, region: "other" }, { ...base, regionEn: null }).region).toBe("unknown");
+    expect(constrainAssessment({ ...A, region: "other" }, base).region).toBe("other");
+  });
+  it("도메인으로 확인 안 된 정부 등급은 낮춘다", () => {
+    const r = constrainAssessment({ ...A, source_tier: "gov_io" }, { ...base, url: "https://blog.example.org/x", title: "x", texts: ["opinion"] });
+    expect(r.source_tier).toBe("research");
+  });
+});
+
+describe("메타데이터 검증 (모르는 것은 미상)", () => {
+  it("문서에 보이지 않는 발행 연도는 버린다", () => {
+    const m = verifyMeta({ publisher: "Some NGO", title: null, published: "2017-03-01", coverage: "2016" }, { shownText: "Report on events of 2016", url: "https://ngo.example.org/report", searchTitle: "Report" });
+    expect(m.published).toBeNull();
+    expect(m.coverage).toBe("2016");
+    expect(m.publisher).toBeNull(); // 'some'·'ngo'가 본문·도메인에 없음 (4자 이상 단어 기준)
+  });
+  it("문서에서 다루는 시기를 확인 못 하면 연례 보고서 판 규칙으로 채우고 출처를 밝힌다", () => {
+    const m = verifyMeta({ publisher: null, title: null, published: null, coverage: null }, { shownText: "", url: "https://freedomhouse.org/country/x/freedom-world/2020", searchTitle: "X: Freedom in the World 2020" });
+    expect(m.coverage).toBe("2019 (연례 보고서 판 규칙)");
+    const n = verifyMeta({ publisher: null, title: null, published: null, coverage: null }, { shownText: "", url: "https://ngo.example.org/r", searchTitle: "r" });
+    expect(n.coverage).toBeNull();
+  });
+  it("시리즈 도메인이면 발행기관을 고정한다", () => {
+    const m = verifyMeta({ publisher: "Wrong", title: null, published: null, coverage: null }, { shownText: "", url: DOC.url, searchTitle: "t" });
+    expect(m.publisher).toBe("U.S. Department of State");
+  });
+});
+
+describe("열람 묶음", () => {
+  it("문서 머리 + 쟁점 상위 문단과 앞뒤 문단", () => {
+    const big: CollectedDoc = { ...DOC, paragraphs: Array.from({ length: 50 }, (_, i) => para(i + 1, `p${i + 1} `.repeat(20))) };
+    const ids = shownSet(big, new Map([["1", [{ paraId: 30, score: 0.9 }]]]), 1);
+    expect(ids).toEqual([1, 2, 3, 4, 5, 6, 29, 30, 31]);
+  });
+});
+
+describe("게재본 중복 제거", () => {
+  it("같은 원문이면 원 발행처 카드를 남긴다", () => {
+    const { cards } = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel()] }, ["1"], ctx);
+    const copy = { ...cards[0], id: "copy", finalUrl: "https://www.ecoi.net/en/document/1.html", pct: 99 };
+    expect(dedupeAcrossDocs([copy, cards[0]]).map((c) => c.id)).toEqual([cards[0].id]);
+  });
+});

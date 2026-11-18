@@ -1,0 +1,169 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { extractParagraphs, htmlParagraphs, looksLikeErrorPage } from "../extract";
+
+const fixture = (name: string) => new Uint8Array(readFileSync(path.join(__dirname, "fixtures", name)));
+
+describe("PDF 추출 (2.I3)", () => {
+  it("머리말·꼬리말·쪽 번호를 버리고 쪽 걸침 문단을 한 문단으로 잇는다", async () => {
+    const { paragraphs, pages } = await extractParagraphs(fixture("layout.pdf"), "pdf");
+    expect(pages).toBe(2);
+    const texts = paragraphs.map((p) => p.text);
+    // 머리말·쪽 번호 없음
+    expect(texts.some((t) => t.includes("Synthetic Fixture"))).toBe(false);
+    expect(texts.some((t) => /^\d+$/.test(t))).toBe(false);
+    // 쪽 걸침: 1쪽 끝 "transported to" + 2쪽 첫 "unofficial detention facilities"
+    const crossing = paragraphs.find((p) => p.text.includes("transported to unofficial detention facilities"));
+    expect(crossing).toBeDefined();
+    expect(crossing!.page).toBe(1);
+    expect(crossing!.pageEnd).toBe(2);
+    expect(crossing!.fragment).toBe(false);
+  });
+
+  it("본문 문단은 원문 문장을 그대로 담고 서로 섞이지 않는다", async () => {
+    const { paragraphs } = await extractParagraphs(fixture("layout.pdf"), "pdf");
+    const first = paragraphs.find((p) => p.text.startsWith("Authorities arrested"));
+    expect(first?.text).toBe(
+      "Authorities arrested members of the opposition party during the period under review. Observers reported that detainees were held without charge for several weeks and that families were not informed of their whereabouts.",
+    );
+    expect(first?.page).toBe(1);
+    const second = paragraphs.find((p) => p.text.startsWith("Human rights organizations"));
+    expect(second?.text.endsWith("politically motivated.")).toBe(true);
+  });
+
+  it("각주는 표시하고, 하이픈 분철은 붙이고, 소제목은 따로 둔다", async () => {
+    const { paragraphs } = await extractParagraphs(fixture("layout.pdf"), "pdf");
+    const fn = paragraphs.find((p) => p.text.includes("Synthetic footnote"));
+    expect(fn?.footnote).toBe(true);
+    const hy = paragraphs.find((p) => p.text.includes("summoned again"));
+    expect(hy).toBeDefined();
+    const h = paragraphs.find((p) => p.text === "Section 2. Freedom of Movement");
+    expect(h?.heading).toBe(true);
+    expect(h?.page).toBe(2);
+  });
+
+  it("같은 바이트면 같은 결과 (게이트 재추출 대조의 전제)", async () => {
+    const a = await extractParagraphs(fixture("layout.pdf"), "pdf");
+    const b = await extractParagraphs(fixture("layout.pdf"), "pdf");
+    expect(a).toEqual(b);
+  });
+});
+
+describe("HTML 추출", () => {
+  const html = `<!doctype html><html><head><title>t</title><style>p{}</style></head><body>
+    <header><nav><a>Home</a><a>Reports</a></nav></header>
+    <div class="cookie-banner">We use cookies</div>
+    <main><h1>2019 Country Reports on Human Rights Practices: Sampleland</h1>
+    <h2>Section 1. Respect for the Integrity of the Person</h2>
+    <p>There were numerous reports that the government or its agents committed arbitrary or unlawful killings.&nbsp;Observers attributed them to security forces.</p>
+    <p>The constitution prohibits such practices, <b>but</b> there were credible reports<br>that officials employed them.</p>
+    <ul><li>Detention without charge was common.</li><li>Lawyers were denied access.</li></ul>
+    <table><tr><td>Year</td><td>Cases</td></tr></table>
+    <script>var x = "do not include";</script>
+    </main><footer><p>Copyright notice</p></footer></body></html>`;
+
+  it("본문 블록만 남기고 내비·쿠키·스크립트·꼬리말은 버린다", () => {
+    const ps = htmlParagraphs(html);
+    const texts = ps.map((p) => p.text);
+    expect(texts).toContain(
+      "There were numerous reports that the government or its agents committed arbitrary or unlawful killings. Observers attributed them to security forces.",
+    );
+    expect(texts).toContain("Detention without charge was common.");
+    expect(texts.join(" ")).not.toMatch(/Home|cookies|do not include|Copyright/);
+    expect(ps.every((p) => p.page === null)).toBe(true);
+    expect(ps.map((p) => p.paraId)).toEqual(ps.map((_, i) => i + 1));
+  });
+
+  it("br은 문단을 나눈다(coi.py v2와 같은 블록 경계)", () => {
+    const texts = htmlParagraphs(html).map((p) => p.text);
+    expect(texts).toContain("The constitution prohibits such practices, but there were credible reports");
+    expect(texts).toContain("that officials employed them.");
+  });
+
+  it("h 태그는 소제목으로 표시한다", () => {
+    const ps = htmlParagraphs(html);
+    expect(ps.find((p) => p.text.startsWith("Section 1."))?.heading).toBe(true);
+  });
+
+  it("오류·차단 페이지를 알아본다", () => {
+    expect(looksLikeErrorPage(htmlParagraphs("<p>Access Denied</p><p>You don't have permission.</p>"))).toBe(true);
+    expect(looksLikeErrorPage(htmlParagraphs(html))).toBe(false);
+  });
+});
+
+describe("PDF 같은 쪽 끊김", () => {
+  it("문장 중간에 끊긴 블록은 잇고, 대문자로 시작하는 새 문단은 나눈다", async () => {
+    const { paragraphs } = await extractParagraphs(fixture("split.pdf"), "pdf");
+    expect(paragraphs.map((p) => p.text)).toEqual([
+      "A 2018 report noted that converts who publicly disclose their conversion may face serious problems.",
+      "Separate paragraph that starts with a capital letter.",
+    ]);
+  });
+});
+
+describe("PDF 위첨자 각주 번호", () => {
+  it("단어에 붙지 않게 [번호]로 적는다", async () => {
+    const { paragraphs } = await extractParagraphs(fixture("superscript.pdf"), "pdf");
+    expect(paragraphs.map((p) => p.text)).toEqual(["Most converts meet in house-churches in Iran[830] including ethnic Armenian Christians."]);
+  });
+});
+
+describe("HTML 추출 회귀 (실제 사이트 구조)", () => {
+  it("페이지 전체를 감싼 <form>(SharePoint·ASP.NET) 안의 본문을 버리지 않는다", () => {
+    const html = `<html><body><form id="aspnetForm"><input type="hidden" name="__VIEWSTATE" value="x">
+      <header role="banner"><nav role="navigation"><ul role="menubar"><li>Menu</li></ul></nav></header>
+      <main><h1>Iran: Treatment of failed refugee claimants</h1>
+      <p>Sources indicate that failed asylum seekers returning to Iran may be questioned at the airport by security officials.</p>
+      <p>According to a professor, returnees who converted abroad could face prosecution if their activities became known.</p>
+      <p>This Response was prepared after researching publicly accessible information currently available within time constraints.</p></main>
+      </form></body></html>`;
+    const texts = htmlParagraphs(html).map((p) => p.text);
+    expect(texts).toContain("Sources indicate that failed asylum seekers returning to Iran may be questioned at the airport by security officials.");
+    expect(texts.join(" ")).not.toContain("Menu");
+  });
+
+  it("body·main의 class에 header 같은 단어가 섞여 있어도 본문을 버리지 않는다 (Divi 테마)", () => {
+    const html = `<html><body class="single et-tb-has-header et-tb-has-footer">
+      <header class="et-l et-l--header"><div class="et_pb_menu"><a>Home</a></div></header>
+      <div id="main-content" class="content-with-sidebar">
+      <p>In 2018, at least 171 Christians were arrested in Iran, according to the annual report on violations.</p>
+      <p>Most of those arrested were converts from Islam who attended house churches in several cities.</p>
+      <p>Many were released on heavy bail and later summoned to court on national-security charges.</p>
+      <p>The report documents raids on private homes, confiscation of Bibles and personal devices, and pressure on detainees to sign commitments to stop attending gatherings.</p></div>
+      <div class="share-buttons et_pb_social"><a>Twitter</a></div>
+      <footer>Footer text</footer></body></html>`;
+    const texts = htmlParagraphs(html).map((p) => p.text);
+    expect(texts).toContain("In 2018, at least 171 Christians were arrested in Iran, according to the annual report on violations.");
+    expect(texts.join(" ")).not.toMatch(/Home|Twitter|Footer text/);
+  });
+
+  it("본문이 너무 적게 남으면 class 판별 없이 다시 뽑는다", () => {
+    const html = `<body><div class="nav-wrapper menu"><p>Only the real content lives here inside an oddly named container, and it is long enough to matter for the reader of this report.</p><p>Second paragraph of real content describing detentions and court summons in detail for the period.</p><p>Third paragraph.</p></div></body>`;
+    expect(htmlParagraphs(html).length).toBe(3);
+  });
+
+  it("봇 확인 화면(Anubis 등)을 차단 화면으로 알아본다", () => {
+    expect(looksLikeErrorPage(htmlParagraphs("<title>Making sure you're not a bot!</title><p>Making sure you're not a bot!</p><p>Loading...</p>"))).toBe(true);
+  });
+});
+
+describe("보이지 않는 문자", () => {
+  it("폭 없는 공백·소프트 하이픈을 지운다", () => {
+    expect(htmlParagraphs("<p>​​Responses to Infor­mation Requests are research reports on country conditions requested by decision-makers.</p>".repeat(1))[0].text).toBe(
+      "Responses to Information Requests are research reports on country conditions requested by decision-makers.",
+    );
+  });
+});
+
+describe("PDF 반복 머리말", () => {
+  it("7% 띠 밖의 반복 머리말을 버리고 쪽 걸침 문단을 깨끗이 잇는다", async () => {
+    const { paragraphs } = await extractParagraphs(fixture("running_header.pdf"), "pdf");
+    const texts = paragraphs.map((p) => p.text);
+    expect(texts.some((t) => t.includes("ANNUAL HUMAN RIGHTS REPORT"))).toBe(false);
+    const joined = paragraphs.find((p) => p.text.startsWith("The main opposition alliance"));
+    expect(joined?.text).toBe("The main opposition alliance led by the party boycotted the parliamentary elections, and violence was reported in many districts.");
+    expect(joined?.page).toBe(1);
+    expect(joined?.pageEnd).toBe(2);
+  });
+});

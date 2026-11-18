@@ -1,0 +1,138 @@
+"use client";
+
+import { useCallback, useEffect, useReducer, useRef } from "react";
+import { RESEARCH_ENDPOINT, parseNdjsonChunk } from "@/lib/research/researchApi";
+import type { DocRow, EvidenceCard, IssueSupport, ResearchEvent, ResearchInput, Stage } from "@/lib/research/types";
+
+export type StageStatus = "wait" | "run" | "done";
+
+export interface ResearchState {
+  status: "idle" | "running" | "done" | "error";
+  stages: Record<"plan" | "discover" | "collect", { status: StageStatus; detail?: string }>;
+  plans: Record<string, { caseTypes: string[]; queries: string[]; editions: string[] }>;
+  docs: DocRow[];
+  cards: EvidenceCard[];
+  support: IssueSupport[];
+  logs: string[];
+  error: { code: string; message: string } | null;
+  elapsedMs: number | null;
+}
+
+const INITIAL: ResearchState = {
+  status: "idle",
+  stages: { plan: { status: "wait" }, discover: { status: "wait" }, collect: { status: "wait" } },
+  plans: {},
+  docs: [],
+  cards: [],
+  support: [],
+  logs: [],
+  error: null,
+  elapsedMs: null,
+};
+
+type Action = { type: "start" } | { type: "event"; e: ResearchEvent } | { type: "fail"; code: string; message: string };
+
+const STAGE_KEY: Partial<Record<Stage, keyof ResearchState["stages"]>> = { plan: "plan", discover: "discover", collect: "collect" };
+
+export function reduce(s: ResearchState, a: Action): ResearchState {
+  if (a.type === "start") return { ...INITIAL, status: "running" };
+  if (a.type === "fail") return { ...s, status: "error", error: { code: a.code, message: a.message } };
+  const e = a.e;
+  switch (e.type) {
+    case "stage": {
+      const key = STAGE_KEY[e.stage];
+      if (!key) return s;
+      return { ...s, stages: { ...s.stages, [key]: { status: e.status === "start" ? "run" : "done", detail: e.detail } } };
+    }
+    case "plan":
+      return { ...s, plans: { ...s.plans, [e.issueId]: { caseTypes: e.caseTypes, queries: e.queries, editions: e.editions } } };
+    case "doc": {
+      const i = s.docs.findIndex((d) => d.url === e.row.url);
+      const docs = i === -1 ? [...s.docs, e.row] : s.docs.map((d, k) => (k === i ? e.row : d));
+      return { ...s, docs };
+    }
+    case "card":
+      return s.cards.some((c) => c.id === e.card.id) ? s : { ...s, cards: [...s.cards, e.card] };
+    case "support":
+      return { ...s, support: e.support };
+    case "log":
+      return { ...s, logs: [...s.logs.slice(-49), e.message] };
+    case "error":
+      return { ...s, error: { code: e.code, message: e.message } };
+    case "done": {
+      // 게재본 중복 제거 결과로 최종 정리 (keptIds가 비어 있고 카드가 없으면 그대로)
+      const kept = new Set(e.keptIds);
+      const cards = e.keptIds.length > 0 ? s.cards.filter((c) => kept.has(c.id)) : s.cards;
+      return { ...s, cards, status: s.error && cards.length === 0 ? "error" : "done", elapsedMs: e.elapsedMs };
+    }
+  }
+}
+
+const HTTP_MESSAGE: Record<number, string> = {
+  400: "보낼 수 없는 내용이 있어요. 개인정보가 가려졌는지, 국가·쟁점이 있는지 확인해 주세요.",
+  403: "허용되지 않은 요청이에요.",
+  413: "쟁점 내용이 너무 길어요.",
+  429: "조사 요청이 많아요. 잠시 후 다시 시도해 주세요.",
+  503: "조사 서버 설정이 아직 안 되어 있어요(API 키).",
+};
+
+/** 조사를 시작하고 서버 스트림(NDJSON)을 상태로 모은다. 화면을 떠나면 연결을 끊는다. */
+export function useResearch(input: ResearchInput | null) {
+  const [state, dispatch] = useReducer(reduce, INITIAL);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const start = useCallback(async () => {
+    if (!input) return;
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    dispatch({ type: "start" });
+    let res: Response;
+    try {
+      res = await fetch(RESEARCH_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+        signal: ctrl.signal,
+      });
+    } catch {
+      if (!ctrl.signal.aborted) dispatch({ type: "fail", code: "network", message: "서버에 연결하지 못했어요." });
+      return;
+    }
+    if (!res.ok || !res.body) {
+      dispatch({ type: "fail", code: `http_${res.status}`, message: HTTP_MESSAGE[res.status] ?? "조사를 시작하지 못했어요." });
+      return;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let sawDone = false;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const { events, rest } = parseNdjsonChunk(buffer);
+        buffer = rest;
+        for (const e of events) {
+          if (e.type === "done") sawDone = true;
+          dispatch({ type: "event", e });
+        }
+      }
+      const { events } = parseNdjsonChunk(buffer + "\n");
+      for (const e of events) {
+        if (e.type === "done") sawDone = true;
+        dispatch({ type: "event", e });
+      }
+    } catch {
+      if (ctrl.signal.aborted) return;
+    }
+    if (!sawDone && !ctrl.signal.aborted) {
+      dispatch({ type: "fail", code: "stream_cut", message: "연결이 중간에 끊겼어요. 지금까지 찾은 근거는 남아 있어요." });
+    }
+  }, [input]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  return { state, start };
+}

@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { reduce, type ResearchState } from "@/components/research/useResearch";
+import { hasPiiInInput, parseNdjsonChunk, parseResearchRequest } from "../researchApi";
+import type { EvidenceCard } from "../types";
+
+describe("조사 요청 검증", () => {
+  const ok = { issues: [{ id: "1", text: "야당 지지자 구금 위험" }], country: "샘플랜드", region: null, period: "2015~2017" };
+  it("정상 요청", () => {
+    expect(parseResearchRequest(ok)).toEqual(ok);
+  });
+  it("국가 없음·쟁점 없음·쟁점 과다·중복 id·이상한 기간은 거절", () => {
+    expect(parseResearchRequest({ ...ok, country: null })).toBeNull();
+    expect(parseResearchRequest({ ...ok, issues: [] })).toBeNull();
+    expect(parseResearchRequest({ ...ok, issues: Array.from({ length: 7 }, (_, i) => ({ id: String(i), text: "t" })) })).toBeNull();
+    expect(parseResearchRequest({ ...ok, issues: [{ id: "1", text: "a" }, { id: "1", text: "b" }] })).toBeNull();
+    expect(parseResearchRequest({ ...ok, period: "2015년 3월 14일" })).toBeNull();
+    expect(parseResearchRequest({ ...ok, issues: [{ id: "<script>", text: "a" }] })).toBeNull();
+  });
+  it("개인정보 후보가 남은 입력을 알아본다", () => {
+    expect(hasPiiInInput(parseResearchRequest(ok)!)).toBe(false);
+    expect(hasPiiInInput({ ...parseResearchRequest(ok)!, issues: [{ id: "1", text: "연락처 010-1234-5678로 협박" }] })).toBe(true);
+  });
+});
+
+describe("NDJSON 스트림", () => {
+  it("줄 단위로 끊고 남은 조각을 돌려준다", () => {
+    const { events, rest } = parseNdjsonChunk('{"type":"log","message":"a"}\n\n{"type":"lo');
+    expect(events).toEqual([{ type: "log", message: "a" }]);
+    expect(rest).toBe('{"type":"lo');
+    const next = parseNdjsonChunk(rest + 'g","message":"b"}\nnot json\n');
+    expect(next.events).toEqual([{ type: "log", message: "b" }]);
+  });
+});
+
+describe("화면 상태", () => {
+  const card = (id: string) => ({ id, issueId: "1", pct: 50 }) as unknown as EvidenceCard;
+  it("이벤트를 모으고 done의 keptIds로 중복 카드를 정리한다", () => {
+    let s: ResearchState = reduce(undefined as unknown as ResearchState, { type: "start" });
+    s = reduce(s, { type: "event", e: { type: "stage", stage: "plan", issueId: null, status: "start" } });
+    expect(s.stages.plan.status).toBe("run");
+    s = reduce(s, { type: "event", e: { type: "doc", row: { url: "u", title: "t", issueIds: ["1"], seriesId: null, docId: null, level: { kind: "found" } } } });
+    s = reduce(s, { type: "event", e: { type: "doc", row: { url: "u", title: "t", issueIds: ["1"], seriesId: null, docId: "d", level: { kind: "read", pct: 20 } } } });
+    expect(s.docs).toHaveLength(1);
+    expect(s.docs[0].level.kind).toBe("read");
+    s = reduce(s, { type: "event", e: { type: "card", card: card("a") } });
+    s = reduce(s, { type: "event", e: { type: "card", card: card("a") } });
+    s = reduce(s, { type: "event", e: { type: "card", card: card("b") } });
+    expect(s.cards).toHaveLength(2);
+    s = reduce(s, { type: "event", e: { type: "done", cards: 1, docs: 1, elapsedMs: 1000, keptIds: ["b"] } });
+    expect(s.cards.map((c) => c.id)).toEqual(["b"]);
+    expect(s.status).toBe("done");
+  });
+});
