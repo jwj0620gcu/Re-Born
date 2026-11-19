@@ -117,3 +117,45 @@ describe("maskPattern", () => {
     expect("가 상 로 1").not.toMatch(re);
   });
 });
+
+describe("비식별 정규식 보강", () => {
+  const types = (text: string) => detectMasks(text).map((m) => `${m.type}:${m.original}`);
+
+  it("라벨 뒤 영문 이름은 낱말 전체를 한 이름으로 가린다", () => {
+    expect(originals("성명: JOHN DOE", "이름")).toEqual(["JOHN DOE"]);
+    expect(originals("Name: John Doe", "이름")).toEqual(["John Doe"]);
+    expect(types("The Name of the party was banned.")).toEqual([]);
+  });
+
+  it("유선·국제·괄호·점 구분 전화번호를 가린다", () => {
+    for (const v of ["02-123-4567", "031-000-0000", "+82-10-0000-0000", "(010) 0000-0000", "010.0000.0000"])
+      expect(originals(`연락: ${v} 로`, "연락처")).toEqual([v]);
+    expect(originals("+82-010-0000-0000", "연락처")).toEqual(["+82-010-0000-0000"]);
+    expect(types("버전 1.2.3 보고서는 2019-03-05 발행, 약 300명 구금")).toEqual([]);
+  });
+
+  it("호칭 뒤 '씨'가 붙거나 괄호로 감싼 이름을 가린다", () => {
+    expect(originals("신청인 홍길동씨는 출석했다", "이름")).toEqual(["홍길동"]);
+    expect(originals("원고(김철수)는 주장한다", "이름")).toEqual(["김철수"]);
+    expect(types("원고(이하 신청인)는 주장한다")).toEqual([]);
+  });
+
+  it("콜론 없는 이름 라벨을 찾는다", () => {
+    expect(originals("성 명 홍길동", "이름")).toEqual(["홍길동"]);
+    expect(originals("성명 - 김철수", "이름")).toEqual(["김철수"]);
+    expect(types("성명 불상의 남성이 찾아왔다")).toEqual([]);
+  });
+
+  it("콜론 없는 생년월일과 영문 DOB 라벨", () => {
+    expect(originals("생년월일 1990년 1월 2일", "생년월일")).toEqual(["1990년 1월 2일"]);
+    expect(originals("DOB: 1990-01-02", "생년월일")).toEqual(["1990-01-02"]);
+    expect(originals("Date of Birth: 02/01/1990", "생년월일")).toEqual(["02/01/1990"]);
+    expect(types("출생 이후 2019년 3월 5일 출국했다")).toEqual([]);
+  });
+
+  it("en-dash로 구분한 주민번호를 가린다", () => {
+    expect(originals("900102–1234567", "주민번호")).toEqual(["900102–1234567"]);
+    expect(originals("주민등록번호: 900102 – 1234567", "주민번호")).toEqual(["900102 – 1234567"]);
+    expect(types("2019–2020년 사이 세 차례 구금")).toEqual([]);
+  });
+});

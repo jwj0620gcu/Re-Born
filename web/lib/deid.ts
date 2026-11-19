@@ -72,21 +72,25 @@ const NAME_STOPWORDS = new Set([
 ]);
 const isNameStopword = (w: string) =>
   NAME_STOPWORDS.has(w) || (w.length === 3 && NAME_STOPWORDS.has(w.slice(0, 2)) && "된될한할적".includes(w[2]));
-const NAME_RE = new RegExp(
-  `(?:${HONORIFICS.join("|")})[ \\t]+` +
-    // 이름: 복성 + 1~2자, 또는 단성 + 1~2자(최소 일치 — 뒤에 조사가 붙어도 이름만 잡는다)
-    `((?:${SURNAMES_2.join("|")})[가-힣]{1,2}?|[${SURNAMES_1}][가-힣]{1,2}?)` +
-    `(?=(?:씨|님|은|는|이|가|을|를|의|에게|과|와|도|로|에|이다|입니다)?(?:[\\s,.)·:;\\]]|$))`,
-  "g",
-);
+/** 한글 이름 값: 복성 + 1~2자, 또는 단성 + 1~2자(최소 일치 — 뒤에 씨·조사가 붙어도 이름만 잡는다) */
+const NAME_VALUE =
+  `((?:${SURNAMES_2.join("|")})[가-힣]{1,2}?|[${SURNAMES_1}][가-힣]{1,2}?)` +
+  `(?=씨?(?:님|은|는|이|가|을|를|의|에게|과|와|도|로|에|이다|입니다)?(?:[\\s,.)）·:;\\]]|$))`;
+// 호칭 뒤는 띄어쓰기 또는 괄호("원고(김철수)")
+const NAME_RE = new RegExp(`(?:${HONORIFICS.join("|")})(?:[ \\t]+|[ \\t]*[(（][ \\t]*)${NAME_VALUE}`, "g");
 
 /** 값 자체를 찾는 패턴 (라벨 없이도 매칭) */
 const VALUE_PATTERNS: { type: MaskType; re: RegExp }[] = [
   { type: "이메일", re: /[\w.+-]+@[\w-]+\.[\w.-]{2,}/g },
   // 주민번호(뒷자리 1~4) + 외국인등록번호(5~8) — 같은 종류로 가린다
-  { type: "주민번호", re: /\b\d{6}[-\s]?[1-8]\d{6}\b/g },
+  { type: "주민번호", re: /\b\d{6}[-–\s]?[1-8]\d{6}\b/g },
   { type: "사건번호", re: CASE_NO_RE },
   { type: "연락처", re: /(?:\+?\d{1,3}[-\s]?)?01[016789][-\s]?\d{3,4}[-\s]?\d{4}\b/g },
+  // 유선(02-123-4567)·국제(+82-10-0000-0000)·괄호 국번((010) 0000-0000)·점 구분(010.0000.0000). 구분자가 있어야 잡는다.
+  {
+    type: "연락처",
+    re: /(?<![\d.])(?:\+\d{1,3}[-.\s]?\(?0?\d{1,2}\)?[-.\s]?\d{3,4}[-.\s]?\d{4}|\(0\d{1,2}\)[ \t]?\d{3,4}[-.]\d{4}|0(?:2|[3-6]\d|1[016789]|70)[-.]\d{3,4}[-.]\d{4})(?!\d)/g,
+  },
   { type: "여권번호", re: /\b[A-Z]{1,2}\d{7,8}\b/g },
   // 사업자등록번호 (000-00-00000)
   { type: "사업자번호", re: /\b\d{3}-\d{2}-\d{5}\b/g },
@@ -106,12 +110,21 @@ const BIRTH_DATE =
   "(?:19|20)\\d{2}[ \\t]*(?:년|[.\\-/])[ \\t]*\\d{1,2}[ \\t]*(?:월|[.\\-/])[ \\t]*\\d{1,2}(?:[ \\t]*일)?" +
   "|\\d{1,2}[ \\t]*[.\\-/][ \\t]*\\d{1,2}[ \\t]*[.\\-/][ \\t]*(?:19|20)\\d{2}";
 
+/** 콜론 없는 이름 라벨("성 명 홍길동"): 값이 한글 이름 꼴일 때만 — "성명 불상의" 같은 글은 거른다 */
+const BARE_NAME_LABEL_RE = new RegExp(`(?:${labels("이름", "성명")})[ \\t]+${NAME_VALUE}`, "g");
+
 /** 라벨이 붙은 값을 찾는 패턴 (예: "이름: 홍길동", "성  명 : 홍길동") — 값 그룹을 캡처 */
 const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   {
     type: "이름",
-    re: new RegExp(`(?:${labels("이름", "성명", "의뢰인", "대표자", "대표")}|신청인\\s*성?명?)\\s*[:：)]\\s*([^\\s,.;()]{1,20})`, "g"),
+    // 구분자: 콜론·괄호 또는 띄운 대시("성명 - 김철수"). 영문은 대문자로 시작하는 낱말 2~4개("JOHN DOE")를 한 이름으로
+    re: new RegExp(
+      `(?:${labels("이름", "성명", "의뢰인", "대표자", "대표", "Name", "NAME")}|신청인\\s*성?명?)(?:\\s*[:：)]|[ \\t]+[-–])\\s*` +
+        `([A-Z][A-Za-z'-]*(?:[ \\t]+[A-Z][A-Za-z'-]*){1,3}|[^\\s,.;()]{1,20})`,
+      "g",
+    ),
   },
+  { type: "이름", re: BARE_NAME_LABEL_RE },
   {
     type: "주소",
     re: new RegExp(`(?:${labels("주소", "거주지", "현주소", "본적", "사업장주소", "소재지")})\\s*[:：)]\\s*([^\\n;]{2,70})`, "g"),
@@ -123,13 +136,17 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   {
     type: "주민번호",
     re: new RegExp(
-      `(?:${labels("주민등록번호", "주민번호", "외국인등록번호")})\\s*[:：)]\\s*(\\d{6}[ \\t]*-?[ \\t]*\\d{7})(?!\\d)`,
+      `(?:${labels("주민등록번호", "주민번호", "외국인등록번호")})\\s*[:：)]\\s*(\\d{6}[ \\t]*[-–]?[ \\t]*\\d{7})(?!\\d)`,
       "g",
     ),
   },
   {
     type: "생년월일",
-    re: new RegExp(`(?:${labels("생년월일", "출생일", "생일", "출생")})[ \\t]*[:：)][ \\t]*(${BIRTH_DATE})(?!\\d)`, "g"),
+    // 콜론은 없어도 된다("생년월일 1990년 1월 2일") — 값이 날짜 꼴이어야 하고 라벨은 여전히 필요하다
+    re: new RegExp(
+      `(?:${labels("생년월일", "출생일", "생일", "출생")}|DOB|Date[ \\t]+of[ \\t]+Birth)[ \\t]*[:：)]?[ \\t]*(${BIRTH_DATE})(?!\\d)`,
+      "g",
+    ),
   },
   // 라벨이 있으면 부호 목록 밖(한글 1~3자)도 받는다
   {
@@ -209,7 +226,7 @@ export function detectMasks(text: string): Mask[] {
   for (const { type, re } of LABEL_PATTERNS) {
     for (const m of text.matchAll(re)) {
       if (!m[1]) continue;
-      if (re === NAME_RE && isNameStopword(m[1])) continue;
+      if ((re === NAME_RE || re === BARE_NAME_LABEL_RE) && isNameStopword(m[1])) continue;
       const valueEnd = m.index + m[0].length;
       const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
