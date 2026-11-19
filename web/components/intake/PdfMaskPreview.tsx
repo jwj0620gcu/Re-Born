@@ -55,6 +55,34 @@ export function itemMaskIds(page: Pick<Page, "text" | "items">, masks: Mask[]): 
   return ids;
 }
 
+/**
+ * 미리보기 양옆의 큰 페이지 넘김 화살표. 넘길 장이 있으면 주요 버튼과 같은 파랑, 없으면 회색·비활성.
+ * 넓은 화면에서는 뷰어 바깥 여백에, 좁은 화면에서는 뷰어 안쪽 가장자리에 둔다.
+ */
+function SideArrow({ side, disabled, onClick }: { side: "left" | "right"; disabled: boolean; onClick: () => void }) {
+  const left = side === "left";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={left ? "이전 페이지" : "다음 페이지"}
+      className={[
+        "absolute top-1/2 z-10 flex h-24 w-10 -translate-y-1/2 items-center justify-center rounded-xl transition-colors",
+        left ? "left-1 md:-left-12" : "right-1 md:-right-12",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue",
+        disabled
+          ? "cursor-default text-gray-300"
+          : "cursor-pointer text-brand-blue hover:bg-secondary-50 active:bg-secondary-100",
+      ].join(" ")}
+    >
+      <svg viewBox="0 0 24 48" className="h-14 w-7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={left ? "M18 6 6 24l12 18" : "M6 6l12 18L6 42"} />
+      </svg>
+    </button>
+  );
+}
+
 /** 실제 PDF 페이지를 그대로 렌더하고, 개인정보 위치에 검은 박스를 얹는다. 스캔 빔이 지나가며 드러난다. */
 export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onDone }: PdfMaskPreviewProps) {
   const [pages, setPages] = useState<Page[]>([]);
@@ -252,6 +280,13 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
         }
       `}</style>
 
+      <div className="relative">
+      <SideArrow side="left" disabled={pageIdx === 0} onClick={() => setPageIdx((i) => Math.max(0, i - 1))} />
+      <SideArrow
+        side="right"
+        disabled={pageIdx >= pages.length - 1}
+        onClick={() => setPageIdx((i) => Math.min(pages.length - 1, i + 1))}
+      />
       <div className="flex h-[calc(100dvh-320px)] min-h-[360px] w-full flex-col overflow-hidden rounded-xl bg-[#3b4048] ring-1 ring-black/10">
         {/* 뷰어 툴바 */}
         <div className="flex items-center justify-center gap-4 border-b border-black/25 bg-[#2c3036] px-4 py-2 text-[0.82rem] font-medium text-gray-300">
@@ -313,6 +348,7 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
             );
           })()}
         </div>
+      </div>
       </div>
 
       <style jsx>{`
