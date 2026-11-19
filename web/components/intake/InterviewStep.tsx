@@ -305,13 +305,12 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       dock={
         <>
           {showUnknown && (
-            // 입력칸과 같은 모서리(14px)·테두리. 가운데에 두고, 질문이 바뀔 때마다(key=idx) 통통 튀며 나타난다
+            // 입력칸과 같은 모서리(14px). 가운데에 두고, 파란 그라데이션이 계속 흐르며 빛나 눈에 띈다(.unknown-shine)
             <div className="mb-2 flex justify-center">
               <button
-                key={idx}
                 type="button"
                 onClick={() => send(UNKNOWN_A)}
-                className="unknown-bounce inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] border border-gray-200 bg-white px-5 text-[0.95rem] font-medium text-gray-700 transition-colors hover:border-brand-blue hover:bg-secondary-50 hover:text-brand-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                className="unknown-shine inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] px-6 text-[0.95rem] font-bold text-brand-blue transition-transform hover:scale-[1.04] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
               >
                 {UNKNOWN_A}
               </button>
