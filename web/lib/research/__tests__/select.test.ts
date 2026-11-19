@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { buildCards, constrainAssessment, dedupeAcrossDocs, shownSet, verifyMeta, type RawJudgement } from "../select";
+import { describe, expect, it, vi } from "vitest";
+import { buildCards, constrainAssessment, dedupeAcrossDocs, judgeDocument, selectionBatches, shownSet, verifyMeta, type RawJudgement } from "../select";
 import type { Assessment, CollectedDoc, Paragraph } from "../types";
 
 const NOW = new Date("2026-11-18T00:00:00Z");
@@ -44,6 +44,28 @@ describe("카드 게이트 (⑪)", () => {
     expect(cards[0].original.map((o) => o.text)).toEqual([DOC.paragraphs[2].text, DOC.paragraphs[3].text]);
     expect(cards[0].translation).toEqual(["번역3", "번역4"]);
     expect(cards[0].paraIds).toEqual([3, 4]);
+  });
+
+  it("원문과 같은 숫자 각주는 보존하고 자리표시자와 다른 문단 각주는 거른다", () => {
+    const doc = { ...DOC, paragraphs: DOC.paragraphs.map((p) =>
+      p.paraId === 3 ? { ...p, text: p.text + " [193]" } : p) };
+    const judgement = {
+      meta: doc.meta,
+      selections: [
+        sel({ translation: ["당국은 지지자들을 체포하였다.[193]", "구금되었다."] }),
+        sel({ translation: ["당국은 [이름1]을 체포하였다.", "구금되었다."] }),
+        sel({ translation: ["당국은 지지자들을 체포하였다.", "구금되었다.[193]"] }),
+        sel({ translation: ["당국은 지지자들을 체포하였다.[194]", "구금되었다."] }),
+      ],
+    };
+    const { cards, rejected } = buildCards(doc, [3, 4], judgement, ["1"], ctx);
+    expect(cards).toHaveLength(1);
+    expect(cards[0].translation[0]).toContain("[193]");
+    expect(rejected).toEqual([
+      "선택 2: 자리표시자 또는 원문에 없는 각주 포함",
+      "선택 3: 자리표시자 또는 원문에 없는 각주 포함",
+      "선택 4: 자리표시자 또는 원문에 없는 각주 포함",
+    ]);
   });
 
   it("열람하지 않은 문단은 인용할 수 없다", () => {
@@ -134,11 +156,75 @@ describe("메타데이터 검증 (모르는 것은 미상)", () => {
 });
 
 describe("열람 묶음", () => {
+  it("긴 문서의 쟁점별 선별에 10위 문단과 상위 문단의 앞뒤 문맥을 넘긴다", () => {
+    const doc = { ...DOC, paragraphs: Array.from({ length: 140 }, (_, i) => para(i + 1, `Source paragraph ${i + 1}`)) };
+    const issues = [
+      { issueId: "1", englishIssue: "Duration of compulsory service" },
+      { issueId: "2", englishIssue: "Treatment on return" },
+    ];
+    const ranked = new Map(issues.map(({ issueId }, index) => [
+      issueId, Array.from({ length: 13 }, (_, rank) => ({ paraId: 10 + index * 65 + rank * 4, score: 20 - rank })),
+    ]));
+    const [service, returnees] = selectionBatches(doc, ranked, issues);
+    expect(service.issues).toEqual([issues[0]]);
+    expect(service.shown).toContain(46); // 10위
+    expect(service.shown).toContain(54); // 12위
+    expect(service.shown).toEqual(expect.arrayContaining([1, 6, 9, 10, 11]));
+    expect(service.shown).not.toContain(45); // 10위 문단의 앞 문맥은 생략
+    expect(service.shown).not.toContain(58); // 13위
+    expect(service.shown).toHaveLength(34);
+    expect(returnees.issues).toEqual([issues[1]]);
+    expect(returnees.shown).toContain(111);
+  });
+
   it("문서 머리 + 쟁점 상위 문단과 앞뒤 문단", () => {
     const big: CollectedDoc = { ...DOC, paragraphs: Array.from({ length: 50 }, (_, i) => para(i + 1, `p${i + 1} `.repeat(20))) };
     const ids = shownSet(big, new Map([["1", [{ paraId: 30, score: 0.9 }]]]), 1);
     expect(ids).toEqual([1, 2, 3, 4, 5, 6, 29, 30, 31]);
   });
+});
+
+it("길어진 열람 묶음의 선별 요청은 추론량을 낮춘다", async () => {
+  const paragraphs = Array.from({ length: 34 }, (_, i) => para(i + 1, `Source paragraph ${i + 1}`));
+  const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ meta: {}, selections: [] }) }] }],
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const cfg = { apiKey: "test", model: "test-model", embeddingModel: "test-embedding" };
+    const issues = [{ issueId: "1", englishIssue: "Duration of compulsory service" }];
+    const hints = { countryEn: "Sampleland", regionEn: null, period: "2019" };
+    await judgeDocument(cfg, { ...DOC, paragraphs }, paragraphs.map(p => p.paraId), issues, hints);
+    await judgeDocument(cfg, DOC, [1, 2, 3, 4], issues, hints);
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).reasoning.effort)).toEqual(["low", "medium"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("긴 선별 요청의 재시도는 같은 원문에서 핵심 카드와 제한 근거를 먼저 요청한다", async () => {
+  const paragraphs = Array.from({ length: 34 }, (_, i) => para(i + 1, `Source paragraph ${i + 1}`));
+  const fetchMock = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ meta: {}, selections: [] }) }] }],
+    }));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    await judgeDocument(
+      { apiKey: "test", model: "test-model", embeddingModel: "test-embedding" },
+      { ...DOC, paragraphs }, paragraphs.map(p => p.paraId),
+      [{ issueId: "1", englishIssue: "Duration of compulsory service" }],
+      { countryEn: "Sampleland", regionEn: null, period: "2019" },
+    );
+    const [first, second] = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(second.input).toBe(first.input);
+    expect(second.text).toEqual(first.text);
+    expect(second.instructions).toContain(first.instructions);
+    expect(second.instructions).toContain("가장 직접적인 본문 카드 하나");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("게재본 중복 제거", () => {

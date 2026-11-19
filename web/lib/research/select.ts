@@ -17,9 +17,11 @@ import type { Assessment, CollectedDoc, DocMeta, EvidenceCard, Paragraph } from 
 /** 의미검색 순위에 넣을 문단: 소제목·아주 짧은 조각은 빼되, 인용 후보 문맥으로는 보여 준다 */
 const MIN_RANK_CHARS = 60;
 const MAX_RANK_PARAS = 4000;
-const TOP_PER_ISSUE = 8;
+const TOP_PER_ISSUE = 12;
+const CONTEXT_PER_ISSUE = 8;
 const MAX_SHOWN = 60;
 const HEAD_PARAS = 6;
+const CONTEXT_BATCH_LIMIT = HEAD_PARAS + CONTEXT_PER_ISSUE * 3;
 const MAX_PARAS_PER_CARD = 8;
 
 /** 판정·임베딩에 넘기는 쟁점. 쟁점 원문(한국어 사건 문장)은 외부로 보내지 않으려고 영문 명제만 둔다. */
@@ -52,7 +54,7 @@ export async function rankParagraphs(
   return out;
 }
 
-/** 모델에게 보여 줄 문단 묶음: 문서 머리(메타 확인용) + 쟁점별 상위 문단과 앞뒤 1문단(한정어 확인용) */
+/** 문서 머리, 쟁점별 상위 문단, 순위가 가장 높은 문단의 앞뒤 문맥을 보여 준다. */
 export function shownSet(doc: CollectedDoc, ranked: Map<string, { paraId: number; score: number }[]>, topPerIssue = TOP_PER_ISSUE): number[] {
   const ids = new Set<number>();
   const byId = new Map(doc.paragraphs.map((p) => [p.paraId, p]));
@@ -63,12 +65,28 @@ export function shownSet(doc: CollectedDoc, ranked: Map<string, { paraId: number
     for (const l of lists) {
       const hit = l[rank];
       if (!hit) continue;
-      for (const id of [hit.paraId - 1, hit.paraId, hit.paraId + 1]) {
+      const nearby = rank < CONTEXT_PER_ISSUE ? [hit.paraId - 1, hit.paraId, hit.paraId + 1] : [hit.paraId];
+      for (const id of nearby) {
         if (byId.has(id) && ids.size < MAX_SHOWN) ids.add(id);
       }
     }
   }
   return [...ids].sort((a, b) => a - b);
+}
+
+/** 각 쟁점의 열람 범위를 유지하면서 큰 선별 요청을 나눈다. */
+export function selectionBatches(
+  doc: CollectedDoc,
+  ranked: Parameters<typeof shownSet>[1],
+  issues: readonly IssueQuery[],
+): { shown: number[]; issues: readonly IssueQuery[] }[] {
+  const combined = shownSet(doc, ranked);
+  const singleIssueLimit = CONTEXT_BATCH_LIMIT + TOP_PER_ISSUE - CONTEXT_PER_ISSUE;
+  if (issues.length <= 1 || combined.length <= singleIssueLimit) return [{ shown: combined, issues }];
+  return issues.map((issue) => ({
+    shown: shownSet(doc, new Map([[issue.issueId, ranked.get(issue.issueId) ?? []]])),
+    issues: [issue],
+  }));
 }
 
 // ── 모델 판정 ───────────────────────────────────────────────
@@ -144,6 +162,8 @@ const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국�
    specificity: concrete(사건·수치·날짜·지역이 있는 서술) / general.
  - 난민 인정 여부나 사건 결론을 쓰지 않는다. 자리표시자([이름1] 등)는 쓰지 않는다.`;
 
+const PRIORITY_SELECTION = "시간이 제한된 1차 선별이다. 쟁점별로 가장 직접적인 본문 카드 하나를 우선 반환한다. 뚜렷한 제한·반대 근거가 있다면 그 카드 하나를 더 반환한다. 번역·근거·검증 필드 규칙은 그대로 적용한다.";
+
 interface RawSelection {
   issue_id: string;
   para_ids: number[];
@@ -207,15 +227,18 @@ export async function judgeDocument(
     `문단(전체 ${doc.paragraphs.length}개 중 ${shown.length}개):`,
     ...lines,
   ].join("\n");
+  const expanded = shown.length > CONTEXT_BATCH_LIMIT;
   const { value } = await structured(cfg, {
     name: "evidence_selection",
     schema: SELECT_SCHEMA as unknown as Record<string, unknown>,
     instructions: SELECT_INSTRUCTIONS,
     input,
-    effort: "medium",
+    // 확장된 후보 묶음은 문서별 제한 안에 번역까지 끝날 가능성을 높인다.
+    effort: expanded ? "low" : "medium",
     maxOutputTokens: 16000,
     timeoutMs: 120_000,
-    hedgeAfterMs: 60_000,
+    hedgeAfterMs: expanded ? 35_000 : 60_000,
+    hedgeInstructions: expanded ? PRIORITY_SELECTION : undefined,
     parse: parseJudgement,
   });
   return value;
@@ -316,6 +339,13 @@ export interface CardBuildResult {
   rejected: string[];
 }
 
+/** 숫자 각주는 해당 원문에 있는 경우에만 허용한다. 비식별 자리표시자는 계속 차단한다. */
+function hasUnverifiedMarker(text: string, original: string): boolean {
+  return [...text.matchAll(/\[[^\]]*\d\]/g)].some(([marker]) =>
+    !/^\[\d+\]$/.test(marker) || !original.includes(marker),
+  );
+}
+
 export function buildCards(
   doc: CollectedDoc,
   shown: readonly number[],
@@ -345,7 +375,12 @@ export function buildCards(
     if (!s.relevance.trim() || !s.limits.trim()) return void rejected.push(`${label}: 관련성·한계 비어 있음`);
     const bad = invalidAssessmentKeys(s.assessment);
     if (bad.length) return void rejected.push(`${label}: 범주 값 오류(${bad.join(", ")})`);
-    if (/\[[^\]]*\d\]/.test(s.relevance + s.limits + s.translation.join(""))) return void rejected.push(`${label}: 자리표시자 포함`);
+    const sourceTexts = s.para_ids.map((id) => byId.get(id)!.text);
+    const sourceText = sourceTexts.join("\n");
+    if (hasUnverifiedMarker(s.relevance, sourceText) || hasUnverifiedMarker(s.limits, sourceText)
+      || s.translation.some((text, i) => hasUnverifiedMarker(text, sourceTexts[i]))) {
+      return void rejected.push(`${label}: 자리표시자 또는 원문에 없는 각주 포함`);
+    }
 
     // 원문 순서대로 정렬 (번역도 같은 순서로)
     const order = ids.map((id, i) => ({ id, t: s.translation[i] })).sort((a, b) => a.id - b.id);

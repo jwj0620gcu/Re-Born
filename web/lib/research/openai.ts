@@ -38,8 +38,8 @@ async function postJson(url: string, apiKey: string, body: unknown, timeoutMs: n
   for (let attempt = 0; attempt < 3; attempt++) {
     if (cancel?.aborted) throw new LlmError("cancelled");
     let res: Response;
+    const timeout = AbortSignal.timeout(timeoutMs);
     try {
-      const timeout = AbortSignal.timeout(timeoutMs);
       res = await fetch(url, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
@@ -65,7 +65,10 @@ async function postJson(url: string, apiKey: string, body: unknown, timeoutMs: n
     }
     try {
       return await res.json();
-    } catch {
+    } catch (error) {
+      if (cancel?.aborted) throw new LlmError("cancelled");
+      if (timeout.aborted || (error instanceof Error && error.name === "TimeoutError")) throw new LlmError("llm_timeout");
+      if (error instanceof TypeError) throw new LlmError("llm_body_read_failed");
       throw new LlmError("llm_bad_format");
     }
   }
@@ -73,11 +76,11 @@ async function postJson(url: string, apiKey: string, body: unknown, timeoutMs: n
 }
 
 /**
- * 헤지 요청: 첫 요청이 hedgeAfterMs 안에 안 끝나면 같은 요청을 하나 더 보내고, 먼저 성공한 쪽을 쓴 뒤 나머지는 취소한다.
+ * 헤지 요청: 첫 요청이 hedgeAfterMs 안에 안 끝나면 두 번째 요청을 보내고, 먼저 성공한 쪽을 쓴 뒤 나머지는 취소한다.
  * 실측(2026-11-18): 같은 요청의 응답 시간이 5초·8초·80초·150초로 들쭉날쭉했다. 느린 꼬리를 자르는 표준 방법이며,
  * 두 번째 요청은 느린 경우에만 나가므로 비용 증가는 작다. 둘 다 실패하면 마지막 오류를 던진다.
  */
-export function hedged<T>(run: (signal: AbortSignal) => Promise<T>, hedgeAfterMs: number, parent?: AbortSignal): Promise<T> {
+export function hedged<T>(run: (signal: AbortSignal, isHedge: boolean) => Promise<T>, hedgeAfterMs: number, parent?: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const legs: AbortController[] = [];
     let settled = false;
@@ -99,8 +102,9 @@ export function hedged<T>(run: (signal: AbortSignal) => Promise<T>, hedgeAfterMs
     parent?.addEventListener("abort", onParentAbort, { once: true });
     const launch = () => {
       const ctrl = new AbortController();
+      const isHedge = legs.length > 0;
       legs.push(ctrl);
-      run(parent ? AbortSignal.any([ctrl.signal, parent]) : ctrl.signal).then(
+      run(parent ? AbortSignal.any([ctrl.signal, parent]) : ctrl.signal, isHedge).then(
         (v) => {
           if (settled) return;
           finish();
@@ -191,8 +195,10 @@ export async function structured<T>(
     effort?: "none" | "low" | "medium" | "high";
     maxOutputTokens?: number;
     timeoutMs?: number;
-    /** 이 시간 안에 응답이 없으면 같은 요청을 한 번 더 보내 먼저 온 쪽을 쓴다(응답 지연 꼬리 대비) */
+    /** 이 시간 안에 응답이 없으면 두 번째 요청을 보내 먼저 성공한 쪽을 쓴다. */
     hedgeAfterMs?: number;
+    /** 두 번째 요청에만 덧붙이는 지시. 입력과 응답 형식은 공유한다. */
+    hedgeInstructions?: string;
     parse: (v: unknown) => T | null;
   },
 ): Promise<StructuredResult<T>> {
@@ -210,9 +216,10 @@ export async function structured<T>(
     body.include = ["web_search_call.action.sources"];
   }
   const timeoutMs = opts.timeoutMs ?? 120_000;
+  const hedgeBody = opts.hedgeInstructions ? { ...body, instructions: `${opts.instructions}\n\n${opts.hedgeInstructions}` } : body;
   const data =
     opts.hedgeAfterMs !== undefined
-      ? await hedged((signal) => postJson(RESPONSES_URL, cfg.apiKey, body, timeoutMs, signal), opts.hedgeAfterMs, cfg.signal)
+      ? await hedged((signal, isHedge) => postJson(RESPONSES_URL, cfg.apiKey, isHedge ? hedgeBody : body, timeoutMs, signal), opts.hedgeAfterMs, cfg.signal)
       : await postJson(RESPONSES_URL, cfg.apiKey, body, timeoutMs, cfg.signal);
   const { text, sources, queries, incomplete } = collect(data);
   if (incomplete) throw new LlmError("llm_truncated");
@@ -228,22 +235,59 @@ export async function structured<T>(
   return { value, sources, searchQueries: queries };
 }
 
-/** 임베딩 (배치). 순서를 입력과 맞춰 돌려준다. */
-export async function embed(cfg: LlmConfig, texts: readonly string[]): Promise<number[][]> {
-  const out: number[][] = new Array(texts.length);
-  const BATCH = 256;
-  for (let i = 0; i < texts.length; i += BATCH) {
-    // 아주 긴 문단은 잘라서 넣는다(토큰 한도). 검색 순위용일 뿐 인용 원문에는 영향 없음
-    const chunk = texts.slice(i, i + BATCH).map((t) => t.slice(0, 6000));
-    const data = await postJson(EMBEDDINGS_URL, cfg.apiKey, { model: cfg.embeddingModel, input: chunk }, 60_000, cfg.signal);
-    if (!isRecord(data) || !Array.isArray(data.data)) throw new LlmError("embed_bad_format");
-    for (const row of data.data) {
-      if (!isRecord(row) || typeof row.index !== "number" || !Array.isArray(row.embedding)) throw new LlmError("embed_bad_format");
-      out[i + row.index] = row.embedding as number[];
-    }
+const EMBEDDING_BATCH_SIZE = 128;
+const MIN_EMBEDDING_SPLIT_SIZE = 16;
+
+function decodeEmbeddingBatch(result: unknown, size: number): number[][] {
+  if (!isRecord(result) || !Array.isArray(result.data) || result.data.length !== size) {
+    throw new LlmError("embed_bad_format");
   }
-  if (out.some((v) => !v)) throw new LlmError("embed_bad_format");
-  return out;
+  const vectors: number[][] = new Array(size);
+  for (const row of result.data) {
+    if (!isRecord(row) || typeof row.index !== "number" || !Number.isInteger(row.index)
+      || row.index < 0 || row.index >= size || vectors[row.index] || typeof row.embedding !== "string") {
+      throw new LlmError("embed_bad_format");
+    }
+    const bytes = Buffer.from(row.embedding, "base64");
+    if (bytes.length === 0 || bytes.length % 4 !== 0) throw new LlmError("embed_bad_format");
+    const vector = Array.from({ length: bytes.length / 4 }, (_, i) => bytes.readFloatLE(i * 4));
+    if (!vector.every(Number.isFinite)) throw new LlmError("embed_bad_format");
+    vectors[row.index] = vector;
+  }
+  return vectors;
+}
+
+async function embedBatch(cfg: LlmConfig, texts: readonly string[]): Promise<number[][]> {
+  try {
+    // Base64 transports the model's float32 values without the larger JSON number arrays.
+    const body = { model: cfg.embeddingModel, input: texts, encoding_format: "base64" };
+    const result = await postJson(EMBEDDINGS_URL, cfg.apiKey, body, 20_000, cfg.signal);
+    return decodeEmbeddingBatch(result, texts.length);
+  } catch (error) {
+    const canSplit = error instanceof LlmError && ["llm_timeout", "llm_body_read_failed", "llm_http_413"].includes(error.code);
+    if (!canSplit || texts.length < MIN_EMBEDDING_SPLIT_SIZE * 2 || cfg.signal?.aborted) throw error;
+    const middle = Math.floor(texts.length / 2);
+    const first = await embedBatch(cfg, texts.slice(0, middle));
+    const second = await embedBatch(cfg, texts.slice(middle));
+    return first.concat(second);
+  }
+}
+
+/** 임베딩 벡터를 원래 입력 순서대로 돌려준다. */
+export async function embed(cfg: LlmConfig, texts: readonly string[]): Promise<number[][]> {
+  const vectors: number[][] = [];
+  for (let offset = 0; offset < texts.length; offset += EMBEDDING_BATCH_SIZE * 2) {
+    // 두 묶음씩 진행해 한 요청의 지연이 다른 묶음까지 막지 않게 한다.
+    const requests = [];
+    for (const start of [offset, offset + EMBEDDING_BATCH_SIZE]) {
+      if (start >= texts.length) break;
+      // 검색에만 쓰이는 입력을 자른다. 카드의 원문 문단은 그대로 사용한다.
+      const chunk = texts.slice(start, start + EMBEDDING_BATCH_SIZE).map((text) => text.slice(0, 6000));
+      requests.push(embedBatch(cfg, chunk));
+    }
+    for (const batch of await Promise.all(requests)) vectors.push(...batch);
+  }
+  return vectors;
 }
 
 export function cosine(a: readonly number[], b: readonly number[]): number {

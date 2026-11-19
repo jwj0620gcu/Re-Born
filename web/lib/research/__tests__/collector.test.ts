@@ -47,3 +47,29 @@ it("응답의 해시 또는 최종 호스트가 다르면 추출로 넘기지 �
   expect(await collect(target, true)).toMatchObject({ ok: false, reason: expect.stringContaining("해시") });
   expect(await collect(target, true)).toMatchObject({ ok: false, reason: expect.stringContaining("최종 URL") });
 });
+
+it("공식 EUAA www 주소의 원문을 수집 경로로 전달한다", async () => {
+  const target = "https://www.euaa.europa.eu/sites/default/files/publications/report.pdf";
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(pdf(target));
+  vi.stubGlobal("fetch", request);
+  expect(await researchCollector(undefined, endpoint, "test-token")(target, true)).toMatchObject({ ok: true, finalUrl: target });
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("4 MiB를 넘는 스트림도 원본 해시를 대조한 뒤 넘긴다", async () => {
+  const target = "https://www.euaa.europa.eu/sites/default/files/publications/report.pdf";
+  const body = new Uint8Array(5 * 1024 * 1024);
+  body.set(bytes);
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(body.subarray(0, 3 * 1024 * 1024));
+      controller.enqueue(body.subarray(3 * 1024 * 1024));
+      controller.close();
+    },
+  });
+  const headers = { "Content-Type": "application/pdf", "X-Coi-Final-Url": target, "X-Coi-Sha256": sha256(body) };
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(stream, { headers })));
+  const result = await researchCollector(undefined, endpoint, "test-token")(target, true);
+  expect(result).toMatchObject({ ok: true, sha256: sha256(body) });
+  if (result.ok) expect(result.bytes.byteLength).toBe(body.byteLength);
+});

@@ -61,6 +61,7 @@ For each numbered query, search the web and list up to 3 documents that best mat
 Rules:
 - Return the direct URL of the document itself (the report page or PDF), not a search page, index or listing page.
 - For an annual report query that names a year, return only that year's edition, for the named country. Never substitute a different year.
+- For USCIRF, use the named country's annual report chapter instead of the full annual report when a chapter is available. For EUAA/EASO, prefer the official report PDF over its publication listing.
 - Prefer the original publisher's URL. Use ecoi.net or refworld.org copies only when the original is not available.
 - Only return URLs you actually saw in search results. If nothing fits, return nothing for that query.
 - title: the document title as shown by the publisher. query_no: the query number.`;
@@ -243,6 +244,10 @@ export function prioritize(c: Candidate, ctx: PriorityContext): number {
   return p;
 }
 
+function countryTokens(value: string): string {
+  return value.toLowerCase().replace(/[^a-z]+/g, " ").trim();
+}
+
 /**
  * 수집할 후보 고르기: 우선순위대로, 같은 시리즈의 같은 연도판은 하나만(국가별 페이지 우선),
  * 쟁점마다 최소 몇 건은 들어가게 한다.
@@ -251,9 +256,35 @@ export function chooseForCollection(
   candidates: readonly Candidate[],
   opts: PriorityContext & { max: number; perIssueMin: number; countryEn: string },
 ): Candidate[] {
-  const scored = candidates.map((c) => ({ ...c, priority: prioritize(c, opts) }));
+  const country = countryTokens(opts.countryEn);
+  const countryWords = ` ${country} `;
+  const hasCountry = (value: string) => country !== "" && ` ${countryTokens(value)} `.includes(countryWords);
+  const reportKey = (title: string) => ` ${countryTokens(title)} `.split(countryWords)[1]?.trim();
+  const years = new Set(periodYears(opts.periodText));
+  const documents = candidates.map((candidate) => {
+    const path = URL.canParse(candidate.url) ? new URL(candidate.url).pathname.replace(/%20/gi, " ") : "";
+    const pdf = /\.pdf$/i.test(path);
+    const series = seriesForUrl(candidate.url)?.id;
+    const covered = coveredYearFromUrl(candidate.url, candidate.title);
+    const uscChapter = series === "uscirf" && pdf && (hasCountry(candidate.title) || hasCountry(path));
+    const euaa = domainOf(candidate.url).replace(/^www\./, "") === "euaa.europa.eu";
+    return { candidate, series, path, pdf, covered, uscChapter, euaa };
+  });
+  // USCIRF는 조사당 한 문서만 요청한다. 확인된 국가별 장이 있으면 전권에 그 기회를 쓰지 않는다.
+  const hasUscirfChapter = documents.some((d) => d.uscChapter && d.candidate.verified);
+  // 공식 보고서 PDF가 보이면 같은 보고서의 소개 페이지에 수집 기회를 쓰지 않는다.
+  const euaaReports = new Set(documents
+    .filter((d) => d.euaa && d.pdf && d.candidate.verified)
+    .map((d) => reportKey(d.candidate.title))
+    .filter(Boolean));
+  const scored = documents.flatMap(({ candidate, series, path, pdf, covered, uscChapter, euaa }) => {
+    const fullAnnualReport = series === "uscirf" && !uscChapter && /annual[-_ ]*report|20\d{2}[_-]ar/i.test(`${candidate.title} ${path}`);
+    if (hasUscirfChapter && fullAnnualReport) return [];
+    if (euaa && !pdf && euaaReports.has(reportKey(candidate.title)) && /^\/(?:publications|news-events)\//.test(path)) return [];
+    const historicalChapter = uscChapter && covered !== null && years.has(covered);
+    return [{ ...candidate, priority: prioritize(candidate, opts) + (historicalChapter ? 15 : 0) }];
+  });
   scored.sort((a, b) => b.priority - a.priority);
-  const countrySlug = opts.countryEn.toLowerCase().replace(/[^a-z]+/g, "-");
   const editionKey = (c: Candidate) => {
     const covered = coveredYearFromUrl(c.url, c.title);
     return c.seriesId && covered !== null ? `${c.seriesId}:${covered}` : null;
@@ -264,8 +295,8 @@ export function chooseForCollection(
     const k = editionKey(c);
     if (!k) continue;
     const prev = bestByEdition.get(k);
-    const hasCountry = (x: Candidate) => x.url.toLowerCase().includes(countrySlug) || x.title.toLowerCase().includes(opts.countryEn.toLowerCase());
-    if (!prev || (!hasCountry(prev) && hasCountry(c))) bestByEdition.set(k, c);
+    const countryEdition = (x: Candidate) => hasCountry(x.url) || hasCountry(x.title);
+    if (!prev || (!countryEdition(prev) && countryEdition(c))) bestByEdition.set(k, c);
   }
   const pool = scored.filter((c) => {
     const k = editionKey(c);
