@@ -291,6 +291,21 @@ export function maskPattern(m: Pick<Mask, "original" | "source">, flags = "g"): 
   return new RegExp(src, flags);
 }
 
+/**
+ * 자료를 다시 올렸을 때(예: 빠뜨린 파일 추가) 사용자가 비식별 화면에서 정한 것을 이어받는다.
+ * - 자동 탐지 항목: 같은 값을 사용자가 해제했으면 해제된 채로 둔다.
+ * - 직접 추가 항목: 새 텍스트에서 다시 세어, 여전히 있으면 남긴다.
+ */
+export function carryOverMasks(detected: readonly Mask[], prev: readonly Mask[], text: string): Mask[] {
+  const off = new Set(prev.filter((m) => m.source === "auto" && !m.enabled).map((m) => m.id));
+  const auto = detected.map((m) => (off.has(m.id) ? { ...m, enabled: false } : m));
+  const manual = prev
+    .filter((m) => m.source === "manual")
+    .map((m) => ({ ...m, count: [...text.matchAll(maskPattern(m))].length }))
+    .filter((m) => m.count > 0);
+  return [...auto, ...manual];
+}
+
 /** 활성화된 마스킹을 적용한다. 긴 원문을 먼저 치환해 부분 겹침을 피한다. */
 export function applyMasks(text: string, masks: Mask[]): string {
   const active = masks

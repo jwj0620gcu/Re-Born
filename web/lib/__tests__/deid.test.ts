@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskPattern } from "@/lib/deid";
+import { applyMasks, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskPattern } from "@/lib/deid";
 
 // 가짜 데이터만 쓴다
 const CERT = [
@@ -85,6 +85,28 @@ describe("직접 추가", () => {
 
   it("빈 입력은 항목을 만들지 않는다", () => {
     expect(makeManualMasks("   ", CERT)).toEqual([]);
+  });
+});
+
+describe("파일 추가 후 비식별 설정 이어받기", () => {
+  const added = CERT + "\n\n추가 문서: 홍길동이 작성함. 가상상사 소속.";
+
+  it("해제한 자동 항목은 해제된 채로 남는다", () => {
+    const prev = detectMasks(CERT).map((m) => (m.type === "이름" ? { ...m, enabled: false } : m));
+    const next = carryOverMasks(detectMasks(added), prev, added);
+    expect(next.find((m) => m.type === "이름")?.enabled).toBe(false);
+    expect(next.find((m) => m.type === "주소")?.enabled).toBe(true);
+  });
+
+  it("직접 추가한 항목은 새 텍스트에서 다시 세어 남긴다", () => {
+    const manual = makeManualMasks("가상상사", CERT);
+    const next = carryOverMasks(detectMasks(added), [...detectMasks(CERT), ...manual], added);
+    expect(next.find((m) => m.source === "manual")?.count).toBe(2);
+  });
+
+  it("빠진 파일에만 있던 직접 추가 항목은 없앤다", () => {
+    const manual = makeManualMasks("추가 문서", added);
+    expect(carryOverMasks(detectMasks(CERT), manual, CERT).some((m) => m.source === "manual")).toBe(false);
   });
 });
 
