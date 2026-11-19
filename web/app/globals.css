@@ -95,10 +95,8 @@ body {
   .btn-glow-gray:active:not(:disabled) { transform: none; }
 }
 
-/* ── 인터뷰 "모름" 버튼: 파란 그라데이션 테두리가 계속 흐르고, 빛이 버튼을 가로질러 지나간다 ── */
+/* ── 인터뷰 "모름" 버튼: 파란 그라데이션 테두리가 계속 흐른다 ── */
 .unknown-shine {
-  position: relative;
-  overflow: hidden;
   border: 1.5px solid transparent;
   background:
     linear-gradient(#fff, #fff) padding-box,
@@ -115,24 +113,9 @@ body {
   box-shadow: 0 6px 18px -8px rgb(37 99 235 / 0.45);
   animation: unknownBorderFlow 3s linear infinite;
 }
-.unknown-shine::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(110deg, transparent 30%, rgb(37 99 235 / 0.16) 48%, rgb(147 197 253 / 0.28) 52%, transparent 70%);
-  transform: translateX(-120%);
-  animation: unknownSweep 2.4s ease-in-out infinite;
-  pointer-events: none;
-}
 @keyframes unknownBorderFlow {
   to { background-position: 0 0, 300% 0; }
 }
-@keyframes unknownSweep {
-  0% { transform: translateX(-120%); }
-  60%, 100% { transform: translateX(120%); }
-}
 @media (prefers-reduced-motion: reduce) {
-  .unknown-shine,
-  .unknown-shine::after { animation: none; }
-  .unknown-shine::after { display: none; }
+  .unknown-shine { animation: none; }
 }
