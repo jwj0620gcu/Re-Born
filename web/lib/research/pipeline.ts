@@ -9,7 +9,7 @@ import { chooseForCollection, discover as discoverDefault, type Candidate } from
 import { researchCollector } from "./collector";
 import { docIdFor, type FetchResult } from "./fetchDoc";
 import { PdfTooLongError, extractParagraphs, looksLikeErrorPage } from "./extract";
-import { embed as embedDefault, type LlmConfig } from "./openai";
+import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
 import { issueSupport } from "./score";
 import {
@@ -17,7 +17,7 @@ import {
   dedupeAcrossDocs,
   judgeDocument as judgeDefault,
   rankParagraphs as rankDefault,
-  shownSet,
+  selectionBatches,
   verifyMeta,
   type IssueQuery,
 } from "./select";
@@ -214,7 +214,7 @@ async function runInner(
   let collected = 0;
   const hints = { countryEn: plan.countryEn, regionEn: plan.regionEn, period: input.period };
 
-  async function processOne(c: Candidate, token: { abandoned: boolean }): Promise<boolean> {
+  async function processOne(c: Candidate, token: { abandoned: boolean }, documentCfg: LlmConfig): Promise<boolean> {
     // 시간 초과로 포기한 문서는 늦게 끝나도 기록·카드를 내보내지 않는다
     const pushRow = (row: DocRow) => {
       if (!token.abandoned) pushRowRaw(row);
@@ -263,35 +263,50 @@ async function runInner(
     // ⑧ 의미검색 — 이 문서를 찾은 쟁점뿐 아니라 모든 쟁점에 대해 순위를 매긴다(다른 쟁점 근거도 놓치지 않게)
     let ranked;
     try {
-      ranked = await deps.rank(cfg, doc, issues, issueVecs);
-    } catch {
-      return fail("rank", "의미검색 실패");
+      ranked = await deps.rank(documentCfg, doc, issues, issueVecs);
+    } catch (error) {
+      const reason = error instanceof LlmError ? `의미검색 실패(${error.code})` : "의미검색 실패";
+      return fail("rank", reason);
     }
-    const shown = shownSet(doc, ranked);
-    // ⑨⑩ 선별·번역
-    let judgement;
-    try {
-      judgement = await deps.judge(cfg, doc, shown, issues, hints);
-    } catch (e) {
-      return fail("select", `문단 선별 실패(${e instanceof Error ? e.message : "오류"})`);
-    }
-    const shownText = shown.map((id) => doc.paragraphs.find((p) => p.paraId === id)?.text ?? "").join("\n");
-    doc.meta = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: c.title });
-    // ⑪ 게이트·카드
-    const { cards, rejected } = buildCards(doc, shown, judgement, issues.map((i) => i.issueId), {
-      period: input.period,
-      regionEn: plan.regionEn,
-      searchTitle: c.title,
-      now,
+    const batches = selectionBatches(doc, ranked, issues);
+    const viewed = new Set<number>();
+    const byId = new Map(paragraphs.map((p) => [p.paraId, p.text]));
+    let title = doc.meta.title;
+    let selectionFailure = "문단 선별 실패";
+    // 쟁점별 완료분은 다음 요청이 중단되더라도 최종 카드 목록에 남긴다.
+    await pool(batches, 2, async ({ shown, issues: batchIssues }) => {
+      if (token.abandoned || documentCfg.signal?.aborted) return;
+      let judgement;
+      try {
+        judgement = await deps.judge(documentCfg, doc, shown, batchIssues, hints);
+      } catch (error) {
+        if (token.abandoned) return;
+        selectionFailure = error instanceof LlmError ? `문단 선별 실패(${error.code})` : "문단 선별 실패";
+        if (batches.length > 1) {
+          emit({ type: "log", message: `${doc.docId}: 쟁점 ${batchIssues.map((i) => i.issueId).join(", ")} ${selectionFailure}` });
+        }
+        return;
+      }
+      if (token.abandoned) return;
+      const shownText = shown.map((id) => byId.get(id) ?? "").join("\n");
+      const meta = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: c.title });
+      title = meta.title ?? title;
+      const { cards, rejected } = buildCards({ ...doc, meta }, shown, judgement, batchIssues.map((i) => i.issueId), {
+        period: input.period,
+        regionEn: plan.regionEn,
+        searchTitle: c.title,
+        now,
+      });
+      if (rejected.length) emit({ type: "log", message: `${meta.title ?? doc.docId}: 게이트에서 ${rejected.length}건 제외 (${rejected.slice(0, 3).join(" / ")})` });
+      for (const id of shown) viewed.add(id);
+      for (const card of cards) {
+        allCards.push(card);
+        emit({ type: "card", card });
+      }
     });
-    if (rejected.length) emit({ type: "log", message: `${doc.meta.title ?? doc.docId}: 게이트에서 ${rejected.length}건 제외 (${rejected.slice(0, 3).join(" / ")})` });
-    const pct = Math.round((shown.length * 100) / paragraphs.length);
-    pushRow({ url: c.url, title: doc.meta.title ?? c.title, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
-    if (token.abandoned) return false;
-    for (const card of cards) {
-      allCards.push(card);
-      emit({ type: "card", card });
-    }
+    if (viewed.size === 0) return fail("select", selectionFailure);
+    const pct = Math.round((viewed.size * 100) / paragraphs.length);
+    pushRow({ url: c.url, title: title ?? c.title, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
     return true;
   }
 
@@ -299,14 +314,18 @@ async function runInner(
   async function safeProcess(c: Candidate): Promise<boolean> {
     if (stopSignal.aborted) return false;
     const token = { abandoned: false };
+    const documentStop = new AbortController();
+    const documentCfg = { ...cfg, signal: AbortSignal.any([stopSignal, documentStop.signal]) };
     try {
-      return await withTimeout(processOne(c, token), Math.min(PER_DOC_MS, Math.max(1_000, opts.deadline - Date.now())), stopSignal);
+      return await withTimeout(processOne(c, token, documentCfg), Math.min(PER_DOC_MS, Math.max(1_000, opts.deadline - Date.now())), stopSignal);
     } catch (e) {
       token.abandoned = true;
       const msg = e instanceof Error ? e.message : "";
       const reason = msg === "doc_timeout" ? "문서 처리 시간 초과" : msg === "cancelled" || stopSignal.aborted ? "시간 예산 종료로 중단" : "처리 중 오류";
       pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "failed", stage: "collect", reason } });
       return false;
+    } finally {
+      documentStop.abort();
     }
   }
 

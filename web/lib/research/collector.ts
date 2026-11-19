@@ -5,7 +5,6 @@ import { CHALLENGE } from "./extract";
 const automatic = new Set(policy.automatic);
 const controlled = new Set(policy.robotsRequired);
 const copies = new Map(Object.entries(policy.publicCopies));
-const maxBytes = 4 * 1024 * 1024;
 
 function hostname(url: string): string | null {
   if (urlProblem(url)) return null;
@@ -33,7 +32,7 @@ async function collectRemote(endpoint: string, token: string, target: string, si
     }
     const finalUrl = response.headers.get("x-coi-final-url");
     if (!finalUrl || hostname(finalUrl) !== hostname(target)) return failed("Scrapling: 최종 URL 검증 실패");
-    const bytes = await readCapped(response, maxBytes);
+    const bytes = await readCapped(response);
     if (!bytes) return failed("Scrapling: 응답 크기 초과");
     const digest = sha256(bytes);
     if (digest !== response.headers.get("x-coi-sha256")) return failed("Scrapling: 원본 해시 불일치");

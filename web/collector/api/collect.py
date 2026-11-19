@@ -15,7 +15,8 @@ POLICY = json.loads((Path(__file__).resolve().parent.parent / "policy.json").rea
 AUTOMATIC = set(POLICY["automatic"])
 PERMITTED = AUTOMATIC | set(POLICY["robotsRequired"])
 AGENT = "ReBorn-COI/1.0"
-MAX_BYTES = 4 * 1024 * 1024
+MAX_BYTES = 30 * 1024 * 1024
+RESPONSE_CHUNK_BYTES = 256 * 1024
 
 
 def allowed_origin(url):
@@ -110,4 +111,6 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("X-Coi-Sha256", sha256(body).hexdigest())
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        for offset in range(0, len(body), RESPONSE_CHUNK_BYTES):
+            self.wfile.write(body[offset : offset + RESPONSE_CHUNK_BYTES])
+            self.wfile.flush()
