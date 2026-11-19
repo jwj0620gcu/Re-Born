@@ -21,7 +21,7 @@ const TIMEOUT_MS = 30_000;
 const MAX_REDIRECTS = 5;
 
 export type FetchResult =
-  | { ok: true; url: string; finalUrl: string; kind: DocKind; bytes: Uint8Array; sha256: string; accessedAt: string }
+  | { ok: true; url: string; finalUrl: string; kind: DocKind; bytes: Uint8Array; sha256: string; accessedAt: string; collectionMethod?: "scrapling_http"; publicCopy?: boolean }
   | { ok: false; url: string; reason: string };
 
 /** IPv4/IPv6 주소가 공인 주소인지 */
@@ -88,7 +88,7 @@ async function assertPublic(raw: string, resolve: Resolver): Promise<string | nu
 }
 
 /** 본문을 MAX_BYTES까지만 읽는다 */
-async function readCapped(res: Response): Promise<Uint8Array | null> {
+export async function readCapped(res: Response, maxBytes = MAX_BYTES): Promise<Uint8Array | null> {
   if (!res.body) return new Uint8Array(await res.arrayBuffer());
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -97,7 +97,7 @@ async function readCapped(res: Response): Promise<Uint8Array | null> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel();
       return null;
     }
