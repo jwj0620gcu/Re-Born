@@ -129,6 +129,11 @@ export function askMissing(c: CaseConditions, qa: readonly ConditionAnswer[]): A
   return ASK_KEYS.filter((k) => c.missing.includes(k) && !qa.some((p) => ASK_KINDS[k].includes(p.kind)));
 }
 
+/** 조사를 시작할 수 있는지: 서버(/api/research)는 국가 없는 요청을 400으로 거절한다. 공백뿐인 값도 없는 것으로 본다. */
+export function canStartResearch(conditions: { country: string | null }): boolean {
+  return Boolean(conditions.country?.trim());
+}
+
 /**
  * 진행 표시: 물어볼 항목(ASK_KEYS) + 박해 질문 1개.
  * 박해는 CaseConditions 항목이 아니라 따로 센다 — 답했으면("모름" 포함) 살펴본 것으로 친다.

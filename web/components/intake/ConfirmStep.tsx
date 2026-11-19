@@ -6,7 +6,7 @@ import ResearchStep from "./ResearchStep";
 import type { QA } from "./InterviewStep";
 import { maskOutbound, type Extracted, type Mask } from "@/lib/deid";
 import { displayAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
-import { buildCaseConditions } from "@/lib/caseConditions";
+import { buildCaseConditions, canStartResearch } from "@/lib/caseConditions";
 
 interface ConfirmStepProps {
   extracted: Extracted | null;
@@ -80,12 +80,14 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
       onBack={onBack}
       maxWidth={720}
       arrowFooter
-      footer={<PrimaryButton onClick={() => setStarted(true)}>COI 조사 시작하기 →</PrimaryButton>}
+      footer={
+        <PrimaryButton disabled={!canStartResearch(conditions)} onClick={() => setStarted(true)}>COI 조사 시작하기 →</PrimaryButton>
+      }
     >
       <div className="flex flex-col gap-3">
         <Section label="출신 국가·지역">
           <Values items={plan.origin} empty={UNKNOWN_LABEL} />
-          {plan.origin.every((v) => v === UNKNOWN_LABEL) && (
+          {!canStartResearch(conditions) && (
             <p className="mt-1.5 text-[0.82rem] text-gray-500">
               국가를 알아야 관련 COI를 찾을 수 있어요. ‘이전 단계’에서 알려 주세요.
             </p>
