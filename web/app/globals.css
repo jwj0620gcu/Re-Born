@@ -94,3 +94,20 @@ body {
   .btn-glow-gray:hover:not(:disabled),
   .btn-glow-gray:active:not(:disabled) { transform: none; }
 }
+
+/* ── 인터뷰 "모름" 버튼: 질문이 바뀔 때마다 통통 튀며 나타나 눈에 띄게 ── */
+@keyframes unknownBounce {
+  0% { opacity: 0; transform: translateY(14px) scale(0.9); }
+  35% { opacity: 1; transform: translateY(-9px) scale(1.04); }
+  55% { transform: translateY(0) scale(0.98); }
+  72% { transform: translateY(-4px) scale(1.01); }
+  86% { transform: translateY(0) scale(1); }
+  93% { transform: translateY(-1.5px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+.unknown-bounce {
+  animation: unknownBounce 0.9s cubic-bezier(0.28, 0.84, 0.42, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .unknown-bounce { animation: none; }
+}
