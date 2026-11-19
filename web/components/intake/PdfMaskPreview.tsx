@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { escapeRe, joinTextItemsWithSpans, type Mask } from "@/lib/deid";
+import { joinTextItemsWithSpans, maskPattern, type Mask } from "@/lib/deid";
 
 interface PdfMaskPreviewProps {
   files: File[];
@@ -42,11 +42,9 @@ export function itemMaskIds(page: Pick<Page, "text" | "items">, masks: Mask[]): 
   const ids: (string | null)[] = page.items.map(() => null);
   for (const m of masks) {
     if (!m.enabled || !m.original) continue;
-    const o = m.original.trim();
-    if (o.length < 2) continue;
-    // 공백·줄바꿈 차이는 무시: 탐지 원문은 공백을 하나로 줄이거나 줄바꿈을 공백으로 바꾼 값일 수 있다
-    const re = new RegExp(o.split(/\s+/).map(escapeRe).join("\\s+"), "gi");
-    for (const hit of page.text.matchAll(re)) {
+    if (m.original.trim().length < 2) continue;
+    // 공백·줄바꿈 차이는 무시 (직접 추가한 항목은 글자 사이 띄어쓰기까지) — applyMasks와 같은 패턴
+    for (const hit of page.text.matchAll(maskPattern(m, "gi"))) {
       const s = hit.index;
       const e = s + hit[0].length;
       page.items.forEach((it, i) => {
