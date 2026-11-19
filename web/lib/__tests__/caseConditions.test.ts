@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildCaseConditions, type ConditionAnswer } from "@/lib/caseConditions";
+import { askMissing, buildCaseConditions, type ConditionAnswer } from "@/lib/caseConditions";
+import { checkAnswer } from "@/lib/interviewCheck";
 
 // 가짜 데이터만 쓴다
 const unknownCountry: ConditionAnswer = { kind: "country", a: "모름" };
@@ -46,11 +47,32 @@ describe("뒤늦게 밝힌 출신 국가", () => {
     expect(c.country).toBe("에리트레아");
   });
 
+  it("따옴표로 감싼 국가명도 알아듣는다", () => {
+    expect(buildCaseConditions(null, [{ kind: "country", a: "'가나'" }]).country).toBe("가나");
+    expect(buildCaseConditions(null, [{ kind: "country", a: "“가나”입니다" }]).country).toBe("가나");
+  });
+
+  it("국가만 답한 국가+지역 답(country로 기록)은 지역을 아직 안 물은 항목으로 남긴다", () => {
+    const qa: ConditionAnswer[] = [{ kind: "country", a: "가나" }];
+    const c = buildCaseConditions(null, qa);
+    expect(c.country).toBe("가나");
+    expect(askMissing(c, qa)).toContain("region");
+  });
+
   it("국가 질문에 답했으면 그 답이 먼저다", () => {
     const c = buildCaseConditions(null, [
       { kind: "country", a: "가나입니다" },
       { kind: "open", a: "나이지리아 출신 남편" },
     ]);
     expect(c.country).toBe("가나");
+  });
+});
+
+describe("국가 답 확인", () => {
+  it.each(["가나", "'가나'", "\"가나\"", "(가나)", "가나입니다"])("국가+지역 질문에 %s 만 답해도 받는다", (a) => {
+    expect(checkAnswer("countryRegion", a).ok).toBe(true);
+  });
+  it("국가가 없는 답은 다시 묻는다", () => {
+    expect(checkAnswer("countryRegion", "아샨티주").ok).toBe(false);
   });
 });

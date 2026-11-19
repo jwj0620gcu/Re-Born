@@ -6,7 +6,15 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import type { Extracted, Mask } from "@/lib/deid";
-import { checkAnswer, endsWithUnknowns, nextRuleIndex, screenLlmQuestion, type QuestionKind } from "@/lib/interviewCheck";
+import {
+  checkAnswer,
+  endsWithUnknowns,
+  isUnknownAnswer,
+  mentionsRegion,
+  nextRuleIndex,
+  screenLlmQuestion,
+  type QuestionKind,
+} from "@/lib/interviewCheck";
 import { MAX_QUESTIONS, buildInterviewRequest, fetchNextQuestion } from "@/lib/interviewApi";
 import { askMissing, buildCaseConditions, interviewProgress } from "@/lib/caseConditions";
 
@@ -270,7 +278,9 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       return;
     }
 
-    const history: QA[] = [...qa, { q: current.q, a, kind: current.kind, issue: current.issue }];
+    // 국가+지역 질문에 국가만 답했으면 국가 답으로 기록한다 → 지역은 아직 안 물은 항목으로 남아 다음에 따로 묻는다
+    const kind = current.kind === "countryRegion" && !isUnknownAnswer(a) && !mentionsRegion(a) ? "country" : current.kind;
+    const history: QA[] = [...qa, { q: current.q, a, kind, issue: current.issue }];
     setQa(history);
     setMessages((prev) => [...prev, { role: "user", text: a }]);
     setValue("");
