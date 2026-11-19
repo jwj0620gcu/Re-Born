@@ -6,7 +6,8 @@
  * 외부 호출(LLM·웹)은 deps로 주입해 테스트에서 바꿀 수 있게 한다.
  */
 import { chooseForCollection, discover as discoverDefault, type Candidate } from "./discover";
-import { docIdFor, fetchDocument as fetchDefault, type FetchResult } from "./fetchDoc";
+import { researchCollector } from "./collector";
+import { docIdFor, type FetchResult } from "./fetchDoc";
 import { PdfTooLongError, extractParagraphs, looksLikeErrorPage } from "./extract";
 import { embed as embedDefault, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
@@ -35,7 +36,7 @@ export interface PipelineDeps {
 export const defaultDeps: PipelineDeps = {
   plan: planDefault,
   discover: discoverDefault,
-  fetchDocument: (url, verified) => fetchDefault(url, { verified }),
+  fetchDocument: (...args) => researchCollector()(...args),
   embed: embedDefault,
   rank: rankDefault,
   judge: judgeDefault,
@@ -90,7 +91,8 @@ export async function runResearch(
   if (outer) outer.addEventListener("abort", () => stop.abort(), { once: true });
   const cfg: LlmConfig = { ...baseCfg, signal: stop.signal };
   try {
-    return await runInner(cfg, input, emit, opts, deps, started, stop.signal);
+    const activeDeps = deps === defaultDeps ? { ...deps, fetchDocument: researchCollector(stop.signal) } : deps;
+    return await runInner(cfg, input, emit, opts, activeDeps, started, stop.signal);
   } finally {
     clearTimeout(stopTimer);
   }
@@ -247,6 +249,8 @@ async function runInner(
       sha256: got.sha256,
       bytes: got.bytes.byteLength,
       accessedAt: got.accessedAt,
+      collectionMethod: got.collectionMethod,
+      publicCopy: got.publicCopy,
       pages,
       paragraphs,
       meta: { publisher: publisherForUrl(got.finalUrl), title: c.title || null, published: null, coverage: null },

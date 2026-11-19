@@ -48,6 +48,8 @@ export interface CollectedDoc {
   sha256: string;
   bytes: number;
   accessedAt: string;
+  collectionMethod?: "scrapling_http";
+  publicCopy?: boolean;
   pages: number | null;
   paragraphs: Paragraph[];
   meta: DocMeta;
@@ -86,6 +88,7 @@ export interface EvidenceCard {
   kind: DocKind;
   sha256: string;
   accessedAt: string;
+  collectionMethod?: "scrapling_http";
   meta: DocMeta;
   paraIds: number[];
   /** 원문 문단 — 수집본에서 잘라낸 텍스트 */

@@ -1,0 +1,1 @@
+{"framework":null,"regions":["iad1"],"functions":{"api/collect.py":{"maxDuration":60,"includeFiles":"policy.json"}}}

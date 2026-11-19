@@ -1,0 +1,15 @@
+{
+  "automatic": [
+    "www.gov.uk", "assets.publishing.service.gov.uk", "tribunalsdecisions.service.gov.uk",
+    "irb-cisr.gc.ca", "www.irb-cisr.gc.ca", "irb.gc.ca", "www.irb.gc.ca"
+  ],
+  "robotsRequired": [
+    "www.unhcr.org", "unhcr.org", "digitallibrary.un.org", "www.uscirf.gov", "uscirf.gov",
+    "www.hrw.org", "hrw.org", "freedomhouse.org", "www.dfat.gov.au",
+    "euaa.europa.eu", "landinfo.no", "www.nyidanmark.dk", "www.crisisgroup.org"
+  ],
+  "publicCopies": {
+    "https://www.unhcr.org/uk/sites/uk/files/legacy-pdf/3f28d5cd4.pdf": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
+    "https://www.unhcr.org/wp-content/uploads/sites/34/2017/07/Guidelines-on-International-Protection-No.4.pdf": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf"
+  }
+}

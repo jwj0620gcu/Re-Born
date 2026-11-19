@@ -1,0 +1,79 @@
+import policy from "../../collector/policy.json";
+import { detectKind, fetchDocument, readCapped, sha256, stripQuery, urlProblem, type FetchResult } from "./fetchDoc";
+import { CHALLENGE } from "./extract";
+
+const automatic = new Set(policy.automatic);
+const controlled = new Set(policy.robotsRequired);
+const copies = new Map(Object.entries(policy.publicCopies));
+const maxBytes = 4 * 1024 * 1024;
+
+function hostname(url: string): string | null {
+  if (urlProblem(url)) return null;
+  const parsed = new URL(url);
+  return parsed.protocol === "https:" ? parsed.hostname : null;
+}
+
+async function collectRemote(endpoint: string, token: string, target: string, signal?: AbortSignal): Promise<FetchResult> {
+  const failed = (reason: string): FetchResult => ({ ok: false, url: target, reason });
+  try {
+    const timeout = AbortSignal.timeout(55_000);
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ url: target }),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      cache: "no-store",
+      redirect: "error",
+    });
+    if (!response.ok) {
+      const payload = response.status === 422 ? await response.json() : null;
+      const detail = typeof payload?.reason === "string" && /^[a-z0-9_]{1,40}$/.test(payload.reason)
+        ? payload.reason : `http_${response.status}`;
+      return failed(`Scrapling: ${detail}`);
+    }
+    const finalUrl = response.headers.get("x-coi-final-url");
+    if (!finalUrl || hostname(finalUrl) !== hostname(target)) return failed("Scrapling: 최종 URL 검증 실패");
+    const bytes = await readCapped(response, maxBytes);
+    if (!bytes) return failed("Scrapling: 응답 크기 초과");
+    const digest = sha256(bytes);
+    if (digest !== response.headers.get("x-coi-sha256")) return failed("Scrapling: 원본 해시 불일치");
+    const kind = detectKind(bytes, response.headers.get("content-type") ?? "");
+    if (!kind) return failed("Scrapling: 지원하지 않는 원본 형식");
+    if (kind === "html" && CHALLENGE.test(new TextDecoder().decode(bytes.subarray(0, 20_000)))) {
+      return failed("Scrapling: 사람 확인·봇 차단 화면");
+    }
+    return { ok: true, url: target, finalUrl, kind, bytes, sha256: digest, accessedAt: new Date().toISOString(), collectionMethod: "scrapling_http" };
+  } catch {
+    return failed("Scrapling: 연결 실패 또는 시간 초과");
+  }
+}
+
+/** 조사 한 건에서 약관 미확인 호스트당 공개 문서 하나만 시도한다. */
+export function researchCollector(
+  signal?: AbortSignal,
+  endpoint = process.env.COI_SCRAPLING_URL,
+  token = process.env.COI_SCRAPLING_TOKEN,
+): (url: string, verified: boolean) => Promise<FetchResult> {
+  if (!endpoint && !token) return (url, verified) => fetchDocument(url, { verified });
+  const attempted = new Set<string>();
+  return async (url, verified) => {
+    const host = hostname(url);
+    if (!host || (!automatic.has(host) && !controlled.has(host))) {
+      return { ok: false, url, reason: "자동 수집 대상 외 출처 · 원문 수동 확인" };
+    }
+    if (!endpoint || !token || !hostname(endpoint)) return { ok: false, url, reason: "Scrapling 설정 오류" };
+    const target = verified ? url.split("#", 1)[0] : stripQuery(url);
+    const targets = [target, copies.get(target)].filter((value): value is string => Boolean(value));
+    let result: FetchResult = { ok: false, url, reason: "동일 출처의 자동 수집 시도 한도 도달" };
+    for (const candidate of targets) {
+      const key = new URL(candidate).hostname.replace(/^www\./, "");
+      const limited = !automatic.has(new URL(candidate).hostname);
+      if (limited && attempted.has(key)) continue;
+      if (limited) attempted.add(key);
+      const next = await collectRemote(endpoint, token, candidate, signal);
+      if (next.ok) return { ...next, url, publicCopy: candidate !== target };
+      result = { ...next, url, reason: candidate === target ? next.reason : `${!result.ok ? result.reason : ""} / 공식 게재본 ${next.reason}` };
+    }
+    return result;
+  };
+}
