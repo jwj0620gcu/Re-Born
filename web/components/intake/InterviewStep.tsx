@@ -6,7 +6,15 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import type { Extracted, Mask } from "@/lib/deid";
-import { checkAnswer, endsWithUnknowns, nextRuleIndex, screenLlmQuestion, type QuestionKind } from "@/lib/interviewCheck";
+import {
+  checkAnswer,
+  endsWithUnknowns,
+  isUnknownAnswer,
+  mentionsRegion,
+  nextRuleIndex,
+  screenLlmQuestion,
+  type QuestionKind,
+} from "@/lib/interviewCheck";
 import { MAX_QUESTIONS, buildInterviewRequest, fetchNextQuestion } from "@/lib/interviewApi";
 import { askMissing, buildCaseConditions, interviewProgress } from "@/lib/caseConditions";
 
@@ -270,7 +278,9 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       return;
     }
 
-    const history: QA[] = [...qa, { q: current.q, a, kind: current.kind, issue: current.issue }];
+    // 국가+지역 질문에 국가만 답했으면 국가 답으로 기록한다 → 지역은 아직 안 물은 항목으로 남아 다음에 따로 묻는다
+    const kind = current.kind === "countryRegion" && !isUnknownAnswer(a) && !mentionsRegion(a) ? "country" : current.kind;
+    const history: QA[] = [...qa, { q: current.q, a, kind, issue: current.issue }];
     setQa(history);
     setMessages((prev) => [...prev, { role: "user", text: a }]);
     setValue("");
@@ -295,11 +305,12 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       dock={
         <>
           {showUnknown && (
-            <div className="mb-2 flex">
+            // 입력칸과 같은 모서리(14px). 가운데에 두고, 파란 그라데이션이 계속 흐르며 빛나 눈에 띈다(.unknown-shine)
+            <div className="mb-2 flex justify-center">
               <button
                 type="button"
                 onClick={() => send(UNKNOWN_A)}
-                className="cursor-pointer rounded-full border border-gray-200 bg-white px-3 py-1 text-[0.8rem] text-gray-600 transition-colors hover:border-brand-blue hover:text-brand-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                className="unknown-shine inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] px-6 text-[0.95rem] font-bold text-brand-blue transition-transform hover:scale-[1.04] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
               >
                 {UNKNOWN_A}
               </button>

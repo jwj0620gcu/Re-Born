@@ -93,7 +93,8 @@ function isGibberish(a: string) {
 // 긴 이름부터 — 같은 자리에서 "남아프리카공화국"이 "남아프리카"로 잘리지 않게
 const COUNTRY_KO_RE = new RegExp(
   [...COUNTRIES_KO].sort((x, y) => y.length - x.length).map((c) =>
-    c.length <= 2 ? `${c}(?=$|[\\s,.·/)]|이|가|은|는|의|에|요|입니|이에|예요|출신|국적|사람|인|쪽)` : c,
+    // 뒤에 따옴표·괄호가 와도 국가명으로 본다 ('가나', "가나", 「가나」)
+    c.length <= 2 ? `${c}(?=$|[\\s,.·/)'"‘’“”」』\\]]|이|가|은|는|의|에|으로|로|과|와|을|를|요|입니|이에|예요|출신|국적|사람|인|쪽)` : c,
   ).join("|"),
 );
 const COUNTRY_KO_G = new RegExp(COUNTRY_KO_RE.source, "g");
@@ -106,6 +107,11 @@ function mentionsCountry(a: string) {
 export function findCountry(a: string): string | null {
   const hits = [...a.matchAll(COUNTRY_KO_G), ...a.matchAll(COUNTRIES_EN_G)].map((m) => m[0]);
   return hits.reduce<string | null>((best, h) => (best !== null && best.length >= h.length ? best : h), null);
+}
+
+/** 답변 속 국가명 전부 (중복 없이, 나온 순서대로) */
+export function findCountries(a: string): string[] {
+  return [...new Set([...a.matchAll(COUNTRY_KO_G), ...a.matchAll(COUNTRIES_EN_G)].map((m) => m[0]))];
 }
 
 /** 국가명을 뺀 나머지 ("인도"의 "도"가 지역 표현으로 잡히지 않게) */
@@ -160,11 +166,10 @@ export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
   switch (kind) {
     case "country":
     case "countryRegion":
-      if (!mentionsCountry(a))
-        return { ok: false, hint: "출신 국가 이름을 알려 주세요. (예: 가나, 에티오피아) 모르면 ‘모름’이라고 적어 주세요." };
-      return kind === "country" || mentionsRegion(a)
+      // 국가+지역 질문에 국가만 답해도 받는다 — 지역은 다음 질문에서 따로 묻는다(InterviewStep이 country로 기록)
+      return mentionsCountry(a)
         ? { ok: true }
-        : { ok: false, hint: "지역(도·주)도 함께 알려 주세요. 모르면 ‘모름’이라고 적어 주세요." };
+        : { ok: false, hint: "출신 국가 이름을 알려 주세요. (예: 가나, 에티오피아) 모르면 ‘모름’이라고 적어 주세요." };
     case "region":
       return mentionsRegion(a)
         ? { ok: true }
