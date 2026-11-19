@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Mask } from "@/lib/deid";
+import { maskPattern, type Mask } from "@/lib/deid";
 
 interface ScanMaskPreviewProps {
   rawText: string;
@@ -44,7 +44,7 @@ function buildSegments(line: string, active: Mask[], lenByPh: Map<string, number
   if (!active.length || !line) return [{ t: line || " ", mask: false }];
   let masked = line;
   for (const m of [...active].sort((a, b) => b.original.length - a.original.length)) {
-    masked = masked.replace(new RegExp(esc(m.original), "g"), m.placeholder);
+    masked = masked.replace(maskPattern(m), m.placeholder);
   }
   const phs = active.map((m) => m.placeholder);
   const re = new RegExp(`(${phs.map(esc).join("|")})`, "g");
