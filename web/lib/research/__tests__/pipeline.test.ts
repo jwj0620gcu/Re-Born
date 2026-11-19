@@ -168,3 +168,41 @@ describe("시간 예산", () => {
     expect(events.some((e) => e.type === "doc" && e.row.level.kind === "failed" && e.row.level.reason.includes("상한 1쪽 초과"))).toBe(true);
   });
 });
+
+it("keeps completed evidence when another issue fails on a long shortlist", async () => {
+  const deps = makeDeps([]);
+  const url = "https://reports.example/long-report";
+  const candidate = { url, title: "Sample Country Report 2019", query: "q", issueIds: ["1", "2"], seriesId: null, targetCovers: null, verified: true, priority: 0 };
+  const body = "<html><body>" + Array.from({length: 96}, (_, i) =>
+    `<p>Source paragraph ${i + 1} reports security measures during 2019 for the examined population.</p>`).join("") + "</body></html>";
+  const bytes = new TextEncoder().encode(body);
+  deps.discover = async () => ({ candidates: [candidate], failedBatches: 0 });
+  deps.fetchDocument = async () => ({ ok: true, url, finalUrl: url, kind: "html", bytes, sha256: sha256(bytes), accessedAt: NOW.toISOString() });
+  deps.rank = async () => new Map([
+    ["1", Array.from({length: 8}, (_, i) => ({paraId: 10 + 3 * i, score: 1 - i / 10}))],
+    ["2", Array.from({length: 8}, (_, i) => ({paraId: 51 + 3 * i, score: 1 - i / 10}))],
+  ]);
+  const calls: string[][] = [];
+  const events: ResearchEvent[] = [];
+  deps.judge = async (_cfg, doc, shown, issues) => {
+    calls.push(issues.map(i => i.issueId));
+    if (issues.some(i => i.issueId === "2")) throw new Error("llm_timeout");
+    expect(shown).toContain(10);
+    expect(shown).not.toContain(51);
+    return {
+      meta: doc.meta,
+      selections: [{
+        issue_id: "1", para_ids: [10], translation: ["당국이 조치를 취하였다."],
+        relevance: "조치를 다룬다.", limits: "범위 미상.",
+        assessment: { issue_fit: "partial", time: "match", region: "national", group: "match", activity_level: "unknown", risk_type: "related", source_tier: "research", specificity: "general", stance: "supports" },
+      }],
+    };
+  };
+  const cards = await runResearch(cfg, input, e => events.push(e), {
+    maxDocs: 1, perIssueMin: 1, concurrency: 1, maxPdfPages: 400, discoverBudgetMs: 90_000,
+    deadline: Date.now() + 180_000, now: NOW,
+  }, deps);
+  expect(calls).toEqual([["1"], ["2"]]);
+  expect(cards.map(c => c.issueId)).toEqual(["1"]);
+  expect(events).toContainEqual(expect.objectContaining({type: "log", message: expect.stringContaining("쟁점 2")}));
+});

@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { applyMasks, detectMasks, type Extracted, type Mask } from "@/lib/deid";
+import { applyMasks, carryOverMasks, detectMasks, type Extracted, type Mask } from "@/lib/deid";
 import { StepNavContext, type StepKey } from "./StepShell";
-import UploadStep from "./UploadStep";
+import UploadStep, { type UploadItem } from "./UploadStep";
 import DeidStep from "./DeidStep";
 import AnalyzeStep from "./AnalyzeStep";
 import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
@@ -27,6 +27,8 @@ export default function IntakeFlow() {
   const [rawText, setRawText] = useState("");
   const [, setFileName] = useState("");
   const [pdfFiles, setPdfFiles] = useState<File[]>([]);
+  /** 업로드 화면의 파일 목록 — 이전 단계로 돌아와도 남아 있어, 빠뜨린 파일만 더 올릴 수 있다 */
+  const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
   const [masks, setMasks] = useState<Mask[]>([]);
   const [maskedText, setMaskedText] = useState("");
   /** 마지막으로 분석한 비식별 텍스트 (같으면 다시 분석해도 대화를 지우지 않는다) */
@@ -63,12 +65,19 @@ export default function IntakeFlow() {
       case "upload":
         return (
           <UploadStep
+            items={uploadItems}
+            setItems={setUploadItems}
             onText={(text, name, files) => {
-              // 새 자료 → 이후 단계 모두 새로 시작
-              setRawText(text);
               setFileName(name);
               setPdfFiles(files);
-              setMasks(detectMasks(text));
+              if (text === rawText) {
+                // 파일을 바꾸지 않고 돌아온 것뿐 → 비식별 설정과 이후 단계를 그대로 둔다
+                advance("deid");
+                return;
+              }
+              // 자료가 바뀜(파일 추가·삭제) → 비식별 설정은 이어받고, 분석 이후는 새로 시작
+              setRawText(text);
+              setMasks(carryOverMasks(detectMasks(text), masks, text));
               clearDownstream();
               setReached(["upload", "deid"]);
               setStep("deid");

@@ -6,7 +6,7 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import { SOFT_BTN } from "@/components/ui/outlineButton";
 import ScanMaskPreview from "./ScanMaskPreview";
 import PdfMaskPreview from "./PdfMaskPreview";
-import { applyMasks, makeManualMask, type Mask } from "@/lib/deid";
+import { applyMasks, makeManualMasks, type Mask } from "@/lib/deid";
 
 interface DeidStepProps {
   rawText: string;
@@ -20,6 +20,7 @@ interface DeidStepProps {
 /** ② 브라우저 내 비식별화 확인. 전송 전 사용자가 결과를 보고 추가로 가릴 수 있다. */
 export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onConfirm, onBack }: DeidStepProps) {
   const [term, setTerm] = useState("");
+  const [notFound, setNotFound] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const hasPdf = pdfFiles.length > 0;
   const masked = useMemo(() => applyMasks(rawText, masks), [rawText, masks]);
@@ -41,11 +42,17 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
     setMasks(masks.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m)));
   }
   function addManual() {
-    const m = makeManualMask(term, rawText);
-    if (!m) return;
-    if (!masks.some((x) => x.id === m.id)) setMasks([...masks, m]);
+    const found = makeManualMasks(term, rawText).filter((m) => m.count > 0);
+    if (!found.length) {
+      // 못 찾은 항목을 목록에 넣으면 가려진 것처럼 보이므로 넣지 않고 알린다
+      setNotFound(term.trim());
+      return;
+    }
+    const added = found.filter((m) => !masks.some((x) => x.id === m.id));
+    if (added.length) setMasks([...masks, ...added]);
     // 직접 추가한 항목은 바로 체크 표시
-    setRevealed((prev) => new Set(prev).add(m.id));
+    setRevealed((prev) => new Set([...prev, ...found.map((m) => m.id)]));
+    setNotFound(null);
     setTerm("");
   }
 
@@ -75,8 +82,11 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
           <div className="flex items-center gap-2">
             <input
               value={term}
-              onChange={(e) => setTerm(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addManual()}
+              onChange={(e) => {
+                setTerm(e.target.value);
+                setNotFound(null);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && addManual()}
               placeholder="더 가릴 항목 입력"
               className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[0.88rem] text-gray-700 placeholder:text-gray-400 focus:border-brand-blue focus:outline-none"
             />
@@ -89,6 +99,11 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
               추가
             </button>
           </div>
+          {notFound && (
+            <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500">
+              문서에서 ‘{notFound}’을(를) 찾지 못했어요. 문서에 적힌 그대로 입력하거나, 가릴 값 앞의 항목 이름(예: 생년월일)을 입력해 보세요.
+            </p>
+          )}
 
           {masks.length === 0 ? (
             <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-[0.85rem] text-gray-400">

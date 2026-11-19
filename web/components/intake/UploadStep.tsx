@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import StepShell from "./StepShell";
 import { readFileText } from "@/lib/deid";
 import ArrowButton from "@/components/ui/ArrowButton";
@@ -8,13 +8,16 @@ import { OUTLINE_BTN } from "@/components/ui/outlineButton";
 
 
 interface UploadStepProps {
+  /** 올린 파일 목록 — 단계를 오가도 남도록 IntakeFlow가 보관한다 */
+  items: UploadItem[];
+  setItems: Dispatch<SetStateAction<UploadItem[]>>;
   onText: (text: string, fileName: string, files: File[]) => void;
   onSkip: () => void;
 }
 
 const MAX_BYTES = 25 * 1024 * 1024; // 25MB
 
-interface Item {
+export interface UploadItem {
   id: string;
   name: string;
   size: number;
@@ -39,12 +42,11 @@ function PdfBadge() {
 }
 
 /** ① 파일 업로드(메인). PDF를 브라우저에서 읽어 리스트로 보여주고, 다 읽으면 '다음'으로 넘어간다. */
-export default function UploadStep({ onText, onSkip }: UploadStepProps) {
+export default function UploadStep({ items, setItems, onText, onSkip }: UploadStepProps) {
   const [drag, setDrag] = useState(false);
-  const [items, setItems] = useState<Item[]>([]);
   const pickRef = useRef<HTMLInputElement>(null);
 
-  function patch(id: string, next: Partial<Item>) {
+  function patch(id: string, next: Partial<UploadItem>) {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...next } : it)));
   }
 

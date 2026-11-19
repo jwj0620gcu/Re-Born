@@ -6,7 +6,7 @@
   "robotsRequired": [
     "www.unhcr.org", "unhcr.org", "digitallibrary.un.org", "www.uscirf.gov", "uscirf.gov",
     "www.hrw.org", "hrw.org", "freedomhouse.org", "www.dfat.gov.au",
-    "euaa.europa.eu", "landinfo.no", "www.nyidanmark.dk", "www.crisisgroup.org"
+    "euaa.europa.eu", "www.euaa.europa.eu", "landinfo.no", "www.nyidanmark.dk", "www.crisisgroup.org"
   ],
   "publicCopies": {
     "https://www.unhcr.org/uk/sites/uk/files/legacy-pdf/3f28d5cd4.pdf": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",

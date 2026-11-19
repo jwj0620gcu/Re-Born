@@ -67,6 +67,33 @@ describe("발견 후보 정리·우선순위", () => {
     expect(urls).toContain("https://www.reuters.com/x"); // 쟁점 2 최소 1건
   });
 
+  it("USCIRF 국가별 장이 발견되면 높은 점수의 전권이 수집 기회를 차지하지 않는다", () => {
+    const full = cand("https://www.uscirf.gov/sites/default/files/USCIRF%202020%20Annual%20Report.pdf", {
+      title: "2020 Annual Report Full Version", seriesId: "uscirf", targetCovers: 2019,
+    });
+    const chapter = cand("https://www.uscirf.gov/sites/default/files/Tier1_IRAN_2019.pdf", {
+      title: "Iran Chapter - 2019 Annual Report", seriesId: "uscirf",
+    });
+    const recent = cand("https://www.uscirf.gov/sites/default/files/USCIRF_2026_IRAN.pdf", {
+      title: "2026 Annual Report - Iran Chapter", seriesId: "uscirf",
+    });
+    const ctx = { max: 2, perIssueMin: 1, periodText: "2018~2019", countryEn: "Iran", now: NOW };
+    expect(chooseForCollection([full, recent, chapter], ctx).map((c) => c.url)).toEqual([chapter.url, recent.url]);
+    expect(chooseForCollection([full], ctx).map((c) => c.url)).toEqual([full.url]);
+  });
+
+  it("EUAA 보고서 PDF를 같은 보고서 소개 페이지보다 먼저 수집한다", () => {
+    const page = cand("https://www.euaa.europa.eu/publications/coi-report-eritrea-national-service-exit-and-return", {
+      title: "COI Report - Eritrea: National Service, Exit, and Return", seriesId: "euaa",
+    });
+    const pdf = cand("https://www.euaa.europa.eu/sites/default/files/publications/2019_EASO_COI_Eritrea_National_service_exit_and_return.pdf", {
+      title: "EASO Country of Origin Information Report – Eritrea: National Service, Exit, and Return", seriesId: "euaa",
+    });
+    const ctx = { max: 2, perIssueMin: 1, periodText: "2016~2019", countryEn: "Eritrea", now: NOW };
+    expect(chooseForCollection([page, pdf], ctx).map((c) => c.url)).toEqual([pdf.url]);
+    expect(chooseForCollection([page], ctx).map((c) => c.url)).toEqual([page.url]);
+  });
+
   it("국무부 종교자유보고서와 인권보고서를 다른 시리즈로 본다 (같은 해 판끼리 중복 제거되지 않게)", () => {
     const hr = cand("https://2017-2021.state.gov/reports/2018-country-reports-on-human-rights-practices/sampleland/", { seriesId: "usdos_hr" });
     const irf = cand("https://2021-2025.state.gov/reports/2018-report-on-international-religious-freedom/sampleland/", { seriesId: "usdos_irf" });

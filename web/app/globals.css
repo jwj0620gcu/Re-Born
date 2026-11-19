@@ -94,3 +94,28 @@ body {
   .btn-glow-gray:hover:not(:disabled),
   .btn-glow-gray:active:not(:disabled) { transform: none; }
 }
+
+/* ── 인터뷰 "모름" 버튼: 파란 그라데이션 테두리가 계속 흐른다 ── */
+.unknown-shine {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(
+        90deg,
+        var(--color-brand-blue),
+        var(--color-secondary-300),
+        var(--color-brand-blue),
+        var(--color-secondary-300),
+        var(--color-brand-blue)
+      )
+      border-box;
+  background-size: 100% 100%, 300% 100%;
+  box-shadow: 0 6px 18px -8px rgb(37 99 235 / 0.45);
+  animation: unknownBorderFlow 3s linear infinite;
+}
+@keyframes unknownBorderFlow {
+  to { background-position: 0 0, 300% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .unknown-shine { animation: none; }
+}

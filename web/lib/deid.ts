@@ -8,7 +8,7 @@
  *   찾지 못한 값은 추측하지 않고 비운다 → 호출부에서 '확인 필요'로 표시.
  */
 
-export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "여권번호", "사업자번호", "사건번호", "주소", "기타"] as const;
+export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "생년월일", "여권번호", "사업자번호", "사건번호", "주소", "기타"] as const;
 
 export type MaskType = (typeof MASK_TYPES)[number];
 
@@ -92,14 +92,50 @@ const VALUE_PATTERNS: { type: MaskType; re: RegExp }[] = [
   { type: "사업자번호", re: /\b\d{3}-\d{2}-\d{5}\b/g },
 ];
 
-/** 라벨이 붙은 값을 찾는 패턴 (예: "이름: 홍길동") — 값 그룹을 캡처 */
+/**
+ * 라벨 글자 사이 띄어쓰기를 허용한다: "성명" → 성[ \t]*명.
+ * 증명서·등록증은 칸을 맞추려고 "성      명 :", "생 년 월 일 :"처럼 글자를 띄워 쓴다. 줄바꿈은 넘지 않는다.
+ */
+function spaced(word: string): string {
+  return [...word].map(escapeRe).join("[ \\t]*");
+}
+const labels = (...words: string[]) => words.map(spaced).join("|");
+
+/** 생년월일 값: 2004년 5월 18일 · 2004 년 05 월 18 일 · 2004.05.18 · 2004-05-18 · 18/05/2004 */
+const BIRTH_DATE =
+  "(?:19|20)\\d{2}[ \\t]*(?:년|[.\\-/])[ \\t]*\\d{1,2}[ \\t]*(?:월|[.\\-/])[ \\t]*\\d{1,2}(?:[ \\t]*일)?" +
+  "|\\d{1,2}[ \\t]*[.\\-/][ \\t]*\\d{1,2}[ \\t]*[.\\-/][ \\t]*(?:19|20)\\d{2}";
+
+/** 라벨이 붙은 값을 찾는 패턴 (예: "이름: 홍길동", "성  명 : 홍길동") — 값 그룹을 캡처 */
 const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
-  { type: "이름", re: /(?:이름|성명|신청인\s*성?명?|의뢰인|대표자|대표)\s*[:：)]\s*([^\s,.;()]{1,20})/g },
-  { type: "주소", re: /(?:주소|거주지|현\s*주소|본적|사업장\s*주소|소재지)\s*[:：)]\s*([^\n;]{2,70})/g },
-  { type: "연락처", re: /(?:연락처|전화|휴대폰|핸드폰|tel)\s*[:：)]\s*([0-9+][0-9\-\s]{6,20})/gi },
-  { type: "주민번호", re: /(?:주민\s*(?:등록\s*)?번호|외국인\s*등록\s*번호)\s*[:：)]\s*(\d{6}[ \t]*-?[ \t]*\d{7})(?!\d)/g },
+  {
+    type: "이름",
+    re: new RegExp(`(?:${labels("이름", "성명", "의뢰인", "대표자", "대표")}|신청인\\s*성?명?)\\s*[:：)]\\s*([^\\s,.;()]{1,20})`, "g"),
+  },
+  {
+    type: "주소",
+    re: new RegExp(`(?:${labels("주소", "거주지", "현주소", "본적", "사업장주소", "소재지")})\\s*[:：)]\\s*([^\\n;]{2,70})`, "g"),
+  },
+  {
+    type: "연락처",
+    re: new RegExp(`(?:${labels("연락처", "전화", "휴대폰", "핸드폰", "tel")})\\s*[:：)]\\s*([0-9+][0-9\\-\\s]{6,20})`, "gi"),
+  },
+  {
+    type: "주민번호",
+    re: new RegExp(
+      `(?:${labels("주민등록번호", "주민번호", "외국인등록번호")})\\s*[:：)]\\s*(\\d{6}[ \\t]*-?[ \\t]*\\d{7})(?!\\d)`,
+      "g",
+    ),
+  },
+  {
+    type: "생년월일",
+    re: new RegExp(`(?:${labels("생년월일", "출생일", "생일", "출생")})[ \\t]*[:：)][ \\t]*(${BIRTH_DATE})(?!\\d)`, "g"),
+  },
   // 라벨이 있으면 부호 목록 밖(한글 1~3자)도 받는다
-  { type: "사건번호", re: /사건\s*번호\s*[:：)]\s*((?:19|20)\d{2}[ \t]*[가-힣]{1,3}[ \t]*\d{1,6})(?!\d)/g },
+  {
+    type: "사건번호",
+    re: new RegExp(`${spaced("사건번호")}\\s*[:：)]\\s*((?:19|20)\\d{2}[ \\t]*[가-힣]{1,3}[ \\t]*\\d{1,6})(?!\\d)`, "g"),
+  },
   { type: "이름", re: NAME_RE },
 ];
 
@@ -109,8 +145,11 @@ const ADDRESS_CONT_MAX_LEN = 40;
 const ADDRESS_CONT_WORDS = ["번지", "아파트", "빌딩", "빌라", "오피스텔", "맨션", "타워", "로", "길", "동", "호", "층", "리", "가"];
 /** 둘째 줄 판정: 숫자가 있거나 주소 단어가 토큰 끝에 있다. */
 const ADDRESS_CONT_RE = new RegExp(`\\d|(?:${ADDRESS_CONT_WORDS.join("|")})(?=[\\s\\d,.)\\]]|$)`);
-/** 줄 첫머리가 "라벨:" 형태(한두 단어 + 콜론)면 다음 항목이므로 주소에 붙이지 않는다. */
-const LABEL_LINE_RE = /^[^\s:：]{1,12}(?:\s[^\s:：]{1,12})?\s*[:：]/;
+/**
+ * 줄 첫머리가 "라벨:" 형태면 다음 항목이므로 주소에 붙이지 않는다.
+ * 한두 단어 라벨("전화번호:")과 글자를 띄워 쓴 라벨("등 록 번 호 :") 둘 다.
+ */
+const LABEL_LINE_RE = /^(?:[^\s:：]{1,12}(?:\s[^\s:：]{1,12})?|[가-힣](?:[ \t]+[가-힣]){1,11})\s*[:：]/;
 
 /**
  * 주소 값이 줄끝에서 끝났고 다음 한 줄이 주소의 연속이면 그 줄의 끝 위치를, 아니면 null.
@@ -185,34 +224,96 @@ export function detectMasks(text: string): Mask[] {
   return [...seen.values()];
 }
 
-/** 사용자가 직접 지정한 마스킹 항목 */
-export function makeManualMask(term: string, text: string): Mask | null {
-  const original = clean(term);
-  if (original.length < 1) return null;
-  const count = text.split(original).length - 1;
-  return {
+/** 라벨 뒤 값이 같은 줄의 다음 "라벨:"에서 끝난다 ("성 명 : 홍길동   생 년 월 일 : …") */
+const NEXT_LABEL_RE = /[ \t]+[가-힣A-Za-z](?:[ \t]*[가-힣A-Za-z]){0,9}[ \t]*[:：]/;
+
+/**
+ * 입력한 낱말이 문서에서 "라벨:" 자리에 있으면 그 뒤의 값들을 돌려준다 ("생년월일" → "2004년 5월 18일").
+ * 값은 같은 줄에서 다음 라벨 앞까지만 받는다.
+ */
+function labelValues(word: string, text: string): string[] {
+  const compact = word.replace(/\s+/g, "");
+  if (compact.length < 2) return [];
+  const re = new RegExp(`${spaced(compact)}[ \\t]*[:：][ \\t]*([^\\n]+)`, "g");
+  const out = new Set<string>();
+  for (const m of text.matchAll(re)) {
+    const rest = m[1];
+    const cut = rest.search(NEXT_LABEL_RE);
+    const value = clean((cut === -1 ? rest : rest.slice(0, cut)).replace(/[;；]+$/, ""));
+    if (value) out.add(value);
+  }
+  return [...out];
+}
+
+function manualMask(original: string, text: string): Mask {
+  const mask: Mask = {
     id: `수동::${original}`,
     type: "기타",
     original,
     placeholder: `[가림${Math.floor(Math.random() * 90 + 10)}]`,
     enabled: true,
     source: "manual",
-    count: Math.max(count, 0),
+    count: 0,
   };
+  mask.count = [...text.matchAll(maskPattern(mask))].length;
+  return mask;
+}
+
+/**
+ * 사용자가 직접 지정한 마스킹 항목.
+ * - 라벨 이름("생년월일")을 넣으면 문서에서 그 라벨 뒤의 값을 가린다.
+ * - 아니면 입력한 글자를 찾되 글자 사이 띄어쓰기는 무시한다("생년월일" ↔ "생 년 월 일").
+ * 문서에서 한 곳도 못 찾으면 count가 0인 항목 하나를 돌려준다 — 호출부가 "찾지 못함"으로 알린다.
+ */
+export function makeManualMasks(term: string, text: string): Mask[] {
+  const word = clean(term);
+  if (!word) return [];
+  const values = labelValues(word, text);
+  if (values.length) return values.map((v) => manualMask(v, text));
+  return [manualMask(word, text)];
 }
 
 export function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/**
+ * 마스킹 원문을 문서에서 찾는 패턴. 적용·미리보기가 모두 이 패턴을 쓴다.
+ * - 자동 탐지: 공백·줄바꿈 차이만 무시한다 (탐지 원문은 공백을 하나로 줄인 값일 수 있다).
+ * - 직접 추가: 글자 사이 띄어쓰기까지 무시한다 — 사용자는 문서가 글자를 띄워 쓴 줄 모른다.
+ */
+export function maskPattern(m: Pick<Mask, "original" | "source">, flags = "g"): RegExp {
+  const o = m.original.trim();
+  const src =
+    m.source === "manual"
+      ? [...o.replace(/\s+/g, "")].map(escapeRe).join("\\s*")
+      : o.split(/\s+/).map(escapeRe).join("\\s+");
+  return new RegExp(src, flags);
+}
+
+/**
+ * 자료를 다시 올렸을 때(예: 빠뜨린 파일 추가) 사용자가 비식별 화면에서 정한 것을 이어받는다.
+ * - 자동 탐지 항목: 같은 값을 사용자가 해제했으면 해제된 채로 둔다.
+ * - 직접 추가 항목: 새 텍스트에서 다시 세어, 여전히 있으면 남긴다.
+ */
+export function carryOverMasks(detected: readonly Mask[], prev: readonly Mask[], text: string): Mask[] {
+  const off = new Set(prev.filter((m) => m.source === "auto" && !m.enabled).map((m) => m.id));
+  const auto = detected.map((m) => (off.has(m.id) ? { ...m, enabled: false } : m));
+  const manual = prev
+    .filter((m) => m.source === "manual")
+    .map((m) => ({ ...m, count: [...text.matchAll(maskPattern(m))].length }))
+    .filter((m) => m.count > 0);
+  return [...auto, ...manual];
+}
+
 /** 활성화된 마스킹을 적용한다. 긴 원문을 먼저 치환해 부분 겹침을 피한다. */
 export function applyMasks(text: string, masks: Mask[]): string {
   const active = masks
-    .filter((m) => m.enabled && m.original)
+    .filter((m) => m.enabled && m.original.trim())
     .sort((a, b) => b.original.length - a.original.length);
   let out = text;
   for (const m of active) {
-    out = out.replace(new RegExp(escapeRe(m.original), "g"), m.placeholder);
+    out = out.replace(maskPattern(m), m.placeholder);
   }
   return out;
 }
