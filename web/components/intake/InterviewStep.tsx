@@ -295,11 +295,12 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       dock={
         <>
           {showUnknown && (
-            <div className="mb-2 flex">
+            // 입력칸과 같은 모서리(14px)·테두리로 맞추고, 보내기 버튼 쪽(오른쪽)에 둔다
+            <div className="mb-2 flex justify-end">
               <button
                 type="button"
                 onClick={() => send(UNKNOWN_A)}
-                className="cursor-pointer rounded-full border border-gray-200 bg-white px-3 py-1 text-[0.8rem] text-gray-600 transition-colors hover:border-brand-blue hover:text-brand-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                className="inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] border border-gray-200 bg-white px-5 text-[0.95rem] font-medium text-gray-700 transition-colors hover:border-brand-blue hover:bg-secondary-50 hover:text-brand-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
               >
                 {UNKNOWN_A}
               </button>
