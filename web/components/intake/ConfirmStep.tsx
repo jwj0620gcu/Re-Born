@@ -37,8 +37,9 @@ function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
   const c = buildCaseConditions(extracted, qa);
   const of = (...kinds: QA["kind"][]) => qa.filter((p) => kinds.includes(p.kind));
 
-  const origin = uniq(of("country", "countryRegion", "region").map((p) => answer(p.a)));
-  if (origin.length === 0 && c.country) origin.push([c.country, c.region].filter(Boolean).join(" · "));
+  // "모름" 답은 빼고 보여 준다 — 국가 질문에 모름이라 했다가 다른 답에서 밝힌 국가(c.country)를 가리지 않게
+  const origin = uniq(of("country", "countryRegion", "region").filter((p) => !isUnknownAnswer(p.a)).map((p) => p.a));
+  if (c.country && !origin.some((o) => o.includes(c.country!))) origin.unshift(c.country);
 
   // 시기는 답변 원문 대신 conditions.period(답변 연도 → 없으면 문서 시기, 연 단위)만 보여 준다
   const time = c.period ? [`${c.period}년`] : of("time").length > 0 ? [UNKNOWN_LABEL] : [];
@@ -85,7 +86,7 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
       <div className="flex flex-col gap-3">
         <Section label="출신 국가·지역">
           <Values items={plan.origin} empty={UNKNOWN_LABEL} />
-          {plan.origin.every((v) => v === UNKNOWN_LABEL) && (
+          {plan.origin.length === 0 && (
             <p className="mt-1.5 text-[0.82rem] text-gray-500">
               국가를 알아야 관련 COI를 찾을 수 있어요. ‘이전 단계’에서 알려 주세요.
             </p>

@@ -93,7 +93,7 @@ function isGibberish(a: string) {
 // 긴 이름부터 — 같은 자리에서 "남아프리카공화국"이 "남아프리카"로 잘리지 않게
 const COUNTRY_KO_RE = new RegExp(
   [...COUNTRIES_KO].sort((x, y) => y.length - x.length).map((c) =>
-    c.length <= 2 ? `${c}(?=$|[\\s,.·/)]|이|가|은|는|의|에|요|입니|이에|예요|출신|국적|사람|인|쪽)` : c,
+    c.length <= 2 ? `${c}(?=$|[\\s,.·/)]|이|가|은|는|의|에|으로|로|과|와|을|를|요|입니|이에|예요|출신|국적|사람|인|쪽)` : c,
   ).join("|"),
 );
 const COUNTRY_KO_G = new RegExp(COUNTRY_KO_RE.source, "g");
@@ -106,6 +106,11 @@ function mentionsCountry(a: string) {
 export function findCountry(a: string): string | null {
   const hits = [...a.matchAll(COUNTRY_KO_G), ...a.matchAll(COUNTRIES_EN_G)].map((m) => m[0]);
   return hits.reduce<string | null>((best, h) => (best !== null && best.length >= h.length ? best : h), null);
+}
+
+/** 답변 속 국가명 전부 (중복 없이, 나온 순서대로) */
+export function findCountries(a: string): string[] {
+  return [...new Set([...a.matchAll(COUNTRY_KO_G), ...a.matchAll(COUNTRIES_EN_G)].map((m) => m[0]))];
 }
 
 /** 국가명을 뺀 나머지 ("인도"의 "도"가 지역 표현으로 잡히지 않게) */

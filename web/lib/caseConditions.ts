@@ -5,6 +5,7 @@
  */
 import type { Extracted } from "@/lib/deid";
 import {
+  findCountries,
   findCountry,
   isNoAnswer,
   isNothingAnswer,
@@ -60,19 +61,48 @@ export function normalizePeriod(texts: readonly string[]): string | null {
   return lo === hi ? String(lo) : `${lo}~${hi}`;
 }
 
+/** 국가명을 빼면 "출신국가가", "국적은"처럼 출신을 밝히는 말만 남는 답 — 쟁점이 아니라 국가 답이다 */
+const COUNTRY_ONLY_REST = /^(?:신청인의?\s*)?(?:출신\s*(?:국가|국|지)?|국적|나라|고향)?\s*(?:은|는|이|가)?$/;
+function isCountryStatement(a: string) {
+  return findCountries(a).length > 0 && COUNTRY_ONLY_REST.test(trimAnswer(withoutCountry(a)).replace(/\s+/g, " ").trim());
+}
+
 /** 사용자가 직접 답한 쟁점 (confirm은 "네"면 제안 쟁점, 다른 내용이면 그 내용) */
 function issuesFrom(qa: readonly ConditionAnswer[]): string[] {
   const issues: string[] = [];
   for (const p of qa) {
     if (isUnknownAnswer(p.a)) continue;
-    if (p.kind === "issue") issues.push(p.a);
-    if (p.kind === "confirm") {
-      if (isNoAnswer(p.a)) continue;
-      issues.push(YES.test(p.a.trim()) ? (p.issue ?? p.a) : p.a);
+    if (p.kind === "confirm" && YES.test(p.a.trim())) {
+      issues.push(p.issue ?? p.a);
+      continue;
     }
+    // "출신국가가 미국"처럼 국가만 밝힌 답은 국가로 쓰고 쟁점에는 넣지 않는다
+    if (isCountryStatement(p.a)) continue;
+    if (p.kind === "issue") issues.push(p.a);
+    if (p.kind === "confirm" && !isNoAnswer(p.a)) issues.push(p.a);
     if (p.kind === "open" && !isNothingAnswer(p.a) && !isEmptyAnswer(p.a)) issues.push(p.a);
   }
   return uniq(issues);
+}
+
+/** 신청인이 지금 머무는 나라 — 다른 답변에 나와도 출신국으로 보지 않는다 */
+const HOST_COUNTRIES = new Set(["한국"]);
+/** 출신을 밝히는 말이 함께 있는 답을 먼저 본다 ("북한 사람", "출신국가가 미국", "탈북민") */
+const ORIGIN_CUE = /출신|국적|사람|탈북|에서\s*왔|태어|고향/;
+
+/**
+ * 국가 질문에 "모름"으로 답했거나 국가 질문이 없었을 때, 다른 답변에서 뒤늦게 밝힌 국가를 찾는다.
+ * 추정하지 않는다: 출신을 밝히는 답에서 한 나라만 나오면 그 나라, 아니면 모든 답에서 한 나라만 나올 때만 쓴다.
+ * 여러 나라가 나오면(경유국·박해 장소 등) 미상(null)으로 둔다.
+ */
+function lateCountry(qa: readonly ConditionAnswer[]): string | null {
+  const texts = qa.filter((p) => !isUnknownAnswer(p.a)).map((p) => p.a);
+  const countriesIn = (ts: string[]) =>
+    uniq(ts.flatMap((t) => [...findCountries(t), ...(/탈북/.test(t) ? ["북한"] : [])])).filter((c) => !HOST_COUNTRIES.has(c));
+  const cued = countriesIn(texts.filter((t) => ORIGIN_CUE.test(t)));
+  if (cued.length > 0) return cued.length === 1 ? cued[0] : null;
+  const any = countriesIn(texts);
+  return any.length === 1 ? any[0] : null;
 }
 
 export function buildCaseConditions(extracted: Extracted | null, qa: readonly ConditionAnswer[]): CaseConditions {
@@ -81,7 +111,8 @@ export function buildCaseConditions(extracted: Extracted | null, qa: readonly Co
 
   // "가나입니다." → "가나": 국가명이 있으면 그것만, 없으면 서술어만 뗀 답변
   const countryAnswers = uniq(answers("country", "countryRegion").map((a) => findCountry(a) ?? trimAnswer(a)));
-  const country = joinOrNull(countryAnswers) ?? extracted?.country ?? null;
+  // 국가 질문 답 → 다른 답변에서 뒤늦게 밝힌 국가 → 자료에서 읽은 국가 순
+  const country = joinOrNull(countryAnswers) ?? lateCountry(qa) ?? extracted?.country ?? null;
   // 국가+지역 답변("가나의 아샨티주")은 국가명을 뺀 나머지를 지역으로
   const regionOf = (a: string) => trimAnswer(withoutCountry(a).replace(/^[\s,·]*(의\s*)?/, ""));
   const regionAnswers = uniq([
