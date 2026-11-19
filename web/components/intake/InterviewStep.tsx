@@ -241,7 +241,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     }
   }
 
-  function send(answer: string) {
+  /** clear=false면 입력창의 쓰던 글을 남긴다 ("모름" 버튼) */
+  function send(answer: string, clear = true) {
     const a = answer.trim();
     if (!a || pending) return;
 
@@ -256,7 +257,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
           : { role: "ai", text: `답변을 이해하지 못했어요. ${check.hint ?? "다시 한 번 적어 주세요."}` },
       ]);
       if (check.ok) setQa((prev) => [...prev, { q: EXTRA_Q, a, kind: "open" }]);
-      setValue("");
+      if (clear) setValue("");
       return;
     }
 
@@ -274,7 +275,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
           ctx: current.q,
         },
       ]);
-      setValue("");
+      if (clear) setValue("");
       return;
     }
 
@@ -283,7 +284,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     const history: QA[] = [...qa, { q: current.q, a, kind, issue: current.issue }];
     setQa(history);
     setMessages((prev) => [...prev, { role: "user", text: a }]);
-    setValue("");
+    if (clear) setValue("");
     void produceNext(history, idx + 1);
   }
 
@@ -309,7 +310,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
             <div className="mb-2 flex justify-center">
               <button
                 type="button"
-                onClick={() => send(UNKNOWN_A)}
+                onClick={() => send(UNKNOWN_A, false)}
                 className="unknown-shine inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] px-6 text-[0.95rem] font-bold text-brand-blue transition-transform hover:scale-[1.04] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
               >
                 {UNKNOWN_A}

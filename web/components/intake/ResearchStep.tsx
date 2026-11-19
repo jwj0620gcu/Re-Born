@@ -7,6 +7,7 @@ import EvidenceCard, { type Judgment } from "@/components/research/EvidenceCard"
 import { buildEvidenceZip } from "@/components/research/evidencePackage";
 import { useResearch, type StageStatus } from "@/components/research/useResearch";
 import { MAX_ISSUES } from "@/lib/research/researchApi";
+import { researchIssues } from "@/lib/caseConditions";
 import { pctTone } from "@/lib/research/score";
 import type { DocRow, ResearchInput } from "@/lib/research/types";
 import { downloadBlob } from "@/lib/zip";
@@ -45,8 +46,8 @@ function StageDot({ status }: { status: StageStatus }) {
  * 왼쪽: 단계별 진행·찾은 문서와 확인 수준 / 오른쪽: 쟁점별 근거 카드(원문·번역·%·원문/PDF 바로가기·판정·채택).
  */
 export default function ResearchStep({
-  issues,
-  exportIssues,
+  issues: rawIssues,
+  exportIssues: rawExportIssues,
   conditions,
   onBack,
 }: {
@@ -58,8 +59,11 @@ export default function ResearchStep({
   conditions: { country: string | null; region: string | null; period: string | null };
   onBack: () => void;
 }) {
+  // 쟁점이 없으면 기본 쟁점으로 — 화면·전송 목록을 같은 규칙으로 맞춰 번호가 어긋나지 않게
+  const issues = useMemo(() => researchIssues(rawIssues), [rawIssues]);
+  const exportIssues = useMemo(() => researchIssues(rawExportIssues), [rawExportIssues]);
   const input: ResearchInput | null = useMemo(() => {
-    if (!conditions.country || exportIssues.length === 0) return null;
+    if (!conditions.country) return null;
     return {
       issues: exportIssues.slice(0, MAX_ISSUES).map((text, i) => ({ id: String(i + 1), text })),
       country: conditions.country,
@@ -116,7 +120,7 @@ export default function ResearchStep({
     return (
       <StepShell current="confirm" title={<>조사를 시작할 수 없어요</>} maxWidth={720} onBack={onBack}>
         <p className="rounded-2xl border border-orange-200 bg-orange-50 p-5 text-[0.95rem] leading-relaxed text-orange-800 [word-break:keep-all]">
-          {!conditions.country ? "출신 국가가 확인되지 않았어요." : "조사할 쟁점이 없어요."} ‘이전 단계’에서 어시스턴트에게 알려 주세요.
+          출신 국가가 확인되지 않았어요. ‘이전 단계’에서 어시스턴트에게 알려 주세요.
         </p>
       </StepShell>
     );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { interviewProgress, type ConditionAnswer } from "@/lib/caseConditions";
+import { canStartResearch, DEFAULT_ISSUE, interviewProgress, researchIssues, type ConditionAnswer } from "@/lib/caseConditions";
 import { checkAnswer, displayAnswer, endsWithUnknowns, screenLlmQuestion } from "@/lib/interviewCheck";
 
 // 가짜 데이터만 쓴다
@@ -64,5 +64,28 @@ describe("진행 표시", () => {
   it("모든 항목을 살펴보면 n === total", () => {
     const { n, total } = interviewProgress(null, [...base, { kind: "persecution", a: "무장단체의 위협" }]);
     expect(n).toBe(total);
+  });
+});
+
+describe("조사 시작 가능 여부", () => {
+  it("국가가 없거나 공백뿐이면 시작할 수 없다", () => {
+    expect(canStartResearch({ country: null })).toBe(false);
+    expect(canStartResearch({ country: "" })).toBe(false);
+    expect(canStartResearch({ country: "  " })).toBe(false);
+  });
+  it("국가가 있으면 시작할 수 있다", () => {
+    expect(canStartResearch({ country: "가나" })).toBe(true);
+  });
+});
+
+describe("기본 쟁점", () => {
+  it("쟁점이 있으면 그대로", () => {
+    expect(researchIssues(["가짜 쟁점 A", "가짜 쟁점 B"])).toEqual(["가짜 쟁점 A", "가짜 쟁점 B"]);
+  });
+  it("쟁점이 없으면 기본 쟁점 1개", () => {
+    expect(researchIssues([])).toEqual([DEFAULT_ISSUE]);
+  });
+  it("공백뿐인 쟁점이면 기본 쟁점", () => {
+    expect(researchIssues(["  ", "\n"])).toEqual([DEFAULT_ISSUE]);
   });
 });
