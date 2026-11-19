@@ -123,7 +123,7 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
               ))}
             </ol>
           ) : (
-            <p className="text-[0.92rem] text-gray-600">따로 정한 쟁점은 없어요. 위 내용을 바탕으로 관련 COI를 찾아볼게요.</p>
+            <p className="text-[0.92rem] text-gray-600">따로 정한 쟁점은 없어요. 해당 국가의 전반적인 인권 상황을 중심으로 찾아볼게요.</p>
           )}
         </Section>
         <p className="text-[0.82rem] text-gray-500">

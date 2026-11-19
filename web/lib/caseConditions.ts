@@ -134,6 +134,15 @@ export function canStartResearch(conditions: { country: string | null }): boolea
   return Boolean(conditions.country?.trim());
 }
 
+/** 쟁점이 없을 때 국가만으로 조사하기 위한 기본 쟁점 */
+export const DEFAULT_ISSUE = "해당 국가의 전반적인 인권 상황";
+
+/** 조사에 보낼 쟁점: 공백뿐인 쟁점은 빼고, 남는 게 없으면 기본 쟁점 1개 */
+export function researchIssues(issues: string[]): string[] {
+  const real = issues.filter((s) => s.trim());
+  return real.length > 0 ? real : [DEFAULT_ISSUE];
+}
+
 /**
  * 진행 표시: 물어볼 항목(ASK_KEYS) + 박해 질문 1개.
  * 박해는 CaseConditions 항목이 아니라 따로 센다 — 답했으면("모름" 포함) 살펴본 것으로 친다.
