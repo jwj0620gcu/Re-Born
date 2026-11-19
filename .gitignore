@@ -9,6 +9,7 @@ reports/
 !.env.example
 data/
 *.pdf
+!web/lib/research/__tests__/fixtures/*.pdf
 *.doc
 *.docx
 *.hwp
