@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import StepShell from "./StepShell";
+import { SOFT_BTN } from "@/components/ui/outlineButton";
 import type { Judgment } from "@/components/research/EvidenceCard";
 import ExhibitPackagePanel from "@/components/research/ExhibitPackagePanel";
 import EvidenceStatementPanel from "@/components/research/EvidenceStatementPanel";
@@ -214,46 +215,42 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   }
 
   const panels = [
-    { id: "progress", step: "02", title: "조사 현황", count: `문서 ${state.docs.length}건` },
-    { id: "review", step: "03", title: "근거 검토", count: `카드 ${state.cards.length}개` },
+    { id: "progress", title: "조사 현황", count: `문서 ${state.docs.length}건` },
+    { id: "review", title: "근거 검토", count: `근거 ${state.cards.length}개` },
   ] as const;
 
   return (
-    <StepShell current="confirm" hideProgress title={null} maxWidth={1260}>
+    <StepShell current="confirm" completed title={null} maxWidth={1260}>
       <section ref={workspaceRef} tabIndex={-1} aria-labelledby="workspace-title" className="focus:outline-none">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <button type="button" onClick={() => askToLeave("back")} className="rounded-md py-2 text-sm font-bold text-gray-700 hover:text-secondary-700 focus-visible:outline-2 focus-visible:outline-secondary-700">
-            <span aria-hidden="true" className="mr-2">←</span>쟁점 확정으로
-          </button>
-          <span role="status" className={`rounded-full px-3 py-1 text-xs font-bold ${running ? "bg-secondary-50 text-secondary-800" : state.error || state.status === "stopped" ? "bg-primary-lightest text-primary-deep" : "bg-emerald-50 text-emerald-800"}`}>
-            {status}{state.elapsedMs !== null && state.elapsedMs > 0 ? ` · ${Math.round(state.elapsedMs / 1000)}초` : ""}
-          </span>
-        </div>
+        <button type="button" onClick={() => askToLeave("back")} className="mb-3 inline-flex cursor-pointer items-center gap-2 rounded-md py-1.5 text-sm font-bold text-gray-500 transition-colors hover:text-brand-blue focus-visible:outline-2 focus-visible:outline-brand-blue">
+          <span aria-hidden="true">←</span>쟁점 확정으로
+        </button>
 
-        <header className="rounded-t-3xl border border-gray-200 border-t-4 border-t-secondary-700 bg-white px-4 py-5 sm:px-6 sm:py-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h1 id="workspace-title" className="break-keep text-[clamp(1.65rem,5vw,2.3rem)] font-bold leading-tight tracking-tight text-gray-900">출신국정보 조사</h1>
-              <p className="mt-2 break-keep text-sm leading-relaxed text-gray-700">
-                {[input.country, input.region, input.period ? `${input.period}년` : null, `쟁점 ${input.issues.length}개`].filter(Boolean).join(" · ")}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {state.status === "running" && <button type="button" onClick={stop} className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50">조사 중지</button>}
-              {!running && (state.error || state.status === "stopped") && <button type="button" onClick={() => askToLeave("restart")} className="rounded-lg border border-secondary-200 px-3 py-2 text-sm font-bold text-secondary-700 hover:bg-secondary-50">다시 조사하기</button>}
-            </div>
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h1 id="workspace-title" className="font-thin [word-break:keep-all] text-[clamp(1.4rem,3.4vw,2rem)] leading-[1.3] tracking-[-0.04em] text-[#0f1b3d]">
+              출신국정보 <strong className="font-bold text-brand-blue">조사</strong>
+            </h1>
+            <p className="mt-2 break-keep text-[0.95rem] leading-relaxed text-gray-500">
+              {[input.country, input.region, input.period ? `${input.period}년` : null, `쟁점 ${input.issues.length}개`].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span role="status" className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${running ? "bg-secondary-50 text-brand-blue" : state.error || state.status === "stopped" ? "bg-primary-lightest text-primary-deep" : "bg-emerald-50 text-emerald-800"}`}>
+              {running && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-brand-blue" />}
+              {status}{state.elapsedMs !== null && state.elapsedMs > 0 ? ` · ${Math.round(state.elapsedMs / 1000)}초` : ""}
+            </span>
+            {state.status === "running" && <button type="button" onClick={stop} className="cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-bold text-gray-600 transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-brand-blue">조사 중지</button>}
+            {!running && (state.error || state.status === "stopped") && <button type="button" onClick={() => askToLeave("restart")} className={SOFT_BTN}>다시 조사하기</button>}
           </div>
         </header>
 
-        <nav aria-label="조사와 근거 검토" className="grid grid-cols-2 divide-x divide-gray-200 overflow-hidden rounded-b-2xl border-x border-b border-gray-200 bg-white">
+        <nav aria-label="조사와 근거 검토" className="mt-6 flex gap-6 border-b border-gray-200">
           {panels.map(item => (
-            <button key={item.id} type="button" aria-current={view === item.id ? "step" : undefined} onClick={() => navigate(item.id)}
-              className={`border-b-4 px-3 py-4 text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-secondary-700 sm:px-6 ${view === item.id ? "border-secondary-700 bg-secondary-50/70" : "border-transparent hover:bg-gray-50"}`}>
-              <span className="flex items-center gap-2 sm:gap-3">
-                <span className={`rounded-md px-2 py-1 font-mono text-xs font-bold ${view === item.id ? "bg-secondary-700 text-white" : "bg-gray-100 text-gray-700"}`}>{item.step}</span>
-                <span className="break-keep text-sm font-bold text-gray-900 sm:text-base">{item.title}</span>
-              </span>
-              <span className="mt-1.5 block text-xs text-gray-700 sm:ml-11">{item.count}</span>
+            <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined} onClick={() => navigate(item.id)}
+              className={`-mb-px flex cursor-pointer items-baseline gap-2 border-b-2 px-1 pb-3 pt-1 transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${view === item.id ? "border-brand-blue text-brand-blue" : "border-transparent text-gray-500 hover:text-gray-800"}`}>
+              <span className="break-keep text-base font-bold">{item.title}</span>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${view === item.id ? "bg-secondary-50" : "bg-gray-100"}`}>{item.count}</span>
             </button>
           ))}
         </nav>
