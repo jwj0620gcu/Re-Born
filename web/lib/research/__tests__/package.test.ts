@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, buildSubmissionDraft, numberExhibits } from "@/components/research/evidencePackage";
+import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, checkExhibitNumbering, numberExhibits } from "@/components/research/evidencePackage";
+import { buildSubmissionCitationReview, buildSubmissionDraft } from "@/components/research/submissionDraft";
 import { checkSubmissionMetadata, withSubmissionCorrection } from "../submissionMetadata";
 import type { EvidenceCard } from "../types";
 
@@ -77,10 +78,14 @@ describe("준비서면 메타데이터 게이트", () => {
     const result = buildSubmissionDraft([item], { [card.sha256]: { published: "2019" } }, new Date("2026-11-18T09:00:00"));
     expect(result.status).toBe("download");
     if (result.status !== "download") return;
-    expect(result.filename).toBe("COI_준비서면_초벌_20261118.txt");
+    expect(result.filename).toBe("COI_준비서면_초안_20261118.docx");
     const text = await result.blob.text();
-    for (const value of ["1. 쟁점", "발행일: 2019", "원문 대조 보완 항목: 발행일",
-      "Original paragraph.", "원문 문단.", "불일치·추가 확인: 한계", "[사건 사실 및 이 쟁점에 관한 주장 작성]"]) {
+    expect(text).not.toContain("문단 #3");
+    expect(text).not.toContain("원문 대조 보완");
+    const review = buildSubmissionCitationReview([item], { [card.sha256]: { published: "2019" } });
+    expect(review.get("1")?.[0]).toMatchObject({ label: "갑 제1호증", location: "p.7 · 문단 #3", corrected: ["발행일 2019"] });
+    for (const value of ["(1) 쟁점", "Agency · 2019",
+      "갑 제1호증, 7쪽", "자료의 한계: 한계", "[이 쟁점에 관한 주장 작성]"]) {
       expect(text).toContain(value);
     }
   });
@@ -132,8 +137,8 @@ describe("갑호증 ZIP", () => {
     expect(result.status).toBe("download");
     if (result.status !== "download") return;
     const text = await result.blob.text();
-    expect(text.match(/갑 제1호증/g)).toHaveLength(2);
-    expect(text.match(/갑 제2호증/g)).toHaveLength(1);
+    expect(text.match(/갑 제1호증,/g)).toHaveLength(2);
+    expect(text.match(/갑 제2호증,/g)).toHaveLength(1);
     expect(text).not.toContain("정식 호증 번호는 검토 후 작성");
   });
 
@@ -213,5 +218,60 @@ describe("증거설명서 초안", () => {
     expect(buildEvidenceStatement([], {})).toEqual({ status: "empty" });
     const [row] = buildEvidenceStatementRows([first], {});
     expect(buildEvidenceStatement([first], { [row.issues[0].entries[0].key]: "   " })).toEqual({ status: "incomplete" });
+  });
+});
+
+describe("준비서면 Word 출력과 호증 번호", () => {
+  const bytes = new TextEncoder().encode("First source");
+  const extraBytes = new TextEncoder().encode("Second source");
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const extraDigest = createHash("sha256").update(extraBytes).digest("hex");
+  const first = { card: { ...card, sha256: digest, meta: { ...card.meta, published: "2019" } }, issueLabel: "1. 쟁점", judgment: null };
+  const second = { ...first, card: { ...first.card, id: "other", sha256: extraDigest } };
+
+  it("사용자 본문과 미채택 쟁점을 포함하고 가지번호를 세 파일에 반영한다", async () => {
+    const numbering = { start: "7", overrides: { [digest]: "7-2" } };
+    const items = [first, second];
+    expect(checkExhibitNumbering(items, numbering)).toBeNull();
+    expect(numberExhibits(items, numbering).map(row => row.label)).toEqual(["갑 제7호증의 2", "갑 제8호증"]);
+    const draft = buildSubmissionDraft(items, {}, undefined, {
+      fields: { caseNumber: "가상 사건", court: "가상법원", background: "A & B" },
+      claims: { "1": "서면에 넣은 문장 <검토>" },
+      issues: [{ id: "1", label: "쟁점" }, { id: "2", label: "다른 쟁점" }],
+    }, numbering);
+    const statement = buildEvidenceStatement(items, {}, undefined, numbering);
+    const zip = await buildExhibitZip(items, { [digest]: new Blob([bytes]), [extraDigest]: new Blob([extraBytes]) }, undefined, numbering);
+    if (draft.status !== "download" || statement.status !== "download" || zip.status !== "download") throw new Error("파일을 생성하지 못했습니다");
+    expect(draft.blob.type).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    for (const value of ["word/document.xml", "사건   가상 사건", "A &amp; B", "서면에 넣은 문장 &lt;검토&gt;", "갑 제7호증의 2, 7쪽",
+      "가상법원 귀중", "[채택 근거 없음 · 변호사 확인 필요]", "서명 또는 날인", "상대방 주장에 대한 답변"]) {
+      expect(await draft.blob.text()).toContain(value);
+    }
+    for (const file of [statement.blob, zip.blob]) {
+      expect(await file.text()).toContain("갑 제7호증의 2");
+      expect(await file.text()).toContain("갑 제8호증");
+    }
+  });
+
+  it("쪽번호가 없는 웹 문서에는 호증 번호만 쓰고 문단 ID는 검토 화면에 남긴다", async () => {
+    const item = { ...first, card: { ...first.card, kind: "html" as const,
+      original: first.card.original.map(paragraph => ({ ...paragraph, page: null, pageEnd: null })) } };
+    const result = buildSubmissionDraft([item], {});
+    if (result.status !== "download") throw new Error("파일을 생성하지 못했습니다");
+    const contents = await result.blob.text();
+    expect(contents).toContain("(갑 제1호증)");
+    expect(contents).not.toContain("문단 #3");
+    expect(contents).toContain('w:top="1134" w:right="1701" w:bottom="850" w:left="1701"');
+    expect(buildSubmissionCitationReview([item], {}).get("1")?.[0].location).toBe("HTML 문서(쪽 없음) · 문단 #3");
+  });
+
+  it("중복 번호, 잘못된 시작 번호를 차단한다", async () => {
+    const items = [first, second];
+    const duplicate = { start: "1", overrides: { [digest]: "7-2", [extraDigest]: "7-2" } };
+    expect(checkExhibitNumbering(items, duplicate)).toContain("같은");
+    expect(checkExhibitNumbering(items, { start: "0", overrides: {} })).toContain("시작 번호");
+    expect(buildSubmissionDraft(items, {}, undefined, {}, duplicate).status).toBe("invalid-numbering");
+    expect(buildEvidenceStatement(items, {}, undefined, duplicate).status).toBe("invalid-numbering");
+    expect((await buildExhibitZip(items, {}, undefined, duplicate)).status).toBe("invalid-numbering");
   });
 });

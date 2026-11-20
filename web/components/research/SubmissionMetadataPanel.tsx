@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import {
   checkSubmissionMetadata,
   SUBMISSION_FIELD_LABELS,
@@ -44,9 +44,11 @@ function CorrectionForm({ fields, onSave }: {
   );
 }
 
-export default function SubmissionMetadataPanel({ cards, hasCorrections, onCorrect, onReset, onDownload }: {
+export default function SubmissionMetadataPanel({ cards, hasCorrections, blocked, onCorrect, onReset, onDownload, children }: {
   cards: readonly EvidenceCard[];
   hasCorrections: boolean;
+  blocked: boolean;
+  children: ReactNode;
   onCorrect: (card: EvidenceCard, correction: SubmissionCorrection) => boolean;
   onReset: () => void;
   onDownload: () => void;
@@ -83,14 +85,15 @@ export default function SubmissionMetadataPanel({ cards, hasCorrections, onCorre
           </ul>
         </>
       )}
+      {children}
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={onDownload} disabled={metadata.status !== "ready"}
+        <button type="button" onClick={onDownload} disabled={blocked || metadata.status !== "ready"}
           className="rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 disabled:bg-gray-200 disabled:text-gray-600">
-          준비서면 초벌 다운로드
+          준비서면 Word 초안 내려받기
         </button>
         {hasCorrections && <button type="button" onClick={onReset} className="text-sm font-bold text-gray-700 underline">서면용 확인값 지우기</button>}
       </div>
-      {hasCorrections && <p className="mt-2 text-xs text-gray-600">입력한 확인값은 준비서면 초벌에 적용됩니다.</p>}
+      {hasCorrections && <p className="mt-2 text-xs text-gray-600">입력한 확인값은 준비서면 초안에 적용됩니다.</p>}
     </section>
   );
 }

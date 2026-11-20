@@ -1,5 +1,4 @@
 import { createZip, type ZipEntry } from "@/lib/zip";
-import { checkSubmissionMetadata, SUBMISSION_FIELD_LABELS, withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import type { EvidenceCard } from "@/lib/research/types";
 import { JUDGMENT_LABEL, locationText, type Judgment } from "./EvidenceCard";
 
@@ -7,7 +6,7 @@ import { JUDGMENT_LABEL, locationText, type Judgment } from "./EvidenceCard";
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 60);
 const pad = (n: number) => String(n).padStart(2, "0");
 
-function ymd(d: Date) {
+export function ymd(d: Date) {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 }
 
@@ -80,50 +79,33 @@ export function buildEvidenceZip(items: PackageItem[], issues: string[], when = 
   return { blob: createZip(entries, when), filename: `COI_근거문단_${ymd(when)}.zip` };
 }
 
-/** 채택 근거의 원문과 한계를 쟁점별로 배열한 변호사 검토용 초벌. */
-export function buildSubmissionDraft(
-  originalItems: readonly PackageItem[],
-  corrections: Readonly<Record<string, SubmissionCorrection>>,
-  when = new Date(),
-) {
-  const items = originalItems.map(item => ({ ...item, card: withSubmissionCorrection(item.card, corrections[item.card.sha256]) }));
-  const check = checkSubmissionMetadata(items.map(item => item.card));
-  if (check.status !== "ready") return check;
+export interface ExhibitNumbering {
+  start: string;
+  overrides: Readonly<Record<string, string>>;
+}
 
-  const labels = new Map(numberExhibits(items).map(exhibit => [exhibit.digest, exhibit.label]));
-  const byIssue = new Map<string, string[]>();
-  items.forEach((item, index) => {
-    const entries = byIssue.get(item.issueLabel) ?? [];
-    const confirmed = (["title", "publisher", "published"] as const)
-      .filter(field => item.card.meta[field] !== originalItems[index].card.meta[field])
-      .map(field => SUBMISSION_FIELD_LABELS[field]);
-    entries.push([block(item, labels.get(item.card.sha256)!), ...(confirmed.length ? [`원문 대조 보완 항목: ${confirmed.join(", ")}`] : [])].join("\n"));
-    byIssue.set(item.issueLabel, entries);
-  });
-  const sections = [...byIssue].flatMap(([issue, entries]) => [
-    issue,
-    "[사건 사실 및 이 쟁점에 관한 주장 작성]",
-    "",
-    "채택 근거와 검토 메모",
-    ...entries.flatMap(entry => [entry, ""]),
-  ]);
-  const text = [
-    "준비서면 초벌",
-    "변호사 검토용 · 사건 사실과 주장은 검토 후 작성. 호증 번호는 이 채택 목록에 대응합니다.",
-    "",
-    ...sections,
-  ].join("\n");
-  return {
-    status: "download" as const,
-    blob: new Blob(["\uFEFF", text], { type: "text/plain;charset=utf-8" }),
-    filename: `COI_준비서면_초벌_${ymd(when)}.txt`,
-  };
+export const DEFAULT_EXHIBIT_NUMBERING: ExhibitNumbering = { start: "1", overrides: {} };
+const WHOLE_NUMBER = /^[1-9][0-9]{0,8}$/;
+const EXHIBIT_NUMBER = /^[1-9][0-9]{0,8}(?:-[1-9][0-9]{0,8})?$/;
+
+export function checkExhibitNumbering(items: readonly PackageItem[], numbering: ExhibitNumbering): string | null {
+  if (!WHOLE_NUMBER.test(numbering.start.trim())) return "시작 번호를 양의 정수로 입력해 주세요.";
+  const digests = new Set(items.map(({ card }) => card.sha256));
+  const used = new Set<string>();
+  for (const digest of digests) {
+    const value = numbering.overrides[digest]?.trim();
+    if (!value) continue;
+    if (!EXHIBIT_NUMBER.test(value)) return "호증 번호를 7 또는 7-2 형식으로 입력해 주세요.";
+    if (used.has(value)) return "같은 호증 번호가 두 원문에 지정되었습니다.";
+    used.add(value);
+  }
+  return null;
 }
 
 export type Exhibit = ReturnType<typeof numberExhibits>[number];
 
 /** 쟁점 순서를 따르고, 같은 쟁점 안에서는 수집 완료 순서와 무관하게 번호를 정한다. */
-export function numberExhibits(items: readonly PackageItem[]) {
+export function numberExhibits(items: readonly PackageItem[], numbering = DEFAULT_EXHIBIT_NUMBERING) {
   const byDigest = new Map<string, PackageItem[]>();
   const ordered = [...items].sort((a, b) =>
     Number(a.card.issueId) - Number(b.card.issueId) ||
@@ -135,12 +117,25 @@ export function numberExhibits(items: readonly PackageItem[]) {
     if (group) group.push(item);
     else byDigest.set(item.card.sha256, [item]);
   }
-  return [...byDigest].map(([digest, group], index) => {
+  const reserved = new Set([...byDigest.keys()].flatMap(digest => {
+    const override = numbering.overrides[digest]?.trim();
+    return override && EXHIBIT_NUMBER.test(override) ? [override.split("-")[0]] : [];
+  }));
+  let next = Number(numbering.start) || 1;
+  return [...byDigest].map(([digest, group]) => {
     const { card } = group[0];
-    const label = `갑 제${index + 1}호증`;
+    const override = numbering.overrides[digest]?.trim();
+    let number: string;
+    if (override && EXHIBIT_NUMBER.test(override)) number = override;
+    else {
+      while (reserved.has(String(next))) next += 1;
+      number = String(next++);
+    }
+    const [main, sub] = number.split("-");
+    const label = `갑 제${main}호증${sub ? `의 ${sub}` : ""}`;
     const title = card.meta.title?.trim() || card.docId;
-    return { digest, items: group, label, title, kind: card.kind };
-  });
+    return { digest, items: group, label, title, kind: card.kind, mainNumber: Number(main), subNumber: Number(sub ?? 0) };
+  }).sort((a, b) => a.mainNumber - b.mainNumber || a.subNumber - b.subNumber);
 }
 
 export type ExhibitProblem = { exhibit: Exhibit; reason: "missing" | "mismatch" };
@@ -149,8 +144,10 @@ export async function buildExhibitZip(
   items: readonly PackageItem[],
   originals: Readonly<Record<string, Blob>>,
   when = new Date(),
+  numbering = DEFAULT_EXHIBIT_NUMBERING,
 ) {
-  const exhibits = numberExhibits(items);
+  if (checkExhibitNumbering(items, numbering)) return { status: "invalid-numbering" as const };
+  const exhibits = numberExhibits(items, numbering);
   if (!exhibits.length) return { status: "empty" as const };
   const problems: ExhibitProblem[] = exhibits
     .filter(exhibit => !originals[exhibit.digest])
@@ -184,8 +181,8 @@ export async function buildExhibitZip(
 
 export type EvidencePurposeEdits = Readonly<Record<string, string>>;
 
-export function buildEvidenceStatementRows(items: readonly PackageItem[], edits: EvidencePurposeEdits) {
-  return numberExhibits(items).map(({ digest, label, title, items: evidence }) => {
+export function buildEvidenceStatementRows(items: readonly PackageItem[], edits: EvidencePurposeEdits, numbering = DEFAULT_EXHIBIT_NUMBERING) {
+  return numberExhibits(items, numbering).map(({ digest, label, title, items: evidence }) => {
     const issues = new Map<string, { key: string; purpose: string; context: string; limits: string }[]>();
     for (const { card, issueLabel, judgment } of evidence) {
       const key = JSON.stringify([digest, card.issueId, card.paraIds]);
@@ -213,8 +210,10 @@ export function buildEvidenceStatement(
   items: readonly PackageItem[],
   edits: EvidencePurposeEdits,
   when = new Date(),
+  numbering = DEFAULT_EXHIBIT_NUMBERING,
 ) {
-  const rows = buildEvidenceStatementRows(items, edits);
+  if (checkExhibitNumbering(items, numbering)) return { status: "invalid-numbering" as const };
+  const rows = buildEvidenceStatementRows(items, edits, numbering);
   if (!rows.length) return { status: "empty" as const };
   if (rows.some(row => row.issues.some(issue => issue.entries.some(entry => !entry.purpose.trim())))) {
     return { status: "incomplete" as const };
