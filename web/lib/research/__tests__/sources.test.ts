@@ -52,6 +52,13 @@ describe("판본·연도 (2.I2)", () => {
     expect(t.find((x) => x.seriesId === "fh_fiw" && x.edition === 2016)?.query).toContain('"Freedom in the World 2016"');
   });
 
+  it("종교 쟁점의 짧은 범위는 중간 연도판과 시기가 명시된 주제 질의도 찾는다", () => {
+    const targets = editionTargets({ caseTypes: ["religion"], country: "Iran", period: "2017~2019", topic: "Christian converts", now: NOW });
+    expect(targets.find(t => t.seriesId === "uscirf" && t.covers === 2018)?.query).toContain("USCIRF 2019 Annual Report Iran country chapter");
+    expect(targets.find(t => t.seriesId === "landinfo")?.query).toContain("covering 2017 to 2019");
+    expect(targets.some(t => t.seriesId === "usdos_hr" && t.covers === 2018)).toBe(false);
+  });
+
   it("아직 안 나온 판은 만들지 않는다", () => {
     const t = editionTargets({ caseTypes: ["political"], country: "X", period: "2026", topic: "t", now: NOW });
     expect(t.every((x) => x.edition === null || x.edition <= 2026)).toBe(true);
@@ -66,6 +73,9 @@ describe("판본·연도 (2.I2)", () => {
   it("URL·제목에서 다루는 연도를 계산한다 (아카이브 호스트 연도는 무시)", () => {
     expect(coveredYearFromUrl("https://2021-2025.state.gov/reports/2019-country-reports-on-human-rights-practices/x/", "")).toBe(2019);
     expect(coveredYearFromUrl("https://freedomhouse.org/country/x/freedom-world/2016", "")).toBe(2015);
+    expect(coveredYearFromUrl("https://www.uscirf.gov/sites/default/files/2020-01/Tier1_IRAN_2019.pdf", "")).toBe(2018);
+    expect(coveredYearFromUrl("https://www.uscirf.gov/sites/default/files/2020-01/Tier1_IRAN.pdf", "Iran Chapter - 2019 Annual Report")).toBe(2018);
+    expect(coveredYearFromUrl("https://www.uscirf.gov/sites/default/files/2020-01/Tier1_IRAN.pdf", "Iran Chapter")).toBeNull();
     expect(coveredYearFromUrl("https://example.org/a", "")).toBeNull();
   });
 });

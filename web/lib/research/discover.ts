@@ -8,12 +8,14 @@ import { structured, type LlmConfig } from "./openai";
 import type { ResearchPlan } from "./plan";
 import {
   AGGREGATORS,
+  SERIES,
   type CaseType,
   coveredYearFromUrl,
   domainMatches,
   domainOf,
   isBlocked,
   periodYears,
+  seriesAppliesTo,
   seriesForUrl,
   tierForUrl,
 } from "./sources";
@@ -61,6 +63,7 @@ For each numbered query, search the web and list up to 3 documents that best mat
 Rules:
 - Return the direct URL of the document itself (the report page or PDF), not a search page, index or listing page.
 - For an annual report query that names a year, return only that year's edition, for the named country. Never substitute a different year.
+- For a topical query with a coverage period, prefer reports that discuss that period, even if published later. If the institute has an earlier name, search under it too.
 - For USCIRF, use the named country's annual report chapter instead of the full annual report when a chapter is available. For EUAA/EASO, prefer the official report PDF over its publication listing.
 - Prefer the original publisher's URL. Use ecoi.net or refworld.org copies only when the original is not available.
 - Only return URLs you actually saw in search results. If nothing fits, return nothing for that query.
@@ -95,13 +98,16 @@ async function searchBatch(cfg: LlmConfig, batch: Query[]): Promise<Candidate[]>
   for (const d of value) {
     const q = batch[d.query_no - 1];
     if (!q) continue;
+    const series = seriesForUrl(d.url);
+    const covered = coveredYearFromUrl(d.url, d.title);
+    if (q.covers !== null && series?.id === q.seriesId && covered !== null && covered !== q.covers) continue;
     out.push({
       url: d.url,
       title: d.title,
       query: q.text,
       issueIds: q.issueIds,
-      seriesId: seriesForUrl(d.url)?.id ?? null,
-      targetCovers: q.covers,
+      seriesId: series?.id ?? null,
+      targetCovers: series?.id === q.seriesId && covered === q.covers ? covered : null,
       verified: seen.has(canonUrl(d.url)),
       priority: 0,
     });
@@ -122,9 +128,8 @@ async function pool<T, R>(items: readonly T[], limit: number, fn: (t: T) => Prom
   return out;
 }
 
-/** 계획의 모든 질의 (판본 질의는 모든 쟁점에 공유) */
+/** 전문 기관의 연도판과 주제 질의를 쟁점별로 번갈아 먼저 보낸다. */
 export function planQueries(plan: ResearchPlan): Query[] {
-  const allIds = plan.issues.map((i) => i.issueId);
   const byText = new Map<string, Query>();
   const add = (q: Query) => {
     const key = q.text.toLowerCase();
@@ -132,8 +137,33 @@ export function planQueries(plan: ResearchPlan): Query[] {
     if (prev) prev.issueIds = [...new Set([...prev.issueIds, ...q.issueIds])];
     else byText.set(key, { ...q });
   };
-  for (const e of plan.editions) add({ text: e.query, issueIds: allIds, seriesId: e.seriesId, covers: e.covers });
-  for (const ip of plan.issues) for (const q of ip.queries) add({ text: q.text, issueIds: [ip.issueId], seriesId: q.seriesId, covers: null });
+  const sourceById = new Map(SERIES.map(series => [series.id, series]));
+  const issueQueries = plan.issues.map(issue => {
+    const own = issue.queries.map(q => ({ text: q.text, issueIds: [issue.issueId], seriesId: q.seriesId, covers: null }));
+    const specialtyEditions = plan.editions.filter(e => {
+      const series = sourceById.get(e.seriesId);
+      return series && series.caseTypes !== "all" && seriesAppliesTo(series, issue.caseTypes);
+    }).map(e => ({ text: e.query, issueIds: [issue.issueId], seriesId: e.seriesId, covers: e.covers }));
+    const specialtyTopics = own.filter(q => q.seriesId !== null && sourceById.get(q.seriesId)?.caseTypes !== "all");
+    return {
+      focused: [...specialtyTopics.slice(0, 2), ...specialtyEditions, ...specialtyTopics.slice(2)],
+      other: own.filter(q => !specialtyTopics.includes(q)),
+    };
+  });
+  const addInTurns = (lists: Query[][]) => {
+    const rounds = Math.max(0, ...lists.map(list => list.length));
+    for (let i = 0; i < rounds; i++) {
+      for (const list of lists) if (list[i]) add(list[i]);
+    }
+  };
+  addInTurns(issueQueries.map(q => q.focused));
+  for (const edition of plan.editions) {
+    const series = sourceById.get(edition.seriesId);
+    if (!series || series.caseTypes === "all") {
+      add({ text: edition.query, issueIds: plan.issues.map(issue => issue.issueId), seriesId: edition.seriesId, covers: edition.covers });
+    }
+  }
+  addInTurns(issueQueries.map(q => q.other));
   return [...byText.values()];
 }
 
@@ -153,7 +183,7 @@ export async function discover(
     try {
       const found = await searchBatch(cfg, b);
       done += 1;
-      onBatch?.(found, done, batches.length);
+      onBatch?.(mergeCandidates(found), done, batches.length);
       return found;
     } catch {
       failedBatches += 1;
@@ -181,6 +211,12 @@ export function mergeCandidates(list: readonly Candidate[]): Candidate[] {
     const prev = map.get(key);
     if (prev) {
       prev.issueIds = [...new Set([...prev.issueIds, ...c.issueIds])];
+      // EUAA의 공식 www 호스트를 직접 찾았다면 별칭의 robots 리다이렉트 대신 그 주소를 쓴다.
+      const officialEuaa = u.hostname === "www.euaa.europa.eu" && u.protocol === "https:";
+      if (c.verified && (!prev.verified || officialEuaa)) {
+        prev.url = c.url;
+        prev.title = c.title || prev.title;
+      }
       prev.verified = prev.verified || c.verified;
       prev.targetCovers = prev.targetCovers ?? c.targetCovers;
       if (!prev.title && c.title) prev.title = c.title;
@@ -213,15 +249,16 @@ export function prioritize(c: Candidate, ctx: PriorityContext): number {
   const now = ctx.now ?? new Date();
   const series = seriesForUrl(c.url);
   const covered = coveredYearFromUrl(c.url, c.title);
-  const wanted = new Set([...periodYears(ctx.periodText), now.getUTCFullYear() - 1]);
+  const [first, last = first] = periodYears(ctx.periodText);
+  const latest = now.getUTCFullYear() - 1;
   if (series) {
     p += 25;
     if (series.caseTypes !== "all" && ctx.caseTypes && series.caseTypes.some((t) => ctx.caseTypes!.includes(t))) p += 15;
     if (series.rule === "topical") p += 10;
     else if (covered !== null) {
       if (c.targetCovers !== null && covered === c.targetCovers) p += 30;
-      else if ([...wanted].some((y) => y === covered)) p += 30;
-      else if ([...wanted].some((y) => Math.abs(y - covered) <= 1)) p += 15;
+      else if ((covered >= first && covered <= last) || covered === latest) p += 30;
+      else if ((covered >= first - 1 && covered <= last + 1) || Math.abs(latest - covered) <= 1) p += 15;
       else p -= 30;
     }
   }
@@ -248,6 +285,13 @@ function countryTokens(value: string): string {
   return value.toLowerCase().replace(/[^a-z]+/g, " ").trim();
 }
 
+/** 파일명 연도는 수집 순서에만 사용한다. 보고서가 다루는 시기는 원문에서 확인한다. */
+function topicalPublicationPriority(path: string, firstYear: number, lastYear: number): number {
+  const filename = path.split("/").at(-1) ?? "";
+  const year = Number(filename.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/)?.[0]);
+  return year >= firstYear && year <= lastYear ? 8 + Math.min(8, (year - firstYear) * 3) : 0;
+}
+
 /**
  * 수집할 후보 고르기: 우선순위대로, 같은 시리즈의 같은 연도판은 하나만(국가별 페이지 우선),
  * 쟁점마다 최소 몇 건은 들어가게 한다.
@@ -260,7 +304,7 @@ export function chooseForCollection(
   const countryWords = ` ${country} `;
   const hasCountry = (value: string) => country !== "" && ` ${countryTokens(value)} `.includes(countryWords);
   const reportKey = (title: string) => ` ${countryTokens(title)} `.split(countryWords)[1]?.trim();
-  const years = new Set(periodYears(opts.periodText));
+  const [firstYear, lastYear = firstYear] = periodYears(opts.periodText);
   const documents = candidates.map((candidate) => {
     const path = URL.canParse(candidate.url) ? new URL(candidate.url).pathname.replace(/%20/gi, " ") : "";
     const pdf = /\.pdf$/i.test(path);
@@ -281,8 +325,11 @@ export function chooseForCollection(
     const fullAnnualReport = series === "uscirf" && !uscChapter && /annual[-_ ]*report|20\d{2}[_-]ar/i.test(`${candidate.title} ${path}`);
     if (hasUscirfChapter && fullAnnualReport) return [];
     if (euaa && !pdf && euaaReports.has(reportKey(candidate.title)) && /^\/(?:publications|news-events)\//.test(path)) return [];
-    const historicalChapter = uscChapter && covered !== null && years.has(covered);
-    return [{ ...candidate, priority: prioritize(candidate, opts) + (historicalChapter ? 15 : 0) }];
+    const historicalChapter = uscChapter && covered !== null && covered >= firstYear && covered <= lastYear;
+    const topicalPriority = euaa && pdf && candidate.verified && (hasCountry(candidate.title) || hasCountry(path))
+      ? topicalPublicationPriority(path, firstYear, lastYear)
+      : 0;
+    return [{ ...candidate, priority: prioritize(candidate, opts) + (historicalChapter ? 15 : 0) + topicalPriority }];
   });
   scored.sort((a, b) => b.priority - a.priority);
   const editionKey = (c: Candidate) => {
@@ -302,16 +349,26 @@ export function chooseForCollection(
     const k = editionKey(c);
     return !k || bestByEdition.get(k) === c;
   });
-  const chosen: Candidate[] = [];
   const issueIds = [...new Set(pool.flatMap((c) => c.issueIds))];
+  // 공통 보고서만으로 쟁점별 수집 기회가 채워지지 않도록 전용 후보를 먼저 시도한다.
+  const initial = opts.perIssueMin > 0 && opts.max >= issueIds.length ? issueIds.flatMap(id => {
+    const candidate = pool.find(doc => doc.verified && doc.issueIds.length === 1 && doc.issueIds[0] === id);
+    return candidate ? [candidate] : [];
+  }).slice(0, opts.max) : [];
+  const chosen = new Set(initial);
   for (const id of issueIds) {
-    for (const c of pool.filter((x) => x.issueIds.includes(id)).slice(0, opts.perIssueMin)) {
-      if (!chosen.includes(c) && chosen.length < opts.max) chosen.push(c);
+    let remaining = opts.perIssueMin - [...chosen].filter(doc => doc.issueIds.includes(id)).length;
+    for (const candidate of pool) {
+      if (remaining <= 0 || chosen.size >= opts.max) break;
+      if (!candidate.issueIds.includes(id) || chosen.has(candidate)) continue;
+      chosen.add(candidate);
+      remaining -= 1;
     }
   }
   for (const c of pool) {
-    if (chosen.length >= opts.max) break;
-    if (!chosen.includes(c)) chosen.push(c);
+    if (chosen.size >= opts.max) break;
+    chosen.add(c);
   }
-  return chosen.sort((a, b) => b.priority - a.priority);
+  const started = new Set(initial);
+  return [...initial, ...pool.filter(candidate => chosen.has(candidate) && !started.has(candidate))];
 }
