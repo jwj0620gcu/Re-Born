@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
 import { SOFT_BTN } from "@/components/ui/outlineButton";
 import ScanMaskPreview from "./ScanMaskPreview";
 import PdfMaskPreview, { type ScanBoxes } from "./PdfMaskPreview";
-import { applyMasks, makeManualMasks, type Mask } from "@/lib/deid";
+import { applyMasks, makeManualMasks, makeSpotMask, undoEdit, type ManualEdit, type Mask } from "@/lib/deid";
 
 interface DeidStepProps {
   rawText: string;
@@ -38,6 +38,8 @@ export default function DeidStep({
   const [term, setTerm] = useState("");
   const [notFound, setNotFound] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
+  /** 직접 가린 것 되돌리기(Ctrl/Cmd+Z) 기록 — 이 화면을 떠나면 사라진다 */
+  const [history, setHistory] = useState<ManualEdit[]>([]);
   // 미리보기는 글자 PDF + 스캔본을 한 뷰어에서 넘겨 본다 (배열을 고정해야 다시 불러오지 않는다)
   const previewFiles = useMemo(() => [...pdfFiles, ...scanFiles], [pdfFiles, scanFiles]);
   const hasPdf = previewFiles.length > 0;
@@ -60,6 +62,7 @@ export default function DeidStep({
   function toggle(id: string) {
     setMasks(masks.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m)));
   }
+  /** 입력 칸: 문서 전체에서 그 글자를 가린다 */
   function addManual() {
     const found = makeManualMasks(term, rawText).filter((m) => m.count > 0);
     if (!found.length) {
@@ -67,13 +70,38 @@ export default function DeidStep({
       setNotFound(term.trim());
       return;
     }
-    const added = found.filter((m) => !masks.some((x) => x.id === m.id));
-    if (added.length) setMasks([...masks, ...added]);
+    addMasks(found);
+    setTerm("");
+  }
+  /** 직접 가린 것을 목록에 넣고 되돌리기 기록에 남긴다 (입력 칸·미리보기에서 고른 자리 공용) */
+  function addMasks(found: Mask[]) {
+    const added = found.filter((m, i) => !masks.some((x) => x.id === m.id) && found.findIndex((f) => f.id === m.id) === i);
+    if (added.length) {
+      setMasks([...masks, ...added]);
+      setHistory((h) => [...h, { maskIds: added.map((m) => m.id) }]);
+    }
     // 직접 추가한 항목은 바로 체크 표시
     setRevealed((prev) => new Set([...prev, ...found.map((m) => m.id)]));
     setNotFound(null);
-    setTerm("");
   }
+
+  // Ctrl/Cmd+Z: 직접 가린 것을 하나씩 되돌린다. 입력 칸에 커서가 있으면 브라우저 기본 되돌리기에 맡긴다
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const last = history.at(-1);
+      if (!last) return;
+      e.preventDefault();
+      const out = undoEdit(last, masks, scanBoxes ?? new Map());
+      setHistory(history.slice(0, -1));
+      if (out.masks !== masks) setMasks(out.masks);
+      if (out.boxes !== scanBoxes) setScanBoxes?.(out.boxes);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [history, masks, scanBoxes, setMasks, setScanBoxes]);
 
   // 스캔 애니메이션 → 목록 체크 동기화
   const onRunStart = () => setRevealed(new Set());
@@ -119,7 +147,7 @@ export default function DeidStep({
             />
             <button
               type="button"
-              onClick={addManual}
+              onClick={() => addManual()}
               disabled={!term.trim()}
               className={SOFT_BTN}
             >
@@ -213,6 +241,9 @@ export default function DeidStep({
               onRunStart={onRunStart}
               onReveal={onReveal}
               onDone={onDone}
+              // 미리보기에서 고른 자리는 그 한 곳만 — rawText에서 못 찾으면 조용히 무시
+              onPickSpots={(spots) => addMasks(spots.flatMap((p) => makeSpotMask(p.term, p.nth, rawText) ?? []))}
+              onBoxAdd={(file, pageNo, box) => setHistory((h) => [...h, { file, pageNo, box }])}
             />
           ) : (
             <ScanMaskPreview rawText={rawText} masks={masks} onRunStart={onRunStart} onDone={onDone} />
