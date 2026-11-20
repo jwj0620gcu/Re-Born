@@ -56,7 +56,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
       if (file.size > MAX_BYTES) {
         setItems((prev) => [
           ...prev,
-          { id, name: file.name, size: file.size, status: "error", pct: 0, text: "", reason: "파일이 25MB를 넘어요." },
+          { id, name: file.name, size: file.size, status: "error", pct: 0, text: "", reason: "파일이 25MB를 넘어요. 용량을 줄이거나 나눠서 다시 올려 주세요." },
         ]);
         continue;
       }
@@ -92,7 +92,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
           <strong>파일을 보내주세요!</strong>
         </>
       }
-      subtitle="사건 경위서, 상담 기록, 기존 서면 등 관련 자료를 올려주시면 내용을 정리하고 조사에 필요한 질문을 이어갈게요."
+      subtitle="사건 경위서, 상담 기록, 기존 서면 등을 올려 주세요. 개인정보는 먼저 가린 뒤에 정리하고, 부족한 내용은 질문으로 이어서 채워요."
     >
       <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4 text-left">
         {/* 드롭존 */}
@@ -144,7 +144,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
             </p>
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-[0.78rem] font-medium text-gray-500">
-            <span>지원 형식: PDF</span>
+            <span>지원 형식: PDF(글자 선택이 되는 파일)</span>
             <span>최대 크기: 25MB</span>
           </div>
         </div>
