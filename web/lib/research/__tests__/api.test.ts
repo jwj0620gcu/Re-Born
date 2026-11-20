@@ -50,4 +50,26 @@ describe("화면 상태", () => {
     expect(s.cards.map((c) => c.id)).toEqual(["b"]);
     expect(s.status).toBe("done");
   });
+
+  it("같은 문서의 공식 주소로 갱신돼도 확인 수준과 발행기관을 한 행에 유지한다", () => {
+    let state = reduce(undefined as unknown as ResearchState, { type: "start" });
+    state = reduce(state, { type: "event", e: { type: "doc", row: {
+      key: "euaa.europa.eu/report.pdf", url: "https://euaa.europa.eu/report.pdf", title: "Report",
+      publisher: "EUAA", issueIds: ["1"], seriesId: "euaa", docId: null, level: { kind: "found" },
+    } } });
+    state = reduce(state, { type: "event", e: { type: "doc", row: {
+      key: "euaa.europa.eu/report.pdf", url: "https://www.euaa.europa.eu/report.pdf", title: "Report",
+      issueIds: ["1", "2"], seriesId: "euaa", docId: "doc", level: { kind: "read", pct: 6 },
+    } } });
+    expect(state.docs).toHaveLength(1);
+    expect(state.docs[0]).toMatchObject({ publisher: "EUAA", issueIds: ["1", "2"], url: "https://www.euaa.europa.eu/report.pdf", level: { kind: "read", pct: 6 } });
+  });
+
+  it("조사를 중지해도 수신한 근거 카드는 유지한다", () => {
+    let state = reduce(undefined as unknown as ResearchState, { type: "start" });
+    state = reduce(state, { type: "event", e: { type: "card", card: card("already-read") } });
+    state = reduce(state, { type: "stop" });
+    expect(state.status).toBe("stopped");
+    expect(state.cards.map(value => value.id)).toEqual(["already-read"]);
+  });
 });

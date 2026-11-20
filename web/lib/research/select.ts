@@ -1,3 +1,4 @@
+import { evidenceIdentity } from "./evidenceIdentity";
 /**
  * ⑧ 의미검색 → ⑨ 문단 선택 → ⑩ 번역 → ⑪ 근거 카드(게이트).
  *
@@ -11,7 +12,7 @@
 import { cosine, embed, structured, type LlmConfig } from "./openai";
 import { sourceLinks } from "./links";
 import { invalidAssessmentKeys, validity } from "./score";
-import { coveredYearFromUrl, periodYears, publisherForUrl, tierForUrl } from "./sources";
+import { AGGREGATORS, coveredYearFromUrl, domainMatches, domainOf, periodYears, publisherForUrl, tierForUrl } from "./sources";
 import type { Assessment, CollectedDoc, DocMeta, EvidenceCard, Paragraph } from "./types";
 
 /** 의미검색 순위에 넣을 문단: 소제목·아주 짧은 조각은 빼되, 인용 후보 문맥으로는 보여 준다 */
@@ -434,13 +435,14 @@ export function buildCards(
 
 /** 3.I4 쟁점 안에서 같은 원문을 다른 URL로 받은 카드(게재본 등)를 하나로: 원 발행처 쪽을 남긴다 */
 export function dedupeAcrossDocs(cards: readonly EvidenceCard[]): EvidenceCard[] {
-  const key = (c: EvidenceCard) => `${c.issueId}::${c.original.map((o) => o.text.toLowerCase().replace(/\W+/g, "")).join("|").slice(0, 400)}`;
   const best = new Map<string, EvidenceCard>();
-  for (const c of cards) {
-    const k = key(c);
-    const prev = best.get(k);
-    const isCopy = (x: EvidenceCard) => /ecoi\.net|refworld\.org|reliefweb\.int/.test(x.finalUrl);
-    if (!prev || (isCopy(prev) && !isCopy(c)) || (isCopy(prev) === isCopy(c) && c.pct > prev.pct)) best.set(k, c);
+  const isCopy = (card: EvidenceCard) => AGGREGATORS.some(domain => domainMatches(domainOf(card.finalUrl), domain));
+  for (const card of cards) {
+    const key = evidenceIdentity(card);
+    const previous = best.get(key);
+    if (!previous || (isCopy(previous) && !isCopy(card)) || (isCopy(previous) === isCopy(card) && card.pct > previous.pct)) {
+      best.set(key, card);
+    }
   }
-  return cards.filter((c) => best.get(key(c)) === c);
+  return [...best.values()];
 }

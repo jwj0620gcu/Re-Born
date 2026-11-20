@@ -125,8 +125,12 @@ export type DocLevel =
   | { kind: "read"; pct: number };
 
 export interface DocRow {
+  /** 동일 문서 주소 별칭에 공통인 표시 키 */
+  key?: string;
   url: string;
   title: string;
+  publisher?: string | null;
+  published?: string | null;
   issueIds: string[];
   seriesId: string | null;
   docId: string | null;

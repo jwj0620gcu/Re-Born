@@ -6,7 +6,7 @@
  * (score.test.ts가 coi.py 표와 대조한다).
  * 합계 최대 100. 변호사 판정(동등/부분/무관)으로 보정하기 전까지는 "근거 적합도 추정치"다 — 난민 인정 가능성이 아니다.
  */
-import type { Assessment, ScorePart } from "./types";
+import type { Assessment, EvidenceCard, ScorePart } from "./types";
 
 type Weighted = Exclude<keyof Assessment, "stance">;
 
@@ -151,4 +151,21 @@ export function pctTone(pct: number) {
   if (pct <= 70) return { label: "보통", badge: "bg-yellow-50 text-yellow-800 ring-yellow-300", bar: "bg-yellow-400" };
   if (pct <= 89) return { label: "높음", badge: "bg-lime-50 text-lime-800 ring-lime-300", bar: "bg-lime-500" };
   return { label: "매우 높음", badge: "bg-green-50 text-green-800 ring-green-300", bar: "bg-green-600" };
+}
+
+
+/** 각 쟁점의 직접 뒷받침과 관련 제한 근거를 먼저 보여 준다. */
+export function orderForReview(cards: readonly EvidenceCard[]): EvidenceCard[] {
+  const byFit = [...cards].sort((a, b) =>
+    ASSESS.issue_fit[b.assessment.issue_fit] - ASSESS.issue_fit[a.assessment.issue_fit] || b.pct - a.pct,
+  );
+  const first = new Map<string, EvidenceCard>();
+  for (const card of byFit) {
+    const { issue_fit, stance } = card.assessment;
+    if (issue_fit !== "direct" && !(issue_fit === "partial" && stance === "limits")) continue;
+    const key = `${card.issueId}:${stance}`;
+    if (!first.has(key)) first.set(key, card);
+  }
+  const leading = new Set(first.values());
+  return [...leading, ...byFit.filter(card => !leading.has(card))];
 }

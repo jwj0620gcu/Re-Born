@@ -7,7 +7,7 @@ import type { DocRow, EvidenceCard, IssueSupport, ResearchEvent, ResearchInput, 
 export type StageStatus = "wait" | "run" | "done";
 
 export interface ResearchState {
-  status: "idle" | "running" | "done" | "error";
+  status: "idle" | "running" | "done" | "error" | "stopped";
   stages: Record<"plan" | "discover" | "collect", { status: StageStatus; detail?: string }>;
   plans: Record<string, { caseTypes: string[]; queries: string[]; editions: string[] }>;
   docs: DocRow[];
@@ -30,12 +30,13 @@ const INITIAL: ResearchState = {
   elapsedMs: null,
 };
 
-type Action = { type: "start" } | { type: "event"; e: ResearchEvent } | { type: "fail"; code: string; message: string };
+type Action = { type: "start" } | { type: "stop" } | { type: "event"; e: ResearchEvent } | { type: "fail"; code: string; message: string };
 
 const STAGE_KEY: Partial<Record<Stage, keyof ResearchState["stages"]>> = { plan: "plan", discover: "discover", collect: "collect" };
 
 export function reduce(s: ResearchState, a: Action): ResearchState {
   if (a.type === "start") return { ...INITIAL, status: "running" };
+  if (a.type === "stop") return s.status === "running" ? { ...s, status: "stopped" } : s;
   if (a.type === "fail") return { ...s, status: "error", error: { code: a.code, message: a.message } };
   const e = a.e;
   switch (e.type) {
@@ -47,8 +48,8 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
     case "plan":
       return { ...s, plans: { ...s.plans, [e.issueId]: { caseTypes: e.caseTypes, queries: e.queries, editions: e.editions } } };
     case "doc": {
-      const i = s.docs.findIndex((d) => d.url === e.row.url);
-      const docs = i === -1 ? [...s.docs, e.row] : s.docs.map((d, k) => (k === i ? e.row : d));
+      const i = s.docs.findIndex(d => (d.key ?? d.url) === (e.row.key ?? e.row.url));
+      const docs = i === -1 ? [...s.docs, e.row] : s.docs.map((d, k) => (k === i ? { ...d, ...e.row } : d));
       return { ...s, docs };
     }
     case "card":
@@ -60,9 +61,9 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
     case "error":
       return { ...s, error: { code: e.code, message: e.message } };
     case "done": {
-      // 게재본 중복 제거 결과로 최종 정리 (keptIds가 비어 있고 카드가 없으면 그대로)
+      // 최종 목록에는 중복 제거를 통과한 카드만 남긴다.
       const kept = new Set(e.keptIds);
-      const cards = e.keptIds.length > 0 ? s.cards.filter((c) => kept.has(c.id)) : s.cards;
+      const cards = kept.size === 0 && s.error ? s.cards : s.cards.filter((c) => kept.has(c.id));
       return { ...s, cards, status: s.error && cards.length === 0 ? "error" : "done", elapsedMs: e.elapsedMs };
     }
   }
@@ -110,6 +111,7 @@ export function useResearch(input: ResearchInput | null) {
     try {
       for (;;) {
         const { done, value } = await reader.read();
+        if (ctrl.signal.aborted) return;
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const { events, rest } = parseNdjsonChunk(buffer);
@@ -134,5 +136,10 @@ export function useResearch(input: ResearchInput | null) {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  return { state, start };
+  const stop = useCallback(() => {
+    abortRef.current?.abort();
+    dispatch({ type: "stop" });
+  }, []);
+
+  return { state, start, stop };
 }

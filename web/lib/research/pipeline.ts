@@ -7,7 +7,7 @@
  */
 import { chooseForCollection, discover as discoverDefault, type Candidate } from "./discover";
 import { researchCollector } from "./collector";
-import { docIdFor, type FetchResult } from "./fetchDoc";
+import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
 import { PdfTooLongError, extractParagraphs, looksLikeErrorPage } from "./extract";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
@@ -133,8 +133,11 @@ async function runInner(
   const now = opts.now ?? new Date();
   const rows = new Map<string, DocRow>();
   const pushRowRaw = (row: DocRow) => {
-    rows.set(row.url, row);
-    emit({ type: "doc", row });
+    const key = canonUrl(row.url);
+    const previous = rows.get(key);
+    const next = { ...previous, ...row, key, issueIds: [...new Set([...(previous?.issueIds ?? []), ...row.issueIds])] };
+    rows.set(key, next);
+    emit({ type: "doc", row: next });
   };
   const pushRow = pushRowRaw;
 
@@ -173,7 +176,10 @@ async function runInner(
   const { candidates, failedBatches } = await deps.discover(discoverCfg, plan, (found, done, total) => {
     emit({ type: "log", message: `웹 검색 ${done}/${total}묶음 · 후보 ${found.length}건` });
     for (const c of found) {
-      if (!rows.has(c.url)) pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "found" } });
+      const previous = rows.get(canonUrl(c.url));
+      if (!previous || c.issueIds.some(id => !previous.issueIds.includes(id))) {
+        pushRow({ url: c.url, title: c.title, publisher: publisherForUrl(c.url), issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "found" } });
+      }
     }
   });
   if (failedBatches > 0) emit({ type: "log", message: `웹 검색 ${failedBatches}묶음 실패·시간 초과 — 끝난 묶음의 후보로 진행` });
@@ -272,6 +278,8 @@ async function runInner(
     const viewed = new Set<number>();
     const byId = new Map(paragraphs.map((p) => [p.paraId, p.text]));
     let title = doc.meta.title;
+    let publisher = doc.meta.publisher;
+    let published = doc.meta.published;
     let selectionFailure = "문단 선별 실패";
     // 쟁점별 완료분은 다음 요청이 중단되더라도 최종 카드 목록에 남긴다.
     await pool(batches, 2, async ({ shown, issues: batchIssues }) => {
@@ -291,6 +299,8 @@ async function runInner(
       const shownText = shown.map((id) => byId.get(id) ?? "").join("\n");
       const meta = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: c.title });
       title = meta.title ?? title;
+      publisher = meta.publisher ?? publisher;
+      published = meta.published ?? published;
       const { cards, rejected } = buildCards({ ...doc, meta }, shown, judgement, batchIssues.map((i) => i.issueId), {
         period: input.period,
         regionEn: plan.regionEn,
@@ -306,7 +316,7 @@ async function runInner(
     });
     if (viewed.size === 0) return fail("select", selectionFailure);
     const pct = Math.round((viewed.size * 100) / paragraphs.length);
-    pushRow({ url: c.url, title: title ?? c.title, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
+    pushRow({ url: c.url, title: title ?? c.title, publisher, published, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
     return true;
   }
 

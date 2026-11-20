@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildCards, constrainAssessment, dedupeAcrossDocs, judgeDocument, selectionBatches, shownSet, verifyMeta, type RawJudgement } from "../select";
+import { orderForReview } from "../score";
 import type { Assessment, CollectedDoc, Paragraph } from "../types";
 
 const NOW = new Date("2026-11-18T00:00:00Z");
@@ -233,4 +234,26 @@ describe("게재본 중복 제거", () => {
     const copy = { ...cards[0], id: "copy", finalUrl: "https://www.ecoi.net/en/document/1.html", pct: 99 };
     expect(dedupeAcrossDocs([copy, cards[0]]).map((c) => c.id)).toEqual([cards[0].id]);
   });
+});
+
+
+it("복제본만 합치고, 같은 문장으로 시작하더라도 뒤에 다른 맥락이 있으면 남긴다", () => {
+  const { cards: [card] } = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel()] }, ["1"], ctx);
+  const lead = "The source discusses the issue in detail. ".repeat(20);
+  const orig = (tail: string) => [{ ...card.original[0], text: lead + tail }];
+  const a = { ...card, id: "a", original: orig("First finding.") };
+  const b = { ...card, id: "b", original: orig("Different qualifying finding.") };
+  const mirror = { ...a, id: "copy", finalUrl: "https://ecoi.net/sample.pdf" };
+  expect(dedupeAcrossDocs([a, a, b, mirror]).map(c => c.id)).toEqual(["a", "b"]);
+});
+
+it("각 쟁점의 직접 근거와 관련 제한 근거를 백그라운드보다 먼저 제시한다", () => {
+  const { cards: [card] } = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel()] }, ["1"], ctx);
+  const first = { ...card, id: "first", pct: 90 };
+  const second = { ...card, id: "second", pct: 80 };
+  const otherIssue = { ...card, id: "other", issueId: "2", pct: 70 };
+  const qualifying = { ...card, id: "qualification", pct: 60, assessment: { ...A, issue_fit: "partial", stance: "limits" } } as const;
+  const background = { ...card, id: "background", pct: 99, assessment: { ...A, issue_fit: "background", stance: "limits" } } as const;
+  expect(orderForReview([background, second, otherIssue, qualifying, first]).map(c => c.id))
+    .toEqual(["first", "other", "qualification", "second", "background"]);
 });
