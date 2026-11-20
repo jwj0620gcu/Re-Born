@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildEvidenceZip, buildExhibitZip, buildSubmissionDraft, numberExhibits } from "@/components/research/evidencePackage";
+import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, buildSubmissionDraft, numberExhibits } from "@/components/research/evidencePackage";
 import { checkSubmissionMetadata, withSubmissionCorrection } from "../submissionMetadata";
 import type { EvidenceCard } from "../types";
 
@@ -145,5 +145,73 @@ describe("갑호증 ZIP", () => {
       ["갑 제2호증", "missing"], ["갑 제1호증", "mismatch"],
     ]);
     expect(result).not.toHaveProperty("blob");
+  });
+});
+
+describe("증거설명서 초안", () => {
+  const sourceBytes = new TextEncoder().encode("<p>First source</p>");
+  const otherBytes = new TextEncoder().encode("<p>Second source</p>");
+  const sha256 = createHash("sha256").update(sourceBytes).digest("hex");
+  const otherDigest = createHash("sha256").update(otherBytes).digest("hex");
+  const first = {
+    card: { ...card, sha256, kind: "html" as const, meta: { ...card.meta, title: "A & B <Report>", published: "2019" } },
+    issueLabel: "1. 과거 쟁점",
+    judgment: "equivalent" as const,
+  };
+  const second = {
+    card: { ...first.card, issueId: "2", id: "d:2:3", relevance: "제도와 집행의 차이", limits: "전국 일반화 어려움",
+      assessment: { ...first.card.assessment, stance: "limits" as const } },
+    issueLabel: "2. 귀국 위험",
+    judgment: "partial" as const,
+  };
+  const other = {
+    card: { ...first.card, id: "other:3:3", issueId: "3", sha256: otherDigest, meta: { ...first.card.meta, title: "Other report" } },
+    issueLabel: "3. 다른 쟁점",
+    judgment: null,
+  };
+
+  it("원문당 한 행에 쟁점·발췌 위치·판정을 모으고 지정한 입증취지만 보완한다", async () => {
+    const inputs = [second, first, other];
+    const [row] = buildEvidenceStatementRows(inputs, {});
+    expect(row.issues.map(issue => issue.issueLabel)).toEqual([first.issueLabel, second.issueLabel]);
+    const key = row.issues[1].entries[0].key;
+    const edits = { [key]: "<공개 자료> & 검토값\n두 번째 줄" };
+    const rows = buildEvidenceStatementRows(inputs, edits);
+    expect(rows.map(r => r.label)).toEqual(["갑 제1호증", "갑 제2호증"]);
+    expect(rows[0].issues[0].entries[0].purpose).toBe(first.card.relevance);
+    expect(rows[0].issues[1].entries[0]).toMatchObject({ purpose: edits[key], limits: second.card.limits });
+    const result = buildEvidenceStatement(inputs, edits, new Date("2026-11-20T09:00:00"));
+    expect(result.status).toBe("download");
+    if (result.status !== "download") return;
+    expect(result.filename).toBe("COI_증거설명서_초안_20261120.html");
+    const html = await result.blob.text();
+    expect(html.match(/<th scope="row">/g)).toHaveLength(2);
+    for (const value of ["A &amp; B &lt;Report&gt;", "&lt;공개 자료&gt; &amp; 검토값\n두 번째 줄", "판정 부분", "불리·한정 근거", "전국 일반화 어려움"]) {
+      expect(html).toContain(value);
+    }
+  });
+
+  it("채택을 취소한 뒤 세 산출물에서 남은 원문 번호가 같고 취소한 입증취지는 빠진다", async () => {
+    const [row] = buildEvidenceStatementRows([first, second, other], {});
+    const edits = { [row.issues[0].entries[0].key]: "채택 취소한 문구" };
+    const statement = buildEvidenceStatement([other], edits);
+    const draft = buildSubmissionDraft([other], {});
+    const zip = await buildExhibitZip([other], { [otherDigest]: new Blob([otherBytes]) });
+    if (statement.status !== "download" || draft.status !== "download" || zip.status !== "download") {
+      throw new Error("expected all three downloads");
+    }
+    for (const blob of [statement.blob, draft.blob, zip.blob]) {
+      const contents = await blob.text();
+      expect(contents).toContain("갑 제1호증");
+      expect(contents).toContain(other.card.meta.title);
+      expect(contents).not.toContain("갑 제2호증");
+      expect(contents).not.toContain("채택 취소한 문구");
+    }
+  });
+
+  it("채택 근거가 없거나 입증취지가 비어 있으면 파일을 만들지 않는다", () => {
+    expect(buildEvidenceStatement([], {})).toEqual({ status: "empty" });
+    const [row] = buildEvidenceStatementRows([first], {});
+    expect(buildEvidenceStatement([first], { [row.issues[0].entries[0].key]: "   " })).toEqual({ status: "incomplete" });
   });
 });
