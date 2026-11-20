@@ -63,7 +63,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
       setItems((prev) => [...prev, { id, name: file.name, size: file.size, status: "reading", pct: 0, text: "", file }]);
       const res = await readFileText(file, (pct) => patch(id, { pct }));
       if (res.supported) patch(id, { status: "ready", pct: 100, text: res.text });
-      else patch(id, { status: "error", reason: res.reason ?? "이 파일은 처리할 수 없어요." });
+      else patch(id, { status: "error", reason: res.reason ?? "이 파일을 읽지 못했어요. 글자를 선택할 수 있는 PDF인지 확인하고 다시 올려 주세요." });
     }
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { joinTextItemsWithSpans, maskPattern, type Mask } from "@/lib/deid";
+import { joinTextItemsWithSpans, maskDoneText, maskPattern, type Mask } from "@/lib/deid";
 
 interface PdfMaskPreviewProps {
   files: File[];
@@ -237,7 +237,7 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
   if (failed) {
     return (
       <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 p-4 text-center text-[0.85rem] text-amber-700">
-        문서를 이미지로 표시할 수 없어요. 그래도 왼쪽 목록의 개인정보는 비식별되어 전송됩니다.
+        문서를 이미지로 표시할 수 없어요. 그래도 자동으로 가린 항목은 비식별되어 전송돼요. 놓친 곳이 있을 수 있으니 ‘더 가릴 항목 입력’에서 확인해 주세요.
       </div>
     );
   }
@@ -252,12 +252,12 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
                 <path d="m20 6-11 11-5-5" />
               </svg>
             </span>
-            마스킹 완료! 개인정보가 들어있는 <span className="text-brand-blue">{maskCount}곳</span>을 지웠어요!
+            {maskDoneText(maskCount)}
           </p>
         ) : (
           <p className="inline-flex items-center gap-2 text-[1.1rem] font-extrabold tracking-[-0.02em] text-[#415178]">
             <span className="size-2.5 animate-pulse rounded-full bg-brand-blue" />
-            개인정보를 지우는 중…
+            개인정보를 가리는 중…
           </p>
         )}
       </div>
