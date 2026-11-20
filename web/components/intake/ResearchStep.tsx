@@ -5,12 +5,14 @@ import StepShell from "./StepShell";
 import type { Judgment } from "@/components/research/EvidenceCard";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
-import { buildEvidenceZip } from "@/components/research/evidencePackage";
+import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPanel";
+import { buildEvidenceZip, buildSubmissionDraft } from "@/components/research/evidencePackage";
 import { useResearch } from "@/components/research/useResearch";
 import { researchIssues } from "@/lib/caseConditions";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
+import { withSubmissionCorrection, checkSubmissionMetadata, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import { MAX_ISSUES } from "@/lib/research/researchApi";
-import type { DocRow, ResearchInput } from "@/lib/research/types";
+import type { DocRow, EvidenceCard, ResearchInput } from "@/lib/research/types";
 import { downloadBlob } from "@/lib/zip";
 
 type WorkspaceView = "progress" | "review";
@@ -37,6 +39,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const [adopted, setAdopted] = useState<Set<string>>(new Set());
   const [judgments, setJudgments] = useState<Partial<Record<string, Judgment>>>({});
   const [downloadMessage, setDownloadMessage] = useState("");
+  const [corrections, setCorrections] = useState<Record<string, SubmissionCorrection>>({});
   const [pending, setPending] = useState<PendingAction | null>(null);
   const workspaceRef = useRef<HTMLElement>(null);
 
@@ -53,6 +56,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const reviewedCount = new Set([...identities.values()].filter(key => judgments[key])).size;
   const selectedByEvidence = new Map(state.cards.filter(card => adoptedIds.has(card.id)).map(card => [identities.get(card.id), card]));
   const adoptedCards = [...selectedByEvidence.values()];
+  const submissionCards = adoptedCards.map(card => withSubmissionCorrection(card, corrections[card.sha256]));
+  const hasCorrections = adoptedCards.some(card => corrections[card.sha256]);
   const reviewedIssues = input?.issues.map((item, index) => ({ id: item.id, text: issues[index] ?? item.text })) ?? [];
   const status = running ? "조사 중" : state.status === "stopped" ? "조사 중지" : state.error ? (state.cards.length ? "조사 일부 완료" : "조사 실패") : "조사 완료";
   const hasChoices = reviewedCount > 0 || adoptedCards.length > 0;
@@ -75,6 +80,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     setSource(null);
     setAdopted(new Set());
     setJudgments({});
+    setCorrections({});
     setDownloadMessage("");
     navigate("progress");
     void start();
@@ -109,13 +115,45 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     });
   }
 
-  function exportCards() {
-    if (adoptedCards.length === 0) return;
-    const items = adoptedCards.map(card => ({
+  function packageItems(cards: readonly EvidenceCard[]) {
+    return cards.map(card => ({
       card,
       issueLabel: `${card.issueId}. ${exportIssues[Number(card.issueId) - 1] ?? ""}`,
       judgment: displayedJudgments[card.id] ?? null,
     }));
+  }
+
+  function correctMetadata(card: EvidenceCard, correction: SubmissionCorrection): boolean {
+    const checked = checkSubmissionMetadata([withSubmissionCorrection(card, correction)]);
+    if (checked.status !== "ready") return false;
+    setCorrections(current => ({ ...current, [card.sha256]: { ...current[card.sha256], ...correction } }));
+    setDownloadMessage("");
+    return true;
+  }
+
+  function resetCorrections() {
+    const hashes = new Set(adoptedCards.map(card => card.sha256));
+    setCorrections(current => Object.fromEntries(Object.entries(current).filter(([hash]) => !hashes.has(hash))));
+    setDownloadMessage("");
+  }
+
+  function downloadDraft() {
+    const draft = buildSubmissionDraft(packageItems(adoptedCards), corrections);
+    if (draft.status !== "download") {
+      setDownloadMessage("채택 근거의 준비서면 필수 정보를 확인해 주세요.");
+      return;
+    }
+    try {
+      downloadBlob(draft.blob, draft.filename);
+      setDownloadMessage("준비서면 초벌을 내려받았습니다.");
+    } catch {
+      setDownloadMessage("준비서면 초벌을 다운로드하지 못했습니다. 다시 시도해 주세요.");
+    }
+  }
+
+  function exportCards() {
+    if (adoptedCards.length === 0) return;
+    const items = packageItems(adoptedCards);
     try {
       const { blob, filename } = buildEvidenceZip(items, exportIssues);
       downloadBlob(blob, filename);
@@ -203,6 +241,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           <EvidenceReview key={source?.docId ?? "all-documents"} cards={state.cards} issues={reviewedIssues} support={state.support}
             active={view === "review"} running={running} source={source} adopted={adoptedIds} judgments={displayedJudgments} onClearSource={() => setSource(null)}
             onToggle={toggle} onJudge={judge} />
+          <SubmissionMetadataPanel cards={submissionCards} hasCorrections={hasCorrections}
+            onCorrect={correctMetadata} onReset={resetCorrections} onDownload={downloadDraft} />
         </div>
       </section>
 

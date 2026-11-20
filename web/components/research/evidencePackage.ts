@@ -1,4 +1,5 @@
 import { createZip, type ZipEntry } from "@/lib/zip";
+import { checkSubmissionMetadata, SUBMISSION_FIELD_LABELS, withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import type { EvidenceCard } from "@/lib/research/types";
 import { JUDGMENT_LABEL, locationText, type Judgment } from "./EvidenceCard";
 
@@ -77,4 +78,43 @@ export function buildEvidenceZip(items: PackageItem[], issues: string[], when = 
   ];
 
   return { blob: createZip(entries, when), filename: `COI_근거문단_${ymd(when)}.zip` };
+}
+
+/** 채택 근거의 원문과 한계를 쟁점별로 배열한 변호사 검토용 초벌. */
+export function buildSubmissionDraft(
+  originalItems: readonly PackageItem[],
+  corrections: Readonly<Record<string, SubmissionCorrection>>,
+  when = new Date(),
+) {
+  const items = originalItems.map(item => ({ ...item, card: withSubmissionCorrection(item.card, corrections[item.card.sha256]) }));
+  const check = checkSubmissionMetadata(items.map(item => item.card));
+  if (check.status !== "ready") return check;
+
+  const byIssue = new Map<string, string[]>();
+  items.forEach((item, index) => {
+    const entries = byIssue.get(item.issueLabel) ?? [];
+    const confirmed = (["title", "publisher", "published"] as const)
+      .filter(field => item.card.meta[field] !== originalItems[index].card.meta[field])
+      .map(field => SUBMISSION_FIELD_LABELS[field]);
+    entries.push([block(item, index + 1), ...(confirmed.length ? [`원문 대조 보완 항목: ${confirmed.join(", ")}`] : [])].join("\n"));
+    byIssue.set(item.issueLabel, entries);
+  });
+  const sections = [...byIssue].flatMap(([issue, entries]) => [
+    issue,
+    "[사건 사실 및 이 쟁점에 관한 주장 작성]",
+    "",
+    "채택 근거와 검토 메모",
+    ...entries.flatMap(entry => [entry, ""]),
+  ]);
+  const text = [
+    "준비서면 초벌",
+    "변호사 검토용 · 사건 사실, 주장 및 정식 호증 번호는 검토 후 작성",
+    "",
+    ...sections,
+  ].join("\n");
+  return {
+    status: "download" as const,
+    blob: new Blob(["\uFEFF", text], { type: "text/plain;charset=utf-8" }),
+    filename: `COI_준비서면_초벌_${ymd(when)}.txt`,
+  };
 }
