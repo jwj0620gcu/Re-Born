@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { joinTextItemsWithSpans, maskDoneText, maskPattern, type Mask } from "@/lib/deid";
+import { joinTextItemsWithSpans, maskDoneText, maskPattern, readFileText, type Mask } from "@/lib/deid";
+import { Line, buildSegments } from "./ScanMaskPreview";
 
 /** 스캔 쪽 위에 사용자가 끌어서 그린 가림 상자 (쪽 크기 대비 %) */
 export interface ScanBox {
@@ -47,6 +48,8 @@ interface Page {
   file: number; // files 인덱스
   pageNo: number; // 1부터
   scan: boolean;
+  /** docx·hwpx — 쪽 이미지 없이 글자만 보여 주는 '글자 문서' 한 쪽 */
+  textDoc?: boolean;
   aspect: number; // height / width
   text: string; // joinTextItems로 이어 붙인 페이지 텍스트
   items: ItemBox[];
@@ -72,6 +75,15 @@ export function itemMaskIds(page: Pick<Page, "text" | "items">, masks: Mask[]): 
   }
   return ids;
 }
+
+/** 글자 문서 쪽에서 가린 마스킹 id — itemMaskIds와 같은 규칙(활성·2글자 이상·같은 패턴) */
+export function textMaskIds(text: string, masks: Mask[]): string[] {
+  return masks
+    .filter((m) => m.enabled && m.original && m.original.trim().length >= 2 && maskPattern(m, "i").test(text))
+    .map((m) => m.id);
+}
+
+const isPdfFile = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 
 /**
  * 미리보기 양옆의 큰 페이지 넘김 화살표. 넘길 장이 있으면 주요 버튼과 같은 파랑, 없으면 회색·비활성.
@@ -151,13 +163,21 @@ export default function PdfMaskPreview({
 
         const out: Page[] = [];
         for (const [fi, file] of files.entries()) {
+          if (!isPdfFile(file)) {
+            // docx·hwpx: 브라우저에서 글자만 다시 읽는다(서버로 보내지 않음)
+            const res = await readFileText(file);
+            if (cancelled) return;
+            if (res.supported) out.push({ file: fi, pageNo: 1, scan: false, textDoc: true, aspect: 1, text: res.text, items: [] });
+            continue;
+          }
           const data = await file.arrayBuffer();
           const doc = await pdfjs.getDocument({ data }).promise;
           if (cancelled) {
             void doc.destroy();
             return;
           }
-          docs.push(doc);
+          // files 인덱스에 맞춰 둔다 — 글자 문서 자리는 비어 있다
+          docs[fi] = doc;
           const scan = scanFiles.includes(file);
           for (let p = 1; p <= doc.numPages; p++) {
             const page = await doc.getPage(p);
@@ -298,6 +318,14 @@ export default function PdfMaskPreview({
     // 애니메이션 밖 쪽의 항목은 onDone에서 한꺼번에 체크된다
     const earliest = new Map<string, number>();
     run.forEach((pg, pi) => {
+      if (pg.textDoc) {
+        // 글자 문서는 좌표가 없으니 쪽 가운데쯤에서 체크한다
+        const t = pi * PAGE_MS + PAGE_MS / 2;
+        for (const id of textMaskIds(pg.text, masksRef.current)) {
+          if (!earliest.has(id) || t < earliest.get(id)!) earliest.set(id, t);
+        }
+        return;
+      }
       const ids = itemMaskIds(pg, masksRef.current);
       for (const [ii, it] of pg.items.entries()) {
         const id = ids[ii];
@@ -325,7 +353,19 @@ export default function PdfMaskPreview({
 
   const pageMaskIds = useMemo(() => pages.map((pg) => itemMaskIds(pg, masks)), [pages, masks]);
   // "N곳" = 미리보기에서 가린 활성 마스킹 수(박스 조각 수가 아님) — 목록의 활성 항목 수와 맞춘다
-  const maskCount = useMemo(() => new Set(pageMaskIds.flat().filter(Boolean)).size, [pageMaskIds]);
+  // 글자 문서 쪽까지 합쳐 전체 문서 기준으로 센다
+  const maskCount = useMemo(
+    () => new Set(pages.flatMap((pg, pi) => (pg.textDoc ? textMaskIds(pg.text, masks) : pageMaskIds[pi]).filter(Boolean))).size,
+    [pages, pageMaskIds, masks],
+  );
+  // 지금 보는 글자 문서 쪽의 줄 조각 (ScanMaskPreview와 같은 방식)
+  const textLines = useMemo(() => {
+    const pg = pages[pageIdx];
+    if (!pg?.textDoc) return [];
+    const active = masks.filter((m) => m.enabled && m.original);
+    const lenByPh = new Map(active.map((m) => [m.placeholder, m.original.length]));
+    return pg.text.replace(/\r/g, "").split("\n").map((l) => buildSegments(l, active, lenByPh));
+  }, [pages, pageIdx, masks]);
 
   if (loading) {
     return (
@@ -407,6 +447,7 @@ export default function PdfMaskPreview({
             페이지 <span className="font-bold text-white">{pageIdx + 1}</span>
             <span className="text-gray-400"> / {pages.length}</span>
             {pages[pageIdx]?.scan && <span className="text-gray-400"> · 스캔 문서</span>}
+            {pages[pageIdx]?.textDoc && <span className="text-gray-400"> · 글자 문서</span>}
           </span>
           <button
             type="button"
@@ -424,6 +465,24 @@ export default function PdfMaskPreview({
           {(() => {
             const pg = pages[pageIdx];
             if (!pg) return null;
+            // 글자 문서: 쪽 이미지·끌어서 가리기 없이 글자 위에 가림을 얹는다
+            if (pg.textDoc) {
+              return (
+                <div key={pageIdx} className="scan-page relative w-full select-none overflow-hidden bg-white px-5 py-4 text-[0.8rem] text-gray-700">
+                  <div aria-hidden>
+                    {textLines.map((segs, li) => (
+                      <Line key={li} segs={segs} redacted={false} />
+                    ))}
+                  </div>
+                  <div className={done ? "pointer-events-none absolute inset-0 px-5 py-4" : "scan-redact pointer-events-none absolute inset-0 px-5 py-4"}>
+                    {textLines.map((segs, li) => (
+                      <Line key={li} segs={segs} redacted />
+                    ))}
+                  </div>
+                  {!done && <span aria-hidden className="scan-beam pointer-events-none absolute inset-x-0" />}
+                </div>
+              );
+            }
             return (
               <div
                 key={pageIdx}

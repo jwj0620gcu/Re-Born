@@ -8,6 +8,8 @@
  *   찾지 못한 값은 추측하지 않고 비운다 → 호출부에서 '확인 필요'로 표시.
  */
 
+import { docxText, hwpxText } from "./docText";
+
 export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "생년월일", "여권번호", "사업자번호", "사건번호", "주소", "기타"] as const;
 
 export type MaskType = (typeof MASK_TYPES)[number];
@@ -611,16 +613,35 @@ async function readPdfText(
   }
 }
 
+export const DOC_UNREADABLE = "이 문서를 읽지 못했어요. 암호를 풀거나 PDF로 저장해 올려 주세요.";
+
+/** hwpx·docx: 브라우저 안에서 ZIP을 풀어 글자만 꺼낸다. 원본·푼 내용은 서버로 보내지 않는다 */
+async function readZipDocText(file: File, ext: "docx" | "hwpx"): Promise<ReadResult> {
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const text = ext === "docx" ? await docxText(buf) : await hwpxText(buf);
+    if (text.replace(/\s/g, "")) return { supported: true, text };
+  } catch (err) {
+    // 원인 파악용 (파일 이름·내용은 남기지 않음)
+    console.warn("[readZipDocText] 문서 읽기 실패:", err);
+  }
+  return { supported: false, text: "", reason: DOC_UNREADABLE };
+}
+
 export async function readFileText(
   file: File,
   onProgress?: (pct: number) => void,
 ): Promise<ReadResult> {
   if (isPdf(file)) return readPdfText(file, onProgress);
+  const ext = (file.name.split(".").pop() ?? "").toLowerCase();
+  if (ext === "docx" || ext === "hwpx") return readZipDocText(file, ext);
+  if (ext === "hwp")
+    return { supported: false, text: "", reason: "예전 한글 형식(hwp)은 아직 읽지 못해요. 한글에서 hwpx나 PDF로 저장해 올려 주세요." };
   // 사진·스캔 이미지는 OCR 없이는 글자를 읽을 수 없다
   if (file.type.startsWith("image/")) return { supported: false, text: "", reason: SCAN_REASON };
   return {
     supported: false,
     text: "",
-    reason: "지금은 PDF 파일만 받아요. PDF로 저장해 올려 주세요.",
+    reason: "지금은 PDF·HWPX·DOCX 파일만 받아요. 이 형식 중 하나로 저장해 올려 주세요.",
   };
 }
