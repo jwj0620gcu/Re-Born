@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { canStartResearch, DEFAULT_ISSUE, interviewProgress, researchIssues, type ConditionAnswer } from "@/lib/caseConditions";
-import { checkAnswer, displayAnswer, endsWithUnknowns, screenLlmQuestion } from "@/lib/interviewCheck";
+import {
+  buildCaseConditions,
+  canStartResearch,
+  DEFAULT_ISSUE,
+  interviewProgress,
+  researchIssues,
+  type ConditionAnswer,
+} from "@/lib/caseConditions";
+import {
+  checkAnswer,
+  displayAnswer,
+  endsWithUnknowns,
+  ISSUE_EXAMPLES,
+  isUnknownAnswer,
+  mentionsRegion,
+  QUICK_COUNTRIES,
+  quickReplies,
+  screenLlmQuestion,
+} from "@/lib/interviewCheck";
 
 // 가짜 데이터만 쓴다
 describe("연속 모름", () => {
@@ -42,6 +59,34 @@ describe("안내 문구", () => {
   it("모든 질문 종류가 모름을 받는다 (모름 버튼 노출 조건)", () => {
     for (const k of ["country", "region", "time", "persecution", "profile", "issue", "confirm", "open"] as const)
       expect(checkAnswer(k, "모름").ok).toBe(true);
+  });
+});
+
+describe("빠른 답변 칩", () => {
+  it("‘모르겠습니다’는 모름으로 인식한다", () => {
+    expect(isUnknownAnswer("모르겠습니다")).toBe(true);
+  });
+  it("국가 칩은 국가·국가+지역 질문을 통과한다", () => {
+    for (const c of QUICK_COUNTRIES) {
+      expect(checkAnswer("country", c).ok).toBe(true);
+      expect(checkAnswer("countryRegion", c).ok).toBe(true);
+    }
+  });
+  it("국가 칩은 지역으로 잡히지 않는다 (‘인도’의 ‘도’ 포함)", () => {
+    for (const c of QUICK_COUNTRIES) expect(mentionsRegion(c)).toBe(false);
+  });
+  it("쟁점 칩은 쟁점 질문을 통과하고 쟁점으로 정리된다", () => {
+    for (const s of ISSUE_EXAMPLES) {
+      expect(checkAnswer("issue", s).ok).toBe(true);
+      expect(buildCaseConditions(null, [{ kind: "issue", a: s }]).issues).toContain(s);
+    }
+  });
+  it("질문 종류별 칩 목록", () => {
+    expect(quickReplies("country")).toEqual(QUICK_COUNTRIES);
+    expect(quickReplies("countryRegion")).toEqual(QUICK_COUNTRIES);
+    expect(quickReplies("issue")).toEqual(ISSUE_EXAMPLES);
+    for (const k of ["region", "time", "persecution", "profile", "confirm", "open"] as const)
+      expect(quickReplies(k)).toEqual([]);
   });
 });
 
