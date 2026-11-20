@@ -38,7 +38,7 @@ const CASE_KEYWORDS: Record<CaseType, RegExp> = {
   gender: /여성|강제\s*결혼|조혼|가정\s*폭력|할례|성폭력|성폭행|명예\s*살인|인신매매|gender|domestic violence|forced marriage|fgm|female genital/i,
   journalist: /기자|언론인|블로거|언론\s*활동|journalist|blogger|media worker/i,
   minority: /소수\s*민족|민족|부족|소수\s*집단|무국적|ethnic|minority|tribe|stateless|rohingya|로힝야|쿠르드|kurd/i,
-  conflict: /분쟁|무장|반군|내전|테러|징집|강제\s*징병|갱|마피아|민병대|conflict|armed|militia|insurgen|gang|conscription|terror/i,
+  conflict: /분쟁|무장|반군|내전|테러|국가\s*복무|징집|강제\s*징병|갱|마피아|민병대|conflict|armed|militia|insurgen|gang|conscription|national service|draft evasion|terror/i,
   protection: /국가\s*보호|경찰|사법|불처벌|보호\s*(의사|능력)|국내\s*(피신|이주|이전)|내부\s*(이주|피신)|거주\s*이전|state protection|internal (flight|relocation)|police|impunity/i,
   return: /귀국|귀환|송환|돌아가|공항|해외\s*체류|난민\s*신청\s*이력|return|deport|airport|failed asylum/i,
 };
@@ -163,8 +163,18 @@ export const SERIES: SourceSeries[] = [
     domains: ["euaa.europa.eu", "coi.euaa.europa.eu"],
     tier: "gov_io",
     rule: "topical",
-    template: 'EUAA country of origin information report {country} {topic}',
+    template: 'EUAA OR EASO country of origin information report {country} {topic}',
     caseTypes: ["conflict", "political", "minority", "protection", "return"],
+  },
+  {
+    id: "landinfo",
+    name: "노르웨이 Landinfo 국가정보보고서",
+    publisher: "Norwegian Country of Origin Information Centre (Landinfo)",
+    domains: ["landinfo.no"],
+    tier: "gov_io",
+    rule: "topical",
+    template: 'Landinfo {country} {topic} report English',
+    caseTypes: ["conflict", "return", "religion"],
   },
   {
     id: "dfat",
@@ -183,7 +193,7 @@ export const SERIES: SourceSeries[] = [
     domains: ["uscirf.gov"],
     tier: "gov_io",
     rule: "covers_prev",
-    template: 'USCIRF Annual Report {edition} {country}',
+    template: 'USCIRF {edition} Annual Report {country} country chapter',
     caseTypes: ["religion"],
   },
   {
@@ -227,6 +237,10 @@ export const SERIES: SourceSeries[] = [
     caseTypes: ["conflict", "political"],
   },
 ];
+
+export function seriesAppliesTo(series: SourceSeries, caseTypes: readonly CaseType[]): boolean {
+  return series.caseTypes === "all" || series.caseTypes.some(type => caseTypes.includes(type));
+}
 
 /** 게재본(발견·대체 수집용) — 원 발행처를 못 받을 때 쓴다 */
 export const AGGREGATORS = ["ecoi.net", "refworld.org", "reliefweb.int"];
@@ -385,10 +399,10 @@ export function editionTargets(opts: {
 }): EditionTarget[] {
   const thisYear = (opts.now ?? new Date()).getUTCFullYear();
   const latestCovered = thisYear - 1;
-  const baseYears = [...new Set([...periodYears(opts.period), latestCovered])].filter((y) => y <= latestCovered).sort();
-  const wanted = SERIES.filter(
-    (s) => s.caseTypes === "all" || s.caseTypes.some((t) => opts.caseTypes.includes(t)),
-  );
+  const historical = periodYears(opts.period);
+  const [first, last = first] = historical;
+  const baseYears = [...new Set([...historical, latestCovered])].filter(y => y <= latestCovered).sort();
+  const wanted = SERIES.filter(series => seriesAppliesTo(series, opts.caseTypes));
   const out: EditionTarget[] = [];
   for (const s of wanted) {
     if (s.rule === "topical") {
@@ -399,11 +413,16 @@ export function editionTargets(opts: {
         edition: null,
         covers: baseYears[0] ?? null,
         label,
-        query: fill(s.template, opts.country, "", opts.topic),
+        query: fill(s.template, opts.country, "", opts.topic)
+          + (first ? ` covering ${first === last ? first : `${first} to ${last}`}` : ""),
       });
       continue;
     }
-    for (const y of baseYears) {
+    // 전문 연례보고서는 짧은 사건 기간의 중간 연도도 찾는다.
+    const years = s.caseTypes !== "all" && last > first && last - first <= 4
+      ? [...new Set([...baseYears, ...Array.from({ length: last - first - 1 }, (_, i) => first + i + 1)])].filter(y => y <= latestCovered).sort()
+      : baseYears;
+    for (const y of years) {
       const edition = editionFor(s.rule, y);
       // 최신판이 아직 안 나왔을 수 있다: 판 연도가 올해를 넘으면 건너뛴다
       if (edition > thisYear) continue;
@@ -441,8 +460,12 @@ export function coveredYearFromUrl(url: string, title: string): number | null {
   } catch {
     return null;
   }
-  const m = `${path} ${title}`.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/);
+  // 파일 저장 폴더의 업로드 월보다 판을 명시한 제목과 경로가 우선한다.
+  const editionInTitle = title.match(/\b((?:19|20)\d{2})\s+(?:annual report|country reports on human rights practices|report on international religious freedom)\b/i)
+    ?? title.match(/\b(?:annual report|world report|freedom in the world)\s+((?:19|20)\d{2})\b/i);
+  const reportPath = path.replace(/\/(?:19|20)\d{2}-\d{2}(?=\/)/g, "");
+  const m = editionInTitle ?? `${reportPath} ${title}`.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/);
   if (!m) return null;
-  const y = Number(m[0]);
+  const y = Number(m[1] ?? m[0]);
   return series.rule === "covers_prev" ? y - 1 : y;
 }

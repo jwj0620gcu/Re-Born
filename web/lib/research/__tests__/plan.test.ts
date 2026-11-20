@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { chooseForCollection, mergeCandidates, planQueries, prioritize, type Candidate } from "../discover";
+import { describe, expect, it, vi } from "vitest";
+import { chooseForCollection, discover, mergeCandidates, planQueries, prioritize, type Candidate } from "../discover";
 import { parsePlan, safeQuery, type ResearchPlan } from "../plan";
 
 const NOW = new Date("2026-11-18T00:00:00Z");
@@ -41,6 +41,16 @@ describe("발견 후보 정리·우선순위", () => {
     ]);
     expect(m).toHaveLength(1);
     expect(m[0].issueIds).toEqual(["1", "2"]);
+  });
+
+  it("EUAA PDF 별칭을 합쳐도 검색에서 확인한 공식 호스트와 쟁점 양쪽을 보존한다", () => {
+    const alias = cand("https://euaa.europa.eu/sites/default/files/report.pdf", { issueIds: ["1"] });
+    const official = cand("https://www.euaa.europa.eu/sites/default/files/report.pdf", { issueIds: ["2"] });
+    for (const order of [[alias, official], [official, alias]]) {
+      const [result] = mergeCandidates(order);
+      expect(result.url).toBe(official.url);
+      expect(result.issueIds.slice().sort()).toEqual(["1", "2"]);
+    }
   });
 
   it("요청한 연도판이 다른 연도판보다 앞선다 (판본 불일치 방지)", () => {
@@ -94,11 +104,34 @@ describe("발견 후보 정리·우선순위", () => {
     expect(chooseForCollection([page], ctx).map((c) => c.url)).toEqual([page.url]);
   });
 
+  it("요청 시기에 든 EASO PDF 중 마감 시기에 가까운 자료를 먼저 시도한다", () => {
+    const older = cand("https://www.euaa.europa.eu/sites/default/files/publications/COI-%20Eritrea-Dec2016_LR.pdf",
+      { title: "Eritrea: National Service and Illegal Exit", seriesId: "euaa" });
+    const later = cand("https://www.euaa.europa.eu/sites/default/files/publications/2019_EASO_COI_Eritrea_National_service_exit_and_return.pdf",
+      { title: "Eritrea: National Service, Exit, and Return", seriesId: "euaa" });
+    const ctx = { max: 1, perIssueMin: 1, periodText: "2016~2019", countryEn: "Eritrea", now: NOW };
+    expect(chooseForCollection([older, later], ctx).map(c => c.url)).toEqual([later.url]);
+    expect(chooseForCollection([later, older], { ...ctx, periodText: "2016" }).map(c => c.url)).toEqual([older.url]);
+  });
+
   it("국무부 종교자유보고서와 인권보고서를 다른 시리즈로 본다 (같은 해 판끼리 중복 제거되지 않게)", () => {
     const hr = cand("https://2017-2021.state.gov/reports/2018-country-reports-on-human-rights-practices/sampleland/", { seriesId: "usdos_hr" });
     const irf = cand("https://2021-2025.state.gov/reports/2018-report-on-international-religious-freedom/sampleland/", { seriesId: "usdos_irf" });
     const chosen = chooseForCollection([hr, irf], { max: 5, perIssueMin: 0, periodText: "2018", countryEn: "Sampleland", now: NOW });
     expect(chosen.map((c) => c.url).sort()).toEqual([hr.url, irf.url].sort());
+  });
+
+  it("공통 보고서가 상위여도 쟁점 전용 문서는 초기 수집 순서에 한 건씩 배정한다", () => {
+    const general = cand("https://www.state.gov/reports/2019-country-reports-on-human-rights-practices/sampleland/",
+      { title: "2019 Country Reports on Human Rights Practices: Sampleland", issueIds: ["1", "2"] });
+    const religion = cand("https://landinfo.no/asset/1/1/religion.pdf",
+      { title: "Sampleland religious practice", issueIds: ["1"] });
+    const protests = cand("https://irb-cisr.gc.ca/en/country-information/rir/Pages/index.aspx?doc=1",
+      { title: "Sampleland arrests at protests", issueIds: ["2"] });
+    const ctx = { max: 3, perIssueMin: 1, periodText: "2019", countryEn: "Sampleland", now: NOW };
+    expect(chooseForCollection([general, religion, protests], ctx).slice(0, 2).map(doc => doc.url))
+      .toEqual([religion.url, protests.url]);
+    expect(chooseForCollection([general, religion, protests], { ...ctx, perIssueMin: 0 })[0].url).toBe(general.url);
   });
 
   it("종교 사건이면 종교자유보고서가, 제목이 쟁점 핵심어와 맞는 문서가 앞선다", () => {
@@ -125,4 +158,51 @@ describe("발견 후보 정리·우선순위", () => {
     expect(qs[0].issueIds).toEqual(["1", "2"]);
     expect(qs[1].issueIds).toEqual(["1", "2"]);
   });
+});
+
+
+it("앞쪽 검색 묶음에서 쟁점별 전문 기관을 번갈아 다루고 연도판을 맞는 쟁점에만 붙인다", () => {
+  const plan: ResearchPlan = {
+    countryEn: "Iran", regionEn: null,
+    editions: [
+      { seriesId: "usdos_hr", seriesName: "Human Rights", edition: 2018, covers: 2018, label: "HR", query: "2018 Human Rights Annual Report Iran" },
+      { seriesId: "uscirf", seriesName: "USCIRF", edition: 2019, covers: 2018, label: "USCIRF", query: "USCIRF 2019 Iran" },
+    ],
+    issues: [
+      { issueId: "1", issueText: "x", englishIssue: "x", topic: "religion", caseTypes: ["religion"],
+        queries: [{ text: "Landinfo religion Iran", kind: "edition", seriesId: "landinfo" }] },
+      { issueId: "2", issueText: "y", englishIssue: "y", topic: "protests", caseTypes: ["political"],
+        queries: [{ text: "EUAA protests Iran", kind: "edition", seriesId: "euaa" }] },
+    ],
+  };
+  const queries = planQueries(plan);
+  expect(queries.map(q => [q.seriesId, q.issueIds])).toEqual([
+    ["landinfo", ["1"]], ["euaa", ["2"]], ["uscirf", ["1"]], ["usdos_hr", ["1", "2"]],
+  ]);
+});
+
+it("전문 연례보고서 검색에서 확인된 다른 판을 해당 연도판으로 수집하지 않는다", async () => {
+  const right = "https://www.uscirf.gov/sites/default/files/2020-01/Tier1_IRAN_2019.pdf";
+  const wrong = "https://www.uscirf.gov/sites/default/files/2021-04/Iran_AR2021.pdf";
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    output: [
+      { type: "web_search_call", action: { sources: [{ url: right }, { url: wrong }] } },
+      { type: "message", content: [{ type: "output_text", text: JSON.stringify({ docs: [
+        { url: wrong, title: "2021 Annual Report Iran", query_no: 1 },
+        { url: right, title: "2019 Annual Report Iran", query_no: 1 },
+      ] }) }] },
+    ],
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const plan: ResearchPlan = {
+      countryEn: "Iran", regionEn: null,
+      editions: [{ seriesId: "uscirf", seriesName: "USCIRF", edition: 2019, covers: 2018, label: "USCIRF", query: "USCIRF 2019 Iran" }],
+      issues: [{ issueId: "1", issueText: "x", englishIssue: "x", topic: "religion", caseTypes: ["religion"], queries: [] }],
+    };
+    const result = await discover({ apiKey: "mock", model: "mock", embeddingModel: "mock" }, plan);
+    expect(result.candidates.map(c => [c.url, c.targetCovers, c.verified])).toEqual([[right, 2018, true]]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

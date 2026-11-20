@@ -5,7 +5,7 @@
  *
  * 외부 호출(LLM·웹)은 deps로 주입해 테스트에서 바꿀 수 있게 한다.
  */
-import { chooseForCollection, discover as discoverDefault, type Candidate } from "./discover";
+import { chooseForCollection, discover as discoverDefault, planQueries, type Candidate } from "./discover";
 import { researchCollector } from "./collector";
 import { docIdFor, type FetchResult } from "./fetchDoc";
 import { PdfTooLongError, extractParagraphs, looksLikeErrorPage } from "./extract";
@@ -148,13 +148,14 @@ async function runInner(
     emit({ type: "error", code: "plan_failed", message: "검색 계획을 만들지 못했어요. 국가·쟁점을 확인해 주세요." });
     throw e;
   }
+  const plannedQueries = new Map(planQueries(plan).map(query => [query.text.toLowerCase(), query]));
   for (const ip of plan.issues) {
     emit({
       type: "plan",
       issueId: ip.issueId,
       caseTypes: ip.caseTypes.map((t) => CASE_TYPE_LABEL[t]),
       queries: ip.queries.map((q) => q.text),
-      editions: plan.editions.map((e) => e.label),
+      editions: plan.editions.filter(e => plannedQueries.get(e.query.toLowerCase())?.issueIds.includes(ip.issueId)).map(e => e.label),
     });
   }
   emit({
