@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { orderForReview } from "@/lib/research/score";
+import { QUIET_BTN } from "@/components/ui/outlineButton";
 import type { EvidenceCard as Card, IssueSupport } from "@/lib/research/types";
 import EvidenceCard, { FIT_LABEL, JUDGMENT_LABEL, locationText, type Judgment } from "./EvidenceCard";
 
@@ -129,7 +130,7 @@ export default function EvidenceReview({
         <div role="group" aria-label="근거 종류" className="flex flex-wrap gap-2 border-t border-gray-100 px-4 py-3 sm:px-5">
           {FILTERS.map(item => (
             <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => { setFilter(item.id); setPage(0); }}
-              className={`rounded-lg border px-2.5 py-2 text-xs font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${filter === item.id ? "border-secondary-200 bg-secondary-50 text-secondary-800" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"}`}>
+              className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue ${filter === item.id ? "border-brand-blue bg-brand-blue text-white" : "border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900"}`}>
               {item.label} <span className="ml-1 font-mono tabular-nums">{counts[item.id]}</span>
             </button>
           ))}
@@ -191,8 +192,8 @@ export default function EvidenceReview({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3">
               <p className="min-w-0 flex-1 break-keep text-sm leading-relaxed text-gray-800"><strong className="mr-2 text-secondary-800">쟁점 {selected.issueId}</strong>{issueDetail?.text}</p>
               <div className="flex shrink-0 gap-1 text-sm">
-                <button type="button" disabled={index === 0} onClick={() => changeCard(index - 1)} className="rounded-md border border-gray-200 px-2.5 py-1.5 font-bold text-gray-700 hover:bg-gray-50 disabled:text-gray-500">이전 근거</button>
-                <button type="button" disabled={index + 1 >= visible.length} onClick={() => changeCard(index + 1)} className="rounded-md border border-gray-200 px-2.5 py-1.5 font-bold text-gray-700 hover:bg-gray-50 disabled:text-gray-500">다음 근거</button>
+                <button type="button" disabled={index === 0} onClick={() => changeCard(index - 1)} className={QUIET_BTN}>이전 근거</button>
+                <button type="button" disabled={index + 1 >= visible.length} onClick={() => changeCard(index + 1)} className={QUIET_BTN}>다음 근거</button>
               </div>
             </div>
             <EvidenceCard card={selected} adopted={adopted.has(selected.id)} judgment={judgments[selected.id] ?? null}

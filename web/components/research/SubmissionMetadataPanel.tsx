@@ -6,6 +6,7 @@ import {
   SUBMISSION_FIELD_LABELS,
   type SubmissionCorrection,
 } from "@/lib/research/submissionMetadata";
+import { PRIMARY_SM_BTN, SOFT_BTN } from "@/components/ui/outlineButton";
 import type { EvidenceCard } from "@/lib/research/types";
 import { locationText } from "./EvidenceCard";
 
@@ -38,7 +39,7 @@ function CorrectionForm({ fields, onSave }: {
           이 카드의 원문에서 입력값을 확인했습니다.
         </label>
         {error && <p role="alert" className="text-sm text-primary-deep">{error}</p>}
-        <button type="submit" className="rounded border border-secondary-200 px-2.5 py-1.5 text-sm font-bold text-secondary-700">확인값 적용</button>
+        <button type="submit" className={SOFT_BTN}>확인값 적용</button>
       </form>
     </details>
   );
@@ -88,7 +89,7 @@ export default function SubmissionMetadataPanel({ cards, hasCorrections, blocked
       {children}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="button" onClick={onDownload} disabled={blocked || metadata.status !== "ready"}
-          className="rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 disabled:bg-gray-200 disabled:text-gray-600">
+          className={PRIMARY_SM_BTN}>
           준비서면 Word 초안 내려받기
         </button>
         {hasCorrections && <button type="button" onClick={onReset} className="text-sm font-bold text-gray-700 underline">서면용 확인값 지우기</button>}

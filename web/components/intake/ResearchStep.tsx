@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import StepShell from "./StepShell";
-import { SOFT_BTN } from "@/components/ui/outlineButton";
+import { PRIMARY_SM_BTN, QUIET_BTN, SOFT_BTN } from "@/components/ui/outlineButton";
 import type { Judgment } from "@/components/research/EvidenceCard";
 import ExhibitPackagePanel from "@/components/research/ExhibitPackagePanel";
 import EvidenceStatementPanel from "@/components/research/EvidenceStatementPanel";
@@ -240,7 +240,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
               {running && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-brand-blue" />}
               {status}{state.elapsedMs !== null && state.elapsedMs > 0 ? ` · ${Math.round(state.elapsedMs / 1000)}초` : ""}
             </span>
-            {state.status === "running" && <button type="button" onClick={stop} className="cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-bold text-gray-600 transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-brand-blue">조사 중지</button>}
+            {state.status === "running" && <button type="button" onClick={stop} className={QUIET_BTN}>조사 중지</button>}
             {!running && (state.error || state.status === "stopped") && <button type="button" onClick={() => askToLeave("restart")} className={SOFT_BTN}>다시 조사하기</button>}
           </div>
         </header>
@@ -265,8 +265,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           <section aria-label="조사 종료 확인" className="mt-4 rounded-xl border border-primary-lighter bg-primary-lightest px-4 py-3 text-sm leading-relaxed text-primary-deep">
             <p className="break-keep">{pending === "restart" ? "새로 조사하면 현재 카드의 판정과 채택이 초기화됩니다." : "쟁점 확정으로 돌아가면 현재 조사가 종료됩니다."}{adoptedCards.length > 0 ? " 채택한 근거는 먼저 내보낼 수 있습니다." : ""}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" onClick={() => setPending(null)} className="rounded-md border border-gray-300 bg-white px-3 py-1.5 font-bold text-gray-800">계속 검토</button>
-              <button type="button" onClick={pending === "restart" ? restart : onBack} className="rounded-md bg-gray-900 px-3 py-1.5 font-bold text-white">{pending === "restart" ? "새로 조사" : "쟁점 확정으로 이동"}</button>
+              <button type="button" onClick={() => setPending(null)} className={QUIET_BTN}>계속 검토</button>
+              <button type="button" onClick={pending === "restart" ? restart : onBack} className={`${PRIMARY_SM_BTN} !py-1.5`}>{pending === "restart" ? "새로 조사" : "쟁점 확정으로 이동"}</button>
             </div>
           </section>
         )}
@@ -301,7 +301,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             <p role="status" className="mt-1 text-xs text-gray-600">{downloadMessage || "발췌·번역·출처·해시를 ZIP으로 저장합니다."}</p>
           </div>
           <button type="button" disabled={adoptedCards.length === 0} onClick={exportCards}
-            className="rounded-lg bg-secondary-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-200 disabled:text-gray-600">
+            className={PRIMARY_SM_BTN}>
             채택 근거 내보내기
           </button>
         </div>

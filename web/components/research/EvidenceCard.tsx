@@ -3,9 +3,16 @@
 import { useId, useRef, useState } from "react";
 import { pctTone } from "@/lib/research/score";
 import type { EvidenceCard as Card } from "@/lib/research/types";
+import { QUIET_BTN, SOFT_BTN } from "@/components/ui/outlineButton";
 
 export type Judgment = "equivalent" | "partial" | "irrelevant";
 export const JUDGMENT_LABEL: Record<Judgment, string> = { equivalent: "동등", partial: "부분", irrelevant: "무관" };
+/** 판정 색(DESIGN.md): 동등 초록 · 부분 노랑 · 무관 빨강. 색은 표시용이고 판정은 변호사만 한다 */
+const JUDGMENT_TONE: Record<Judgment, { on: string; off: string }> = {
+  equivalent: { on: "border-emerald-600 bg-emerald-600 text-white", off: "hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800" },
+  partial: { on: "border-amber-400 bg-amber-300 text-amber-950", off: "hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800" },
+  irrelevant: { on: "border-red-600 bg-red-600 text-white", off: "hover:border-red-300 hover:bg-red-50 hover:text-red-700" },
+};
 
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
@@ -83,7 +90,7 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
             <p className="mt-1 break-keep text-sm font-bold text-gray-700">{m.publisher ?? "발행기관 미확인"}</p>
           </div>
           <a href={primaryLink} target="_blank" rel="noopener noreferrer"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-secondary-200 px-3 py-2 text-sm font-bold text-secondary-700 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700">
+            className={`${SOFT_BTN} inline-flex shrink-0 items-center gap-1.5`}>
             {card.links.pdfPage && card.original[0]?.page ? `PDF ${card.original[0].page}쪽 열기` : "원문 열기"}
             <ExternalIcon />
           </a>
@@ -112,7 +119,7 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
           <div role="group" aria-label="원문과 번역 표시" className="flex flex-wrap gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1">
             {READING_MODES.map(item => (
               <button type="button" key={item.id} aria-pressed={mode === item.id} onClick={() => setMode(item.id)}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${mode === item.id ? "bg-secondary-700 text-white" : "text-gray-700 hover:bg-white"}`}>{item.label}</button>
+                className={`cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${mode === item.id ? "bg-white text-brand-blue shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>{item.label}</button>
             ))}
           </div>
         </div>
@@ -152,8 +159,8 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
               <p>확인일 {fmtDate(card.accessedAt)}{card.collectionMethod === "scrapling_http" ? " · 자동 수집" : ""}</p>
               <p><strong>SHA-256</strong> <code className="select-all break-all text-gray-900">{card.sha256}</code></p>
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => void copy(card.sha256, "해시를 복사했습니다.")} className="rounded border border-gray-300 px-2 py-1 font-bold text-secondary-700 hover:bg-secondary-50">해시 복사</button>
-                <button type="button" onClick={copySource} className="rounded border border-gray-300 px-2 py-1 font-bold text-secondary-700 hover:bg-secondary-50">출처 정보 복사</button>
+                <button type="button" onClick={() => void copy(card.sha256, "해시를 복사했습니다.")} className={`${QUIET_BTN} !text-xs`}>해시 복사</button>
+                <button type="button" onClick={copySource} className={`${QUIET_BTN} !text-xs`}>출처 정보 복사</button>
                 <span role="status">{copyFeedback?.cardId === card.id ? copyFeedback.message : ""}</span>
               </div>
               {card.links.pdfPage && <a href={card.links.source} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-bold text-secondary-700 hover:underline">PDF 전체 열기 <ExternalIcon /></a>}
@@ -185,12 +192,12 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
           <div className="flex gap-1.5">
             {(Object.keys(JUDGMENT_LABEL) as Judgment[]).map(value => (
               <button key={value} type="button" aria-pressed={judgment === value} onClick={() => onJudge(judgment === value ? null : value)}
-                className={`rounded-lg border px-3 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${judgment === value ? "border-secondary-700 bg-secondary-700 text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100"}`}>{JUDGMENT_LABEL[value]}</button>
+                className={`cursor-pointer rounded-lg border px-4 py-2 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue ${judgment === value ? JUDGMENT_TONE[value].on : `border-gray-200 bg-white text-gray-700 ${JUDGMENT_TONE[value].off}`}`}>{JUDGMENT_LABEL[value]}</button>
             ))}
           </div>
         </fieldset>
-        <label className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-secondary-700 ${adopted ? "border-secondary-700 bg-secondary-700 text-white" : "border-secondary-300 bg-white text-secondary-800 hover:bg-secondary-50"}`}>
-          <input type="checkbox" checked={adopted} disabled={judgment === "irrelevant"} onChange={onToggle} className="size-4 accent-secondary-700" />
+        <label className={`flex items-center gap-2 rounded-xl border-[1.5px] px-4 py-2.5 text-sm font-bold transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-blue ${judgment === "irrelevant" ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400" : adopted ? "cursor-pointer border-brand-blue bg-brand-blue text-white shadow-[0_10px_26px_-12px_rgb(37_99_235/0.7)]" : "cursor-pointer border-brand-blue bg-white text-brand-blue hover:bg-secondary-50"}`}>
+          <input type="checkbox" checked={adopted} disabled={judgment === "irrelevant"} onChange={onToggle} className="size-4 accent-white" />
           근거 채택
         </label>
         {judgment === "irrelevant" && <p className="mt-1 text-xs text-gray-600">무관 판정을 바꾸면 다시 채택할 수 있습니다.</p>}

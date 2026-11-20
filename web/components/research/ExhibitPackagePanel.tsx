@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { downloadBlob } from "@/lib/zip";
+import { PRIMARY_SM_BTN } from "@/components/ui/outlineButton";
 import { buildExhibitZip, numberExhibits, type ExhibitNumbering, type ExhibitProblem, type PackageItem } from "./evidencePackage";
 
 export default function ExhibitPackagePanel({ items, originals, running, numbering }: {
@@ -56,7 +57,7 @@ export default function ExhibitPackagePanel({ items, originals, running, numberi
       </ul>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" disabled={running || missing || exporting} onClick={() => void exportExhibits()}
-          className="rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-200 disabled:text-gray-600">
+          className={PRIMARY_SM_BTN}>
           {exporting ? "원본 확인 중" : "갑호증 ZIP 내려받기"}
         </button>
         <p role="status" className="text-xs text-gray-700">
