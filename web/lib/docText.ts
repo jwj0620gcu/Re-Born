@@ -138,3 +138,214 @@ export async function hwpxText(buf: Uint8Array): Promise<string> {
   for (const name of order) parts.push(xmlText((await zip.read(name)) ?? "", "hp", ["hp:tab"], ["hp:lineBreak"]));
   return tidy(parts.join("\n\n"));
 }
+
+// ── 예전 한글(hwp, 한글 문서 파일 형식 5.0) ─────────────────────────────────
+// hwp는 CFB(OLE 복합 문서) 컨테이너 안에 FileHeader·BodyText/SectionN 스트림이 든다.
+
+/** 암호·배포용 hwp — 호출부가 형식별 안내 문구를 보여 준다 */
+export class HwpLockedError extends Error {
+  constructor(readonly kind: "password" | "distribution") {
+    super(`hwp ${kind}`);
+  }
+}
+
+const END_OF_CHAIN = 0xfffffffe;
+
+/** CFB를 열어 경로("BodyText/Section0")로 스트림을 읽는 함수와 저장소 하위 이름 목록을 돌려준다. 이상 값이면 던진다. */
+export function openCfb(buf: Uint8Array) {
+  const SIG = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+  if (buf.length < 512 || SIG.some((b, i) => buf[i] !== b)) throw new Error("not a cfb");
+  const shift = u16(buf, 0x1e);
+  if (shift !== 9 && shift !== 12) throw new Error("bad sector size");
+  const ssz = 1 << shift;
+  const nSectors = Math.floor(buf.length / ssz) - 1; // 헤더 뒤 온전한 섹터만
+  const sector = (n: number) => {
+    if (n >= nSectors) throw new Error("sector out of range");
+    return buf.subarray((n + 1) * ssz, (n + 2) * ssz);
+  };
+
+  // FAT 섹터 목록: 헤더의 DIFAT 109칸 + DIFAT 섹터 사슬
+  const fatSectors: number[] = [];
+  const nFat = u32(buf, 0x2c);
+  if (nFat > nSectors) throw new Error("bad fat count");
+  for (let i = 0; i < 109 && fatSectors.length < nFat; i++) fatSectors.push(u32(buf, 0x4c + i * 4));
+  for (let d = u32(buf, 0x44), hops = 0; fatSectors.length < nFat && d !== END_OF_CHAIN; hops++) {
+    if (hops > nSectors) throw new Error("difat loop");
+    const s = sector(d);
+    for (let i = 0; i < ssz / 4 - 1 && fatSectors.length < nFat; i++) fatSectors.push(u32(s, i * 4));
+    d = u32(s, ssz - 4);
+  }
+  const fat: number[] = [];
+  for (const f of fatSectors) {
+    const s = sector(f);
+    for (let i = 0; i < ssz; i += 4) fat.push(u32(s, i));
+  }
+
+  /** 사슬을 따라 섹터 번호를 모은다 — 길이를 표 크기로 묶어 순환 사슬에서 멈춘다 */
+  const chain = (start: number, table: number[]) => {
+    const out: number[] = [];
+    for (let n = start; n !== END_OF_CHAIN; n = table[n]) {
+      if (n >= table.length || out.length >= table.length) throw new Error("bad chain");
+      out.push(n);
+    }
+    return out;
+  };
+  const readChain = (start: number, size: number) => {
+    const out = new Uint8Array(size);
+    let o = 0;
+    for (const n of chain(start, fat)) {
+      if (o >= size) break;
+      const s = sector(n).subarray(0, size - o);
+      out.set(s, o);
+      o += s.length;
+    }
+    if (o < size) throw new Error("truncated stream");
+    return out;
+  };
+
+  // 디렉터리: 128바이트 항목들
+  const dirChain = chain(u32(buf, 0x30), fat);
+  type Dir = { name: string; type: number; left: number; right: number; child: number; start: number; size: number };
+  const dirs: Dir[] = [];
+  for (const n of dirChain) {
+    const s = sector(n);
+    for (let o = 0; o < ssz; o += 128) {
+      const nameLen = Math.min(u16(s, o + 0x40), 64);
+      let name = "";
+      for (let i = 0; i + 2 < nameLen; i += 2) name += String.fromCharCode(u16(s, o + i));
+      dirs.push({ name, type: s[o + 0x42], left: u32(s, o + 0x44), right: u32(s, o + 0x48), child: u32(s, o + 0x4c), start: u32(s, o + 0x74), size: u32(s, o + 0x78) });
+    }
+  }
+  const root = dirs[0];
+  if (!root || root.type !== 5) throw new Error("no root");
+
+  // 미니 스트림(작은 스트림을 64바이트 단위로 담는 곳)과 미니 FAT
+  const cutoff = u32(buf, 0x38);
+  const nMiniFat = u32(buf, 0x40);
+  if (nMiniFat > nSectors || root.size > buf.length) throw new Error("bad mini stream");
+  const miniFatBytes = nMiniFat ? readChain(u32(buf, 0x3c), nMiniFat * ssz) : new Uint8Array(0);
+  const miniFat: number[] = [];
+  for (let i = 0; i < miniFatBytes.length; i += 4) miniFat.push(u32(miniFatBytes, i));
+  let mini: Uint8Array | null = null;
+
+  /** 저장소 아래 항목(레드-블랙 트리를 훑는다). 방문 수를 항목 수로 묶어 순환을 막는다 */
+  const children = (storage: Dir) => {
+    const out: Dir[] = [];
+    const stack = [storage.child];
+    while (stack.length) {
+      const i = stack.pop()!;
+      if (i >= dirs.length) continue; // NOSTREAM(0xFFFFFFFF) 포함
+      if (out.length >= dirs.length) throw new Error("dir loop");
+      const d = dirs[i];
+      out.push(d);
+      stack.push(d.left, d.right);
+    }
+    return out;
+  };
+  const find = (path: string) => {
+    let cur: Dir | undefined = root;
+    for (const part of path.split("/")) cur = cur && children(cur).find((d) => d.name.toLowerCase() === part.toLowerCase());
+    return cur;
+  };
+
+  return {
+    /** 저장소 바로 아래 이름들 (없으면 빈 배열) */
+    list(path: string): string[] {
+      const d = find(path);
+      return d && d.type === 1 ? children(d).map((c) => c.name) : [];
+    },
+    read(path: string): Uint8Array | null {
+      const d = find(path);
+      if (!d || d.type !== 2) return null;
+      if (d.size > buf.length) throw new Error("stream too large");
+      if (d.size >= cutoff) return readChain(d.start, d.size);
+      mini ??= readChain(root.start, root.size);
+      const out = new Uint8Array(d.size);
+      let o = 0;
+      for (const n of chain(d.start, miniFat)) {
+        if (o >= d.size) break;
+        const s = mini.subarray(n * 64, n * 64 + Math.min(64, d.size - o));
+        if (s.length === 0) throw new Error("mini sector out of range");
+        out.set(s, o);
+        o += s.length;
+      }
+      if (o < d.size) throw new Error("truncated mini stream");
+      return out;
+    },
+  };
+}
+
+/** FileHeader 속성 비트: 0 압축, 1 암호, 2 배포용 */
+export function hwpHeader(h: Uint8Array) {
+  if (h.length < 40 || new TextDecoder().decode(h.subarray(0, 17)) !== "HWP Document File") throw new Error("not hwp");
+  const prop = u32(h, 36);
+  return { compressed: !!(prop & 1), password: !!(prop & 2), distribution: !!(prop & 4) };
+}
+
+const HWPTAG_PARA_TEXT = 67;
+
+/** 레코드(태그 10비트·레벨 10비트·크기 12비트, 크기 0xFFF면 다음 4바이트)를 따라가며 PARA_TEXT 글자만 모은다. 표 안 문단도 같은 줄기에 나온다 */
+export function hwpRecordsText(b: Uint8Array): string {
+  let out = "";
+  for (let p = 0; p < b.length; ) {
+    if (p + 4 > b.length) throw new Error("truncated record header");
+    const h = u32(b, p);
+    p += 4;
+    let size = h >>> 20;
+    if (size === 0xfff) {
+      if (p + 4 > b.length) throw new Error("truncated record header");
+      size = u32(b, p);
+      p += 4;
+    }
+    if (p + size > b.length) throw new Error("truncated record");
+    if ((h & 0x3ff) === HWPTAG_PARA_TEXT) {
+      let line = "";
+      for (let i = p; i + 1 < p + size; i += 2) {
+        const c = u16(b, i);
+        if (c >= 32) line += String.fromCharCode(c);
+        else if (c === 10 || c === 13) line += "\n";
+        else if (c === 30 || c === 31) line += " "; // 묶음 빈칸·고정폭 빈칸
+        else if (c === 0 || (c >= 24 && c <= 29)) continue; // 글자 하나 폭 제어
+        else {
+          if (c === 9) line += "\t";
+          i += 14; // 인라인·확장 제어: 8글자(16바이트) 폭
+        }
+      }
+      out += line.endsWith("\n") ? line : line + "\n";
+    }
+    p += size;
+  }
+  return out;
+}
+
+/** 한글은 deflate 뒤에 8바이트 꼬리(CRC32·원래 크기, gzip 꼬리 꼴)를 붙이기도 한다 — DecompressionStream은 이를 "trailing junk"로 던진다 */
+async function inflateHwp(raw: Uint8Array): Promise<Uint8Array> {
+  try {
+    return await inflateRaw(raw);
+  } catch (e) {
+    if (raw.length < 8) throw e;
+    const out = await inflateRaw(raw.subarray(0, raw.length - 8));
+    if (out.length !== u32(raw, raw.length - 4)) throw e;
+    return out;
+  }
+}
+
+export async function hwpText(buf: Uint8Array): Promise<string> {
+  const cfb = openCfb(buf);
+  const header = cfb.read("FileHeader");
+  if (!header) throw new Error("no FileHeader");
+  const { compressed, password, distribution } = hwpHeader(header);
+  if (password) throw new HwpLockedError("password");
+  if (distribution) throw new HwpLockedError("distribution");
+  const sections = cfb
+    .list("BodyText")
+    .filter((n) => /^Section\d+$/.test(n))
+    .sort((a, b) => Number(a.slice(7)) - Number(b.slice(7)));
+  if (sections.length === 0) throw new Error("no sections");
+  const parts: string[] = [];
+  for (const name of sections) {
+    const raw = cfb.read(`BodyText/${name}`)!;
+    parts.push(hwpRecordsText(compressed ? await inflateHwp(raw) : raw));
+  }
+  return tidy(parts.join("\n\n"));
+}

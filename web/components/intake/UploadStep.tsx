@@ -44,7 +44,7 @@ function FileBadge({ name }: { name: string }) {
   );
 }
 
-/** ① 파일 업로드(메인). PDF·HWPX·DOCX를 브라우저에서 읽어 리스트로 보여주고, 다 읽으면 '다음'으로 넘어간다. */
+/** ① 파일 업로드(메인). PDF·HWP·HWPX·DOCX를 브라우저에서 읽어 리스트로 보여주고, 다 읽으면 '다음'으로 넘어간다. */
 export default function UploadStep({ items, setItems, onText, onSkip }: UploadStepProps) {
   const [drag, setDrag] = useState(false);
   const pickRef = useRef<HTMLInputElement>(null);
@@ -66,7 +66,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
       setItems((prev) => [...prev, { id, name: file.name, size: file.size, status: "reading", pct: 0, text: "", file }]);
       const res = await readFileText(file, (pct) => patch(id, { pct }));
       if (res.supported) patch(id, { status: "ready", pct: 100, text: res.text, scan: res.scan });
-      else patch(id, { status: "error", reason: res.reason ?? "이 파일을 읽지 못했어요. 글자를 선택할 수 있는 PDF·HWPX·DOCX인지 확인하고 다시 올려 주세요." });
+      else patch(id, { status: "error", reason: res.reason ?? "이 파일을 읽지 못했어요. 글자를 선택할 수 있는 PDF·HWP·HWPX·DOCX인지 확인하고 다시 올려 주세요." });
     }
   }
 
@@ -148,7 +148,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
             </p>
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-[0.78rem] font-medium text-gray-500">
-            <span>지원 형식: PDF·HWPX·DOCX</span>
+            <span>지원 형식: PDF·HWP·HWPX·DOCX</span>
             <span>최대 크기: 25MB</span>
           </div>
         </div>
@@ -158,7 +158,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
           type="file"
           hidden
           multiple
-          accept=".pdf,application/pdf,.hwpx,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          accept=".pdf,application/pdf,.hwp,.hwpx,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           onChange={(e) => {
             addFiles(Array.from(e.target.files ?? []));
             e.target.value = "";
