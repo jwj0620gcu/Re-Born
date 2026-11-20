@@ -1,9 +1,9 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useState } from "react";
 import { pctTone } from "@/lib/research/score";
 import type { EvidenceCard as Card } from "@/lib/research/types";
-import { QUIET_BTN, SOFT_BTN } from "@/components/ui/outlineButton";
+import { QUIET_BTN } from "@/components/ui/outlineButton";
 
 export type Judgment = "equivalent" | "partial" | "irrelevant";
 export const JUDGMENT_LABEL: Record<Judgment, string> = { equivalent: "동등", partial: "부분", irrelevant: "무관" };
@@ -39,28 +39,23 @@ export const FIT_LABEL: Record<Card["assessment"]["issue_fit"], string> = {
   direct: "직접 근거", partial: "부분 근거", background: "배경 자료", none: "관련성 미확인",
 };
 
-const READING_MODES = [
-  { id: "paired", label: "나란히" },
-  { id: "original", label: "원문만" },
-  { id: "translated", label: "번역만" },
-] as const;
-
-export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudge }: {
+/** 근거 문단 카드(예전 디자인): 출처·위치 / 영어 원문 / 번역(펼치기) / 일치도 + 채택 / 변호사 판정 */
+export default function EvidenceCard({ card, index, adopted, judgment, onToggle, onJudge }: {
   card: Card;
+  /** 목록에서의 순서 번호(1부터) */
+  index: number;
   adopted: boolean;
   judgment: Judgment | null;
   onToggle: () => void;
   onJudge: (value: Judgment | null) => void;
 }) {
   const tone = pctTone(card.pct);
-  const [mode, setMode] = useState<(typeof READING_MODES)[number]["id"]>("paired");
   const [copyFeedback, setCopyFeedback] = useState<{ cardId: string; message: string } | null>(null);
-  const judgmentRef = useRef<HTMLFieldSetElement>(null);
-  const judgmentId = useId();
   const m = card.meta;
   const primaryLink = card.links.pdfPage ?? card.links.source;
   const limits = card.assessment.stance === "limits";
-  const longExcerpt = card.original.reduce((sum, paragraph) => sum + paragraph.text.length, 0) > 900;
+  const irrelevant = judgment === "irrelevant";
+  const checkId = `adopt-${card.id}`;
 
   async function copy(value: string, message: string) {
     try {
@@ -77,131 +72,138 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
   }
 
   return (
-    <article className={`min-w-0 overflow-hidden rounded-2xl border bg-white ${adopted ? "border-secondary-400" : "border-gray-200"}`} aria-label="근거 상세">
-      <header className="border-b border-gray-200 p-4 sm:p-5">
-        <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-              <span className="rounded px-2 py-1 bg-secondary-50 text-secondary-800">{FIT_LABEL[card.assessment.issue_fit]}</span>
-              {limits && <span className="rounded bg-primary-lightest px-2 py-1 text-primary-deep">불리·제한 근거</span>}
-              {adopted && <span className="rounded bg-emerald-50 px-2 py-1 text-emerald-800">채택</span>}
+    <article aria-label={`근거 ${index}`}
+      className={[
+        "evidence-in min-w-0 rounded-2xl border bg-white p-4 transition-colors sm:p-5",
+        adopted
+          ? "border-brand-blue bg-secondary-50/50 shadow-[0_10px_30px_-18px_rgb(37_99_235/0.6)]"
+          : "border-gray-200 shadow-[0_8px_24px_-20px_rgb(15_27_61/0.35)]",
+      ].join(" ")}>
+      <div className="flex gap-4">
+        {/* 본문 */}
+        <div className="min-w-0 flex-1">
+          <div className="flex gap-2">
+            <span className="flex size-6 flex-none items-center justify-center rounded-full bg-secondary-50 text-[0.72rem] font-bold text-brand-blue">{index}</span>
+            <div className="min-w-0 pt-0.5">
+              <p className="text-[0.82rem] font-bold leading-snug text-[#0f1b3d] break-keep [overflow-wrap:anywhere]">
+                {m.title ?? "제목 미확인"} <span className="font-medium text-gray-400">· {locationText(card)}</span>
+              </p>
+              <p className="mt-1 text-[0.75rem] text-gray-500">
+                {m.publisher ?? "발행기관 미확인"} · 발행 {m.published ?? "미상"}{m.coverage ? ` · 다루는 시기 ${m.coverage}` : ""}
+              </p>
             </div>
-            <h3 className="mt-2.5 break-keep [overflow-wrap:anywhere] text-xl font-bold leading-snug tracking-tight text-gray-900">{m.title ?? "제목 미확인"}</h3>
-            <p className="mt-1 break-keep text-sm font-bold text-gray-700">{m.publisher ?? "발행기관 미확인"}</p>
           </div>
-          <a href={primaryLink} target="_blank" rel="noopener noreferrer"
-            className={`${SOFT_BTN} inline-flex shrink-0 items-center gap-1.5`}>
-            {card.links.pdfPage && card.original[0]?.page ? `PDF ${card.original[0].page}쪽 열기` : "원문 열기"}
-            <ExternalIcon />
-          </a>
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-3 text-xs text-gray-600 sm:grid-cols-3">
-          <div><dt>발행일</dt><dd className="mt-1 font-bold text-gray-800">{m.published ?? "미상"}</dd></div>
-          <div><dt>다루는 시기</dt><dd className="mt-1 font-bold text-gray-800">{m.coverage ?? "미상"}</dd></div>
-          <div className="col-span-2 sm:col-span-1"><dt>발췌 위치</dt><dd className="mt-1 break-words font-bold tabular-nums text-gray-800">{locationText(card)}</dd></div>
-        </dl>
-      </header>
 
-      <div className="grid divide-y divide-gray-100 border-b border-gray-200 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-        <div className="px-4 py-3.5 sm:px-5">
-          <h4 className="text-xs font-bold text-secondary-800">쟁점 관련성</h4>
-          <p className="mt-1 break-keep text-sm leading-relaxed text-gray-800">{card.relevance}</p>
-        </div>
-        <div className="bg-primary-lightest/60 px-4 py-3.5 sm:px-5">
-          <h4 className="text-xs font-bold text-primary-deep">제한·추가 확인</h4>
-          <p className="mt-1 break-keep text-sm leading-relaxed text-gray-800">{card.limits}</p>
-        </div>
-      </div>
-
-      <section className="p-4 sm:p-5" aria-label="원문과 국문 번역">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-bold text-gray-900">발췌문 <span className="ml-1 text-xs font-medium text-gray-600">{card.original.length}문단</span></h4>
-          <div role="group" aria-label="원문과 번역 표시" className="flex flex-wrap gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1">
-            {READING_MODES.map(item => (
-              <button type="button" key={item.id} aria-pressed={mode === item.id} onClick={() => setMode(item.id)}
-                className={`cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-brand-blue ${mode === item.id ? "bg-white text-brand-blue shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>{item.label}</button>
-            ))}
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[0.7rem] font-bold">
+            <span className="rounded-md bg-secondary-50 px-2 py-0.5 text-brand-blue">쟁점 {card.issueId} · {FIT_LABEL[card.assessment.issue_fit]}</span>
+            {limits && <span className="rounded-md bg-primary-lightest px-2 py-0.5 text-primary-deep">불리·제한 근거</span>}
           </div>
-        </div>
-        {longExcerpt && (
-          <button type="button" aria-controls={judgmentId} onClick={() => judgmentRef.current?.focus()}
-            className="mb-3 text-xs font-bold text-secondary-700 underline-offset-2 hover:underline">
-            판정으로 이동 <span aria-hidden="true">↓</span>
-          </button>
-        )}
-        <ol className="space-y-3">
-          {card.original.map((original, index) => (
-            <li key={original.paraId} className="overflow-hidden rounded-xl border border-gray-200">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs font-semibold text-gray-700">
-                <span className="tabular-nums">문단 #{original.paraId}{original.page ? ` · p.${original.page}${original.pageEnd && original.pageEnd !== original.page ? `–${original.pageEnd}` : ""}` : ""}</span>
-                {original.fragment && <span className="text-primary-deep">문단 끝을 원문에서 확인해 주세요.</span>}
-              </div>
-              <div className={mode === "paired" ? "grid divide-y divide-gray-200 md:grid-cols-2 md:divide-x md:divide-y-0" : ""}>
-                {mode !== "translated" && <div className="min-w-0 p-3.5">
-                  <p className="text-xs font-bold text-gray-700">원문</p>
-                  <p className="mt-1.5 text-sm leading-[1.75] text-gray-900 [overflow-wrap:anywhere]">{original.text}</p>
-                </div>}
-                {mode !== "original" && <div className="min-w-0 bg-gray-50/60 p-3.5">
-                  <p className="text-xs font-bold text-gray-700">국문 번역 · 초벌</p>
-                  <p lang="ko" className="mt-1.5 break-keep text-sm leading-[1.75] text-gray-900 [overflow-wrap:anywhere]">{card.translation[index]}</p>
-                </div>}
-              </div>
-            </li>
+          <p className="mt-2 break-keep text-[0.85rem] leading-relaxed text-gray-600">{card.relevance}</p>
+
+          {card.original.map((original, k) => (
+            <div key={original.paraId} className="mt-3">
+              <span className="inline-block rounded-md bg-gray-100 px-2 py-0.5 text-[0.7rem] font-bold text-gray-500">
+                원문{card.original.length > 1 ? ` ${k + 1}` : ""} <span className="font-medium">· 문단 #{original.paraId}{original.page ? ` · p.${original.page}${original.pageEnd && original.pageEnd !== original.page ? `–${original.pageEnd}` : ""}` : ""}</span>
+              </span>
+              <p lang="en" className="mt-1.5 text-[0.9rem] leading-relaxed text-gray-700 [overflow-wrap:anywhere]">{original.text}</p>
+              {original.fragment && <p className="mt-1 text-[0.75rem] font-bold text-primary-deep">문단 끝을 원문에서 확인해 주세요.</p>}
+              <details className="group mt-2">
+                <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md bg-secondary-50 px-2 py-1 text-[0.75rem] font-bold text-brand-blue select-none hover:bg-secondary-100 [&::-webkit-details-marker]:hidden">
+                  번역
+                  <svg className="size-3.5 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </summary>
+                <p lang="ko" className="mt-2 rounded-lg bg-gray-50 px-3 py-2.5 text-[0.88rem] leading-relaxed text-gray-700 [word-break:keep-all] [overflow-wrap:anywhere]">
+                  <span className="mb-1 block text-[0.7rem] font-bold text-gray-400">국문 번역 · 초벌</span>
+                  {card.translation[k]}
+                </p>
+              </details>
+            </div>
           ))}
-        </ol>
 
-        <div className="mt-4 divide-y divide-gray-200 rounded-xl border border-gray-200">
-          <details className="group px-3 py-2.5 text-sm">
-            <summary className="cursor-pointer font-bold text-gray-700">
-              원문 확인 정보 <span className="ml-2 text-xs font-medium text-gray-600">{card.readLevel}</span>
-            </summary>
-            <div className="mt-2 space-y-2 text-xs leading-relaxed text-gray-700">
-              <p>확인일 {fmtDate(card.accessedAt)}{card.collectionMethod === "scrapling_http" ? " · 자동 수집" : ""}</p>
-              <p><strong>SHA-256</strong> <code className="select-all break-all text-gray-900">{card.sha256}</code></p>
+          <details className="mt-3 rounded-lg border border-gray-100 px-3 py-2 text-[0.8rem]">
+            <summary className="cursor-pointer font-bold text-gray-600">제한·출처 확인</summary>
+            <div className="mt-2 space-y-2 text-[0.78rem] leading-relaxed text-gray-600">
+              <p className="break-keep"><strong className="text-primary-deep">제한·추가 확인</strong> {card.limits}</p>
+              <p>{card.readLevel} · 확인일 {fmtDate(card.accessedAt)}{card.collectionMethod === "scrapling_http" ? " · 자동 수집" : ""}</p>
+              <p><strong>SHA-256</strong> <code className="select-all break-all text-gray-800">{card.sha256}</code></p>
+              <table className="w-full text-left">
+                <caption className="mb-1 text-left font-bold text-gray-700">일치도 계산 · 문단의 시간·지역·집단 조건 기준</caption>
+                <tbody>
+                  {card.parts.map(part => (
+                    <tr key={part.key} className="border-t border-gray-100">
+                      <th scope="row" className="py-1 pr-2 font-medium">{part.label}</th>
+                      <td className="py-1 pr-2">{part.value}</td>
+                      <td className="py-1 text-right tabular-nums">{part.points}/{part.max}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => void copy(card.sha256, "해시를 복사했습니다.")} className={`${QUIET_BTN} !text-xs`}>해시 복사</button>
                 <button type="button" onClick={copySource} className={`${QUIET_BTN} !text-xs`}>출처 정보 복사</button>
+                {card.links.pdfPage && <a href={card.links.source} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-bold text-secondary-600 hover:underline">PDF 전체 열기 <ExternalIcon /></a>}
                 <span role="status">{copyFeedback?.cardId === card.id ? copyFeedback.message : ""}</span>
               </div>
-              {card.links.pdfPage && <a href={card.links.source} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-bold text-secondary-700 hover:underline">PDF 전체 열기 <ExternalIcon /></a>}
             </div>
           </details>
-          <details className="px-3 py-2.5 text-sm">
-            <summary className="cursor-pointer font-bold text-gray-700">
-              쟁점 타당성 <span className={`ml-2 rounded px-1.5 py-0.5 text-xs font-bold tabular-nums ${tone.badge}`}>{card.pct}%</span>
-            </summary>
-            <p className="mt-2 break-keep text-xs leading-relaxed text-gray-600">문단의 시간·지역·집단 등 조건을 기준으로 계산한 적합도입니다.</p>
-            <table className="mt-2 w-full text-left text-xs text-gray-700">
-              <tbody>
-                {card.parts.map(part => (
-                  <tr key={part.key} className="border-t border-gray-100">
-                    <th scope="row" className="py-1.5 pr-2">{part.label}</th>
-                    <td className="py-1.5 pr-2">{part.value}</td>
-                    <td className="py-1.5 text-right tabular-nums">{part.points}/{part.max}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </details>
-        </div>
-      </section>
 
-      <footer className="flex flex-wrap items-end justify-between gap-3 border-t border-gray-200 bg-gray-50 px-4 py-4 sm:px-5">
-        <fieldset id={judgmentId} ref={judgmentRef} tabIndex={-1} className="scroll-mb-28 focus-visible:outline-2 focus-visible:outline-secondary-700">
-          <legend className="mb-1.5 text-xs font-bold text-gray-700">변호사 판정</legend>
-          <div className="flex gap-1.5">
-            {(Object.keys(JUDGMENT_LABEL) as Judgment[]).map(value => (
-              <button key={value} type="button" aria-pressed={judgment === value} onClick={() => onJudge(judgment === value ? null : value)}
-                className={`cursor-pointer rounded-lg border px-4 py-2 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue ${judgment === value ? JUDGMENT_TONE[value].on : `border-gray-200 bg-white text-gray-700 ${JUDGMENT_TONE[value].off}`}`}>{JUDGMENT_LABEL[value]}</button>
-            ))}
+          {/* 변호사 판정 + 원문 열기 */}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3">
+            <fieldset className="flex items-center gap-1.5">
+              <legend className="sr-only">변호사 판정</legend>
+              <span aria-hidden="true" className="mr-0.5 text-[0.72rem] font-bold text-gray-400">판정</span>
+              {(Object.keys(JUDGMENT_LABEL) as Judgment[]).map(value => (
+                <button key={value} type="button" aria-pressed={judgment === value} onClick={() => onJudge(judgment === value ? null : value)}
+                  className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[0.78rem] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue ${judgment === value ? JUDGMENT_TONE[value].on : `border-gray-200 bg-white text-gray-600 ${JUDGMENT_TONE[value].off}`}`}>{JUDGMENT_LABEL[value]}</button>
+              ))}
+            </fieldset>
+            <a href={primaryLink} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[0.8rem] font-bold text-brand-blue hover:underline focus-visible:outline-2 focus-visible:outline-brand-blue">
+              {card.links.pdfPage && card.original[0]?.page ? `PDF ${card.original[0].page}쪽 열기` : "원문 열기"}
+              <ExternalIcon />
+            </a>
           </div>
-        </fieldset>
-        <label className={`flex items-center gap-2 rounded-xl border-[1.5px] px-4 py-2.5 text-sm font-bold transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-blue ${judgment === "irrelevant" ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400" : adopted ? "cursor-pointer border-brand-blue bg-brand-blue text-white shadow-[0_10px_26px_-12px_rgb(37_99_235/0.7)]" : "cursor-pointer border-brand-blue bg-white text-brand-blue hover:bg-secondary-50"}`}>
-          <input type="checkbox" checked={adopted} disabled={judgment === "irrelevant"} onChange={onToggle} className="size-4 accent-white" />
-          근거 채택
-        </label>
-        {judgment === "irrelevant" && <p className="mt-1 text-xs text-gray-600">무관 판정을 바꾸면 다시 채택할 수 있습니다.</p>}
-      </footer>
+        </div>
+
+        {/* 일치도 + 채택 */}
+        <div className="flex w-[92px] flex-none flex-col items-end gap-3">
+          <div className="w-full text-right">
+            <span className={`inline-flex items-baseline gap-0.5 rounded-full px-2.5 py-1 text-[0.95rem] font-extrabold tabular-nums ring-1 ${tone.badge}`}
+              title={`문단 조건으로 계산한 일치도: ${tone.label}`}>
+              {card.pct}
+              <span className="text-[0.7rem] font-bold">%</span>
+            </span>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
+              <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${card.pct}%` }} />
+            </div>
+            <p className="mt-1 text-[0.68rem] font-medium text-gray-400">일치도</p>
+          </div>
+
+          <label htmlFor={checkId} title={irrelevant ? "무관 판정을 바꾸면 다시 채택할 수 있습니다." : undefined}
+            className={[
+              "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[0.82rem] font-bold transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-blue",
+              irrelevant ? "cursor-not-allowed border-gray-200 bg-gray-50 text-gray-300"
+                : adopted ? "cursor-pointer border-brand-blue bg-brand-blue text-white"
+                : "cursor-pointer border-secondary-200 bg-white text-brand-blue hover:bg-secondary-50",
+            ].join(" ")}>
+            <input id={checkId} type="checkbox" checked={adopted} disabled={irrelevant} onChange={onToggle} className="peer sr-only" />
+            <span aria-hidden="true"
+              className={[
+                "flex size-4 items-center justify-center rounded border-[1.5px]",
+                adopted ? "border-white bg-white text-brand-blue" : irrelevant ? "border-gray-300 bg-white" : "border-brand-blue bg-white",
+              ].join(" ")}>
+              {adopted && (
+                <svg className="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m5 12 5 5 9-10" />
+                </svg>
+              )}
+            </span>
+            채택
+          </label>
+        </div>
+      </div>
     </article>
   );
 }

@@ -273,7 +273,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           )}
 
           <EvidenceReview key={source?.docId ?? "all-documents"} cards={state.cards} issues={reviewedIssues} support={state.support}
-            active running={running} source={source} adopted={adoptedIds} judgments={displayedJudgments} onClearSource={() => setSource(null)}
+            running={running} source={source} adopted={adoptedIds} judgments={displayedJudgments} onClearSource={() => setSource(null)}
             onToggle={toggle} onJudge={judge} />
         </section>
       </div>
