@@ -127,6 +127,23 @@ describe("비식별 정규식 보강", () => {
     expect(types("The Name of the party was banned.")).toEqual([]);
   });
 
+  it("잡힌 한글 이름 뒤 괄호 속 영문 이름도 이름으로 가린다 (#74)", () => {
+    expect(originals("신청인: 김가짜 (KIM GAJJA)", "이름")).toEqual(["김가짜", "KIM GAJJA"]);
+    expect(originals("신청인: 홍길동(Hong Gil-dong)", "이름")).toEqual(["홍길동", "Hong Gil-dong"]);
+    expect(originals("신청인 김가짜 (MOHAMMED ABDUL RAHMAN)는", "이름")).toEqual(["김가짜", "MOHAMMED ABDUL RAHMAN"]);
+    expect(applyMasks("신청인: 김가짜 (KIM GAJJA)", detectMasks("신청인: 김가짜 (KIM GAJJA)"))).toBe("신청인: [이름1] ([이름2])");
+  });
+
+  it("호칭 라벨 뒤 영문 이름만 와도 가린다 (#74)", () => {
+    expect(originals("원고: KIM GAJJA", "이름")).toEqual(["KIM GAJJA"]);
+  });
+
+  it("이름 뒤가 아닌 괄호 속 기관명·약어는 가리지 않는다 (#74)", () => {
+    expect(types("유엔난민기구 (UNHCR) 보고서")).toEqual([]);
+    expect(types("휴먼라이츠워치 (Human Rights Watch) 보고서")).toEqual([]);
+    expect(types("출신국정보 (COI) 를 찾는다")).toEqual([]);
+  });
+
   it("유선·국제·괄호·점 구분 전화번호를 가린다", () => {
     for (const v of ["02-123-4567", "031-000-0000", "+82-10-0000-0000", "(010) 0000-0000", "010.0000.0000"])
       expect(originals(`연락: ${v} 로`, "연락처")).toEqual([v]);

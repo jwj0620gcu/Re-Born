@@ -115,6 +115,11 @@ const BIRTH_DATE =
 /** 콜론 없는 이름 라벨("성 명 홍길동"): 값이 한글 이름 꼴일 때만 — "성명 불상의" 같은 글은 거른다 */
 const BARE_NAME_LABEL_RE = new RegExp(`(?:${labels("이름", "성명")})[ \\t]+${NAME_VALUE}`, "g");
 
+/** 영문 이름: 대문자로 시작하는 낱말 2~4개("JOHN DOE", "Hong Gil-dong"). 한 낱말 약어("UNHCR")는 받지 않는다. */
+const EN_NAME = `[A-Z][A-Za-z'-]*(?:[ \\t]+[A-Z][A-Za-z'-]*){1,3}`;
+/** 이미 잡힌 이름 바로 뒤 괄호 속 영문 이름("김가짜 (KIM GAJJA)") — 앞에 이름이 잡혔을 때만 본다 */
+const PAREN_EN_NAME_RE = new RegExp(`^[ \\t]*[(（][ \\t]*(${EN_NAME})[ \\t]*[)）]`);
+
 /** 라벨이 붙은 값을 찾는 패턴 (예: "이름: 홍길동", "성  명 : 홍길동") — 값 그룹을 캡처 */
 const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   {
@@ -122,10 +127,12 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
     // 구분자: 콜론·괄호 또는 띄운 대시("성명 - 김철수"). 영문은 대문자로 시작하는 낱말 2~4개("JOHN DOE")를 한 이름으로
     re: new RegExp(
       `(?:${labels("이름", "성명", "의뢰인", "대표자", "대표", "Name", "NAME")}|신청인\\s*성?명?)(?:\\s*[:：)]|[ \\t]+[-–])\\s*` +
-        `([A-Z][A-Za-z'-]*(?:[ \\t]+[A-Z][A-Za-z'-]*){1,3}|[^\\s,.;()]{1,20})`,
+        `(${EN_NAME}|[^\\s,.;()]{1,20})`,
       "g",
     ),
   },
+  // 호칭 + 구분자 뒤 영문 이름("원고: KIM GAJJA"). 한글 이름은 NAME_RE가 맡는다.
+  { type: "이름", re: new RegExp(`(?:${HONORIFICS.join("|")})(?:[ \\t]*[:：]|[ \\t]+[-–])[ \\t]*(${EN_NAME})`, "g") },
   { type: "이름", re: BARE_NAME_LABEL_RE },
   {
     type: "주소",
@@ -234,6 +241,10 @@ export function detectMasks(text: string): Mask[] {
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
       if (contEnd === null) add(type, m[1], valueStart, "auto");
       else add(type, text.slice(valueStart, contEnd), valueStart, "auto", true);
+      if (type === "이름") {
+        const en = text.slice(valueEnd).match(PAREN_EN_NAME_RE);
+        if (en) add("이름", en[1], valueEnd + en[0].indexOf(en[1]), "auto");
+      }
     }
   }
   for (const { type, re } of VALUE_PATTERNS) {
