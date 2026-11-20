@@ -547,6 +547,10 @@ export interface ReadResult {
  */
 export const MIN_CHARS_PER_PAGE = 30;
 
+/** 자동 비식별 완료 안내. Scan/PdfMaskPreview 공용 */
+export const maskDoneText = (n: number) =>
+  n === 0 ? "자동으로 찾은 항목이 없어요. 문서를 확인해 주세요." : `자동으로 ${n}곳을 가렸어요. 빠진 곳이 없는지 확인해 주세요.`;
+
 export const SCAN_REASON =
   "자동 비식별이 어려운 파일입니다. 이름·사건번호 등 개인정보를 직접 가린 뒤 다시 올려 주세요.";
 
@@ -596,7 +600,7 @@ async function readPdfText(
     return {
       supported: false,
       text: "",
-      reason: "PDF를 읽는 중 문제가 생겼어요. 다른 PDF를 올리거나 내용을 붙여넣어 주세요.",
+      reason: "PDF를 읽는 중 문제가 생겼어요. 다른 PDF를 올리거나, 파일 없이 인터뷰를 시작해 주세요.",
     };
   }
 }

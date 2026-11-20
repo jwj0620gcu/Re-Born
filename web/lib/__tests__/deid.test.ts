@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMasks, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskPattern } from "@/lib/deid";
+import { applyMasks, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskDoneText, maskPattern } from "@/lib/deid";
 
 // 가짜 데이터만 쓴다
 const CERT = [
@@ -157,5 +157,14 @@ describe("비식별 정규식 보강", () => {
     expect(originals("900102–1234567", "주민번호")).toEqual(["900102–1234567"]);
     expect(originals("주민등록번호: 900102 – 1234567", "주민번호")).toEqual(["900102 – 1234567"]);
     expect(types("2019–2020년 사이 세 차례 구금")).toEqual([]);
+  });
+});
+
+describe("maskDoneText", () => {
+  it("가린 개수를 넣고 확인을 요청한다", () => {
+    expect(maskDoneText(3)).toBe("자동으로 3곳을 가렸어요. 빠진 곳이 없는지 확인해 주세요.");
+  });
+  it("0건이면 문서 확인을 요청한다", () => {
+    expect(maskDoneText(0)).toBe("자동으로 찾은 항목이 없어요. 문서를 확인해 주세요.");
   });
 });

@@ -107,9 +107,9 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
 
           {masks.length === 0 ? (
             <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-[0.85rem] text-gray-400">
-              자동으로 탐지된 항목이 없습니다.
+              자동으로 찾은 항목이 없어요.
               <br />
-              가릴 내용이 있으면 직접 추가하세요.
+              그래도 놓친 개인정보가 있을 수 있으니 문서를 확인하고, 있으면 직접 추가해 주세요.
             </p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -145,7 +145,7 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
                           : "text-brand-blue hover:text-secondary-700",
                       ].join(" ")}
                     >
-                      {m.enabled ? "해제" : "다시 가리기"}
+                      {m.enabled ? "가리기 해제" : "다시 가리기"}
                     </button>
 
                     {/* 체크 원 (오른쪽) */}

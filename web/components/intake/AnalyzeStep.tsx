@@ -32,7 +32,7 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
 
   const lines: Line[] = [
     { running: "문서 내용 읽는 중", done: `문서 내용 확인 완료 (${maskedText.trim().length.toLocaleString()}자)` },
-    { running: "비식별 적용 확인 중", done: `비식별 적용 완료 (${maskCount}곳 가림)` },
+    { running: "비식별 적용 확인 중", done: `자동 비식별 적용 (${maskCount}곳 가림)` },
     {
       running: "출신 국가 확인 중",
       done: extracted.country ? `출신 국가: ${extracted.country}${extracted.region ? ` · ${extracted.region}` : ""}` : "출신 국가: 확인 필요",

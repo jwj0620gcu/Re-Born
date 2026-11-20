@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { maskPattern, type Mask } from "@/lib/deid";
+import { maskDoneText, maskPattern, type Mask } from "@/lib/deid";
 
 interface ScanMaskPreviewProps {
   rawText: string;
@@ -148,12 +148,12 @@ export default function ScanMaskPreview({ rawText, masks, onRunStart, onDone }: 
                 <path d="m20 6-11 11-5-5" />
               </svg>
             </span>
-            마스킹 완료! 개인정보가 들어있는 <span className="text-brand-blue">{activeCount}곳</span>을 지웠어요!
+            {maskDoneText(activeCount)}
           </p>
         ) : (
           <p className="inline-flex items-center gap-2.5 text-[1.25rem] font-extrabold tracking-[-0.02em] text-[#415178]">
             <span className="size-3 animate-pulse rounded-full bg-brand-blue" />
-            개인정보를 지우는 중…
+            개인정보를 가리는 중…
           </p>
         )}
       </div>
