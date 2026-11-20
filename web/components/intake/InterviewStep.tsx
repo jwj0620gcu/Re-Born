@@ -9,9 +9,11 @@ import type { Extracted, Mask } from "@/lib/deid";
 import {
   checkAnswer,
   endsWithUnknowns,
+  ISSUE_EXAMPLES,
   isUnknownAnswer,
   mentionsRegion,
   nextRuleIndex,
+  quickReplies,
   screenLlmQuestion,
   type QuestionKind,
 } from "@/lib/interviewCheck";
@@ -67,15 +69,15 @@ interface InterviewStepProps {
 
 const EXTRA_Q = "추가로 알려 주신 내용";
 const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
-const UNKNOWN_A = "모름";
+const UNKNOWN_A = "모르겠습니다";
 const DONE_TEXT = "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const UNKNOWN_DONE_TEXT =
   "모르는 항목은 건너뛰어도 괜찮아요. 여기까지만 정리할게요. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 /** LLM이 쟁점을 묻지 않고 끝내려 할 때 한 번 내는 규칙 질문 */
 const ISSUE_Q: Question = {
-  q: "조사하고 싶은 쟁점은 무엇인가요? 하나만 적어 주세요. 예: 국가 보호의 실효성, 내부 이주 가능성, 귀국 시 재박해 위험",
-  // ‘없음’은 쟁점 답변 확인(checkAnswer)을 통과하지 못해 ‘모름’으로 안내한다
-  ctx: "모르면 ‘모름’이라고 적어 주세요.",
+  q: `조사하고 싶은 쟁점은 무엇인가요? 하나만 적어 주세요. 예: ${ISSUE_EXAMPLES.join(", ")}`,
+  // ‘없음’은 쟁점 답변 확인(checkAnswer)을 통과하지 못해 ‘모르겠습니다’로 안내한다
+  ctx: "모르면 ‘모르겠습니다’라고 적어 주세요.",
   kind: "issue",
 };
 
@@ -152,6 +154,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   const checkKind = currentKind === "countryRegion" && countryAnswered ? "region" : currentKind;
   // "모름" 버튼은 지금 질문이 "모름"을 받을 때만 보인다
   const showUnknown = !finished && !pending && checkKind !== undefined && checkAnswer(checkKind, UNKNOWN_A).ok;
+  // 추천 칩은 보정된 종류(checkKind) 기준 — 국가를 이미 답했으면 국가 칩을 내지 않는다
+  const chips = quickReplies(checkKind);
   // 살펴본 항목 수 (박해 질문 포함, 새 상태 없이 qa에서 계산)
   const progress = useMemo(() => interviewProgress(extracted, qa), [extracted, qa]);
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
@@ -306,8 +310,18 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       dock={
         <>
           {showUnknown && (
-            // 입력칸과 같은 모서리(14px). 가운데에 두고, 파란 그라데이션이 계속 흐르며 빛나 눈에 띈다(.unknown-shine)
-            <div className="mb-2 flex justify-center">
+            // 입력칸과 같은 모서리(14px). 추천 칩 뒤에 "모르겠습니다"를 두고, 그것만 파란 그라데이션이 흐른다(.unknown-shine)
+            <div className="mb-2 flex flex-wrap justify-center gap-2">
+              {chips.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => send(c, false)}
+                  className="inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] border border-gray-200 bg-white px-4 text-[0.95rem] font-medium text-gray-700 transition-transform [word-break:keep-all] hover:scale-[1.04] hover:border-brand-blue active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                >
+                  {c}
+                </button>
+              ))}
               <button
                 type="button"
                 onClick={() => send(UNKNOWN_A, false)}

@@ -23,6 +23,18 @@ export function isQuestionKind(v: unknown): v is QuestionKind {
   return typeof v === "string" && (QUESTION_KINDS as readonly string[]).includes(v);
 }
 
+/** 국가 질문 추천 칩 — 출처: 법무부 통계월보 인용 보도, 2025년 1~8월 난민 신청 상위 국적 */
+export const QUICK_COUNTRIES = ["러시아", "인도", "카자흐스탄", "말레이시아", "파키스탄"];
+/** 쟁점 질문 예시이자 추천 칩 (ISSUE_Q 문장도 이 목록으로 만든다) */
+export const ISSUE_EXAMPLES = ["국가 보호의 실효성", "내부 이주 가능성", "귀국 시 재박해 위험"];
+
+/** 질문 종류별 추천 답변 칩. 없으면 빈 배열("모르겠습니다"만 보인다) */
+export function quickReplies(kind: QuestionKind | undefined): string[] {
+  if (kind === "country" || kind === "countryRegion") return QUICK_COUNTRIES;
+  if (kind === "issue") return ISSUE_EXAMPLES;
+  return [];
+}
+
 export interface CheckResult {
   ok: boolean;
   /** ok=false일 때 어시스턴트가 다시 물으며 덧붙일 안내 */
@@ -169,15 +181,15 @@ export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
       // 국가+지역 질문에 국가만 답해도 받는다 — 지역은 다음 질문에서 따로 묻는다(InterviewStep이 country로 기록)
       return mentionsCountry(a)
         ? { ok: true }
-        : { ok: false, hint: "출신 국가 이름을 알려 주세요. (예: 가나, 에티오피아) 모르면 ‘모름’이라고 적어 주세요." };
+        : { ok: false, hint: "출신 국가 이름을 알려 주세요. (예: 가나, 에티오피아) 모르면 ‘모르겠습니다’라고 적어 주세요." };
     case "region":
       return mentionsRegion(a)
         ? { ok: true }
-        : { ok: false, hint: "도·주 단위 지역을 알려 주세요. 모르면 ‘모름’이라고 적어 주세요." };
+        : { ok: false, hint: "도·주 단위 지역을 알려 주세요. 모르면 ‘모르겠습니다’라고 적어 주세요." };
     case "time":
       return TIME.test(a)
         ? { ok: true }
-        : { ok: false, hint: "대략적인 연도로 알려 주세요(예: 2020년). 모르면 ‘모름’이라고 적어 주세요." };
+        : { ok: false, hint: "대략적인 연도로 알려 주세요(예: 2020년). 모르면 ‘모르겠습니다’라고 적어 주세요." };
     case "persecution":
       return PERSECUTION.test(a) && a.length >= 4
         ? { ok: true }
@@ -185,7 +197,7 @@ export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
     case "profile":
       return PROFILE.test(a)
         ? { ok: true }
-        : { ok: false, hint: "박해와 관련될 수 있는 특성을 범주로 알려 주세요. (예: 기독교 신자, 야당 활동가, 소수 민족) 모르면 ‘모름’이라고 적어 주세요." };
+        : { ok: false, hint: "박해와 관련될 수 있는 특성을 범주로 알려 주세요. (예: 기독교 신자, 야당 활동가, 소수 민족) 모르면 ‘모르겠습니다’라고 적어 주세요." };
     case "issue":
       return ISSUE.test(a)
         ? { ok: true }
