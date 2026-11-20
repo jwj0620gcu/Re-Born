@@ -131,3 +131,31 @@ describe("읽지 못하는 문서", () => {
     expect(await readFileText(file(createZip([{ name: "x.txt", data: "hi" }]), "a.hwpx"))).toEqual(fail);
   });
 });
+
+describe("표를 행 단위로 읽기 (#79)", () => {
+  const tc = (body: string, pr = "") => `<w:tc>${pr ? `<w:tcPr>${pr}</w:tcPr>` : ""}${body}</w:tc>`;
+  const wp = (s: string) => `<w:p><w:r><w:t>${s}</w:t></w:r></w:p>`;
+  it("docx: 행마다 칸을 ' | '로, 칸 안 줄바꿈은 공백, 가로 병합은 빈 칸, 안쪽 표는 바깥 칸에, 표 앞뒤 빈 줄", async () => {
+    const xml = `<w:document xmlns:w="x"><w:body>${wp("앞 문단")}<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>
+<w:tr>${tc(wp("관계"))}${tc(wp("성명"))}${tc(wp("주소"))}</w:tr>
+<w:tr>${tc(wp("배우자"), `<w:gridSpan w:val="2"/>`)}${tc(wp("줄1") + wp("줄2"))}</w:tr>
+<w:tr>${tc(wp("자녀"))}${tc(`<w:tbl><w:tr>${tc(wp("안1"))}${tc(wp("안2"))}</w:tr></w:tbl>${wp("")}`)}${tc(wp("끝칸"))}</w:tr>
+</w:tbl>${wp("뒤 문단")}</w:body></w:document>`;
+    const zip = createZip([{ name: "word/document.xml", data: xml }]);
+    expect((await readFileText(file(zip, "a.docx"))).text).toBe(
+      "앞 문단\n\n관계 | 성명 | 주소\n배우자 |  | 줄1 줄2\n자녀 | 안1 안2 | 끝칸\n\n뒤 문단",
+    );
+  });
+  it("hwpx: cellAddr 열 주소대로, 세로 병합으로 빠진 칸과 모자란 끝 칸은 빈 칸", async () => {
+    const cell = (col: number, s: string, span = "") =>
+      `<hp:tc><hp:subList><hp:p><hp:run><hp:t>${s}</hp:t></hp:run></hp:p></hp:subList><hp:cellAddr colAddr="${col}" rowAddr="0"/>${span}</hp:tc>`;
+    const body =
+      `<hp:p><hp:run><hp:t>앞</hp:t></hp:run></hp:p><hp:p><hp:run><hp:tbl rowCnt="3" colCnt="3">` +
+      `<hp:tr>${cell(0, "a", `<hp:cellSpan colSpan="1" rowSpan="1"/>`)}${cell(1, "b", `<hp:cellSpan colSpan="1" rowSpan="2"/>`)}${cell(2, "c")}</hp:tr>` +
+      `<hp:tr>${cell(0, "d")}${cell(2, "f")}</hp:tr>` +
+      `<hp:tr>${cell(0, "g", `<hp:cellSpan colSpan="2" rowSpan="1"/>`)}</hp:tr>` +
+      `</hp:tbl></hp:run></hp:p><hp:p><hp:run><hp:t>뒤</hp:t></hp:run></hp:p>`;
+    const zip = createZip([{ name: "Contents/section0.xml", data: section(body) }]);
+    expect((await readFileText(file(zip, "a.hwpx"))).text).toBe("앞\n\na | b | c\nd |  | f\ng |  |\n\n뒤");
+  });
+});

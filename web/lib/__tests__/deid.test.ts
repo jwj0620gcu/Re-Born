@@ -185,3 +185,39 @@ describe("maskDoneText", () => {
     expect(maskDoneText(0)).toBe("자동으로 찾은 항목이 없어요. 문서를 확인해 주세요.");
   });
 });
+
+describe("표 머리글 기준 가리기 (#79)", () => {
+  const TABLE = [
+    "가족 관계는 다음과 같다.",
+    "",
+    "관계 | 성명 | 연락처 | 주소",
+    "배우자 | 이가짜 | 010-3333-4444 | 인천광역시 가상구 표안로 56",
+    "자녀 | 박가상 | - | 없음",
+    "부친 |  | 없음 |",
+    "",
+    "본문 관계 | 다른 칸",
+  ].join("\n");
+
+  it("머리글이 이름·연락처·주소인 열의 값을 그 종류로 가린다", () => {
+    expect(originals(TABLE, "이름")).toEqual(["이가짜", "박가상"]);
+    expect(originals(TABLE, "연락처")).toEqual(["010-3333-4444"]);
+    expect(originals(TABLE, "주소")).toEqual(["인천광역시 가상구 표안로 56"]);
+  });
+  it("'관계' 열·빈 칸·'-'·'없음'·표 밖 줄은 가리지 않는다", () => {
+    const all = detectMasks(TABLE).map((m) => m.original);
+    for (const v of ["배우자", "자녀", "부친", "-", "없음", "본문 관계", "다른 칸"]) expect(all).not.toContain(v);
+    // 연락처는 값 패턴과 머리글이 같은 자리를 잡아도 한 번으로 센다
+    expect(detectMasks(TABLE).find((m) => m.type === "연락처")?.count).toBe(1);
+  });
+  it("머리글 없는 표, 칸 수가 다른 줄·빈 줄 뒤는 가리지 않는다", () => {
+    expect(detectMasks("관계 | 가족\n배우자 | 이가짜").map((m) => m.original)).toEqual([]);
+    expect(originals("성명 | 비고\n이가짜 | 가\n김가상 | 나 | 다\n최가상 | 라", "이름")).toEqual(["이가짜"]);
+    expect(originals("성명 | 비고\n\n이가짜 | 가", "이름")).toEqual([]);
+  });
+  it("끝 칸이 비어 '|'로 끝나도 칸 수를 맞추고, 가린 뒤에는 남은 후보가 없다", () => {
+    const text = "성 명 | 주소(현재) | 비고\n이가짜 | 인천광역시 가상구 표안로 56 |";
+    expect(originals(text, "이름")).toEqual(["이가짜"]);
+    expect(originals(text, "주소")).toEqual(["인천광역시 가상구 표안로 56"]);
+    expect(hasUnmaskedPii(applyMasks(text, detectMasks(text)))).toBe(false);
+  });
+});

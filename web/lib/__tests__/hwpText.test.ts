@@ -201,3 +201,35 @@ describe("읽지 못하는 hwp", () => {
     expect(() => openCfb(hwp).read("BodyText/Section0")).toThrow();
   });
 });
+
+describe("hwp 표를 행 단위로 읽기 (#79)", () => {
+  const u16le = (...ns: number[]) => {
+    const b = new Uint8Array(ns.length * 2);
+    ns.forEach((n, i) => new DataView(b.buffer).setUint16(i * 2, n, true));
+    return b;
+  };
+  // 표 컨트롤(레벨 1) → TABLE(레벨 2: 속성 4바이트, 행 수, 열 수) → 칸마다 LIST_HEADER(레벨 2: 8바이트 뒤 열·행 주소) + 칸 문단(레벨 3)
+  const tblCtrl = rec(71, cat([u32le(0x74626c20), new Uint8Array(40)]), 1);
+  const table = (rows: number, cols: number) => rec(77, cat([u32le(0), u16le(rows, cols), new Uint8Array(10)]), 2);
+  const cellHead = (col: number, row: number) => rec(72, cat([new Uint8Array(8), u16le(col, row, 1, 1), new Uint8Array(31)]), 2);
+  const cellText = (s: string) => rec(PARA_TEXT, utf16(s, 13), 3);
+  const SECTION = cat([
+    rec(PARA_TEXT, utf16("앞", ...ctrl(11), 13)),
+    tblCtrl,
+    table(2, 3),
+    cellHead(0, 0), cellText("관계"),
+    cellHead(1, 0), cellText("성명"),
+    cellHead(2, 0), cellText("주소"),
+    cellHead(0, 1), cellText("배우자"),
+    // (1,1)은 병합으로 빠짐
+    cellHead(2, 1), cellText("줄1"), cellText("줄2"),
+    rec(PARA_TEXT, utf16("뒤", 13)),
+  ]);
+  it("칸 주소대로 행마다 ' | '로 잇고, 빠진 칸은 빈 칸, 칸 안 문단은 공백, 표 앞뒤 빈 줄", async () => {
+    expect((await readFileText(file(buildHwp(fileHeader(0), [SECTION])))).text).toBe("앞\n\n관계 | 성명 | 주소\n배우자 |  | 줄1 줄2\n\n뒤");
+  });
+  it("TABLE 레코드 전의 목록(캡션)·범위 밖 주소 글자는 버리지 않고 일반 줄로", () => {
+    const s = cat([tblCtrl, cellHead(0, 0), cellText("캡션"), table(1, 1), cellHead(0, 9999), cellText("밖"), cellHead(0, 0), cellText("칸")]);
+    expect(hwpRecordsText(s)).toBe("캡션\n밖\n\n칸\n\n");
+  });
+});
