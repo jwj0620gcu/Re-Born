@@ -9,6 +9,7 @@ import {
 import { PRIMARY_SM_BTN, SOFT_BTN } from "@/components/ui/outlineButton";
 import type { EvidenceCard } from "@/lib/research/types";
 import { locationText } from "./EvidenceCard";
+import SubmissionStep from "./SubmissionStep";
 
 function CorrectionForm({ fields, onSave }: {
   fields: (keyof SubmissionCorrection)[];
@@ -31,7 +32,7 @@ function CorrectionForm({ fields, onSave }: {
         {fields.map(field => (
           <label key={field} className="block text-xs font-bold text-gray-700">
             {SUBMISSION_FIELD_LABELS[field]}
-            <input name={field} required maxLength={250} className="mt-1 block w-full max-w-sm rounded border border-gray-300 px-2 py-1.5 text-sm font-normal" />
+            <input name={field} required maxLength={250} className="mt-1 block w-full max-w-sm rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm font-normal focus-visible:outline-2 focus-visible:outline-brand-blue" />
           </label>
         ))}
         <label className="flex items-start gap-2 text-sm text-gray-700">
@@ -58,21 +59,22 @@ export default function SubmissionMetadataPanel({ cards, hasCorrections, blocked
   if (metadata.status === "empty") return null;
 
   return (
-    <section aria-labelledby="submission-metadata" className="mt-4 rounded-2xl border border-gray-200 bg-white px-4 py-4 sm:px-5">
-      <h2 id="submission-metadata" className="font-bold text-gray-900">준비서면 필수 정보</h2>
-      {metadata.status === "ready" ? (
-        <p role="status" className="mt-2 text-sm text-emerald-800">채택 근거 {cards.length}개의 필수 정보가 모두 있습니다.</p>
-      ) : (
+    <SubmissionStep n={4} id="submission-metadata" title="준비서면 Word 초안" last
+      tone={metadata.status !== "ready" ? "todo" : blocked ? "wait" : "ready"}
+      status={metadata.status !== "ready" ? `필수 정보 확인 필요 ${metadata.issues.length}건` : blocked ? "조사 끝나면 가능" : "내려받기 가능"}
+      description={metadata.status === "ready"
+        ? `채택 근거 ${cards.length}개의 필수 정보가 모두 있습니다.`
+        : "아래 근거의 빠진 정보를 원문에서 확인해 채우면 초안을 내려받을 수 있습니다."}>
+      {metadata.status !== "ready" && (
         <>
-          <p role="status" className="mt-2 break-keep text-sm text-primary-deep">채택 근거 {metadata.issues.length}개의 필수 정보를 확인할 때까지 준비서면 초안 작성을 보류합니다.</p>
-          <ul className="mt-3 divide-y divide-gray-200 border-t border-gray-200">
+          <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
             {metadata.issues.map(({ card, fields, sourceUrl }) => (
-              <li key={card.id} className="py-2.5 text-sm">
+              <li key={card.id} className="px-3 py-2.5 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="min-w-0 break-keep [overflow-wrap:anywhere]">
                     <p className="font-bold text-gray-800">쟁점 {card.issueId} · {card.meta.title?.trim() || "제목 미확인"}</p>
                     <p className="mt-1 text-xs text-gray-600">{locationText(card)}</p>
-                    <p className="mt-1 text-gray-600">보완할 항목 {fields.map(field => SUBMISSION_FIELD_LABELS[field]).join(" · ")}</p>
+                    <p className="mt-1 text-gray-600"><span className="font-bold text-primary-deep">보완할 항목</span> {fields.map(field => SUBMISSION_FIELD_LABELS[field]).join(" · ")}</p>
                   </div>
                   {sourceUrl && <a href={sourceUrl} target="_blank" rel="noreferrer" className="font-bold text-secondary-700 hover:underline">원문 확인 <span aria-hidden="true">↗</span></a>}
                 </div>
@@ -92,9 +94,9 @@ export default function SubmissionMetadataPanel({ cards, hasCorrections, blocked
           className={PRIMARY_SM_BTN}>
           준비서면 Word 초안 내려받기
         </button>
-        {hasCorrections && <button type="button" onClick={onReset} className="text-sm font-bold text-gray-700 underline">서면용 확인값 지우기</button>}
+        {hasCorrections && <button type="button" onClick={onReset} className="cursor-pointer text-sm font-bold text-gray-500 underline-offset-2 hover:text-gray-800 hover:underline">서면용 확인값 지우기</button>}
       </div>
-      {hasCorrections && <p className="mt-2 text-xs text-gray-600">입력한 확인값은 준비서면 초안에 적용됩니다.</p>}
-    </section>
+      {hasCorrections && <p className="mt-2 text-xs text-gray-500">입력한 확인값은 준비서면 초안에 적용됩니다.</p>}
+    </SubmissionStep>
   );
 }

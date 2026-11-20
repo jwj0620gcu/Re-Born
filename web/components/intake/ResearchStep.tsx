@@ -11,6 +11,7 @@ import ResearchProgress from "@/components/research/ResearchProgress";
 import SubmissionDraftEditor, { ExhibitNumberingEditor } from "@/components/research/SubmissionDraftEditor";
 import { buildSubmissionCitationReview, buildSubmissionDraft, type PleadingDraft } from "@/components/research/submissionDraft";
 import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPanel";
+import SubmissionStep from "@/components/research/SubmissionStep";
 import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, checkExhibitNumbering, DEFAULT_EXHIBIT_NUMBERING, numberExhibits, type EvidencePurposeEdits } from "@/components/research/evidencePackage";
 import { useResearch } from "@/components/research/useResearch";
 import { researchIssues } from "@/lib/caseConditions";
@@ -278,19 +279,38 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           <EvidenceReview key={source?.docId ?? "all-documents"} cards={state.cards} issues={reviewedIssues} support={state.support}
             active={view === "review"} running={running} source={source} adopted={adoptedIds} judgments={displayedJudgments} onClearSource={() => setSource(null)}
             onToggle={toggle} onJudge={judge} />
-          <ExhibitNumberingEditor exhibits={numberExhibits(adoptedItems)} numbering={numbering} error={numberingError} onChange={setNumbering} />
-          {!numberingError && (
-            <>
-              <ExhibitPackagePanel items={adoptedItems} originals={state.originals} running={running} numbering={numbering} />
-              <EvidenceStatementPanel rows={buildEvidenceStatementRows(adoptedItems, purposeEdits, numbering)} running={running}
-                onEdit={editPurpose} onDownload={downloadStatement} />
-            </>
-          )}
-          <SubmissionMetadataPanel cards={submissionCards} hasCorrections={hasCorrections} blocked={running || Boolean(numberingError)}
-            onCorrect={correctMetadata} onReset={resetCorrections} onDownload={downloadDraft}>
-            <SubmissionDraftEditor draft={pleadingInput} onChange={setPleading}
-              citations={numberingError ? undefined : buildSubmissionCitationReview(adoptedItems, corrections, numbering)} />
-          </SubmissionMetadataPanel>
+          <section aria-labelledby="submission-title" className="mt-8 rounded-2xl border border-gray-200 bg-white px-4 py-5 sm:px-6 sm:py-6">
+            <h2 id="submission-title" className="font-thin [word-break:keep-all] text-[1.5rem] leading-snug tracking-[-0.04em] text-[#0f1b3d]">
+              제출 <strong className="font-bold text-brand-blue">서류</strong> 만들기
+            </h2>
+            {adoptedCards.length === 0 ? (
+              <p className="mt-2 break-keep text-sm leading-relaxed text-gray-500">근거 카드에서 <strong className="text-gray-700">근거 채택</strong>을 누르면, 채택한 근거로 갑호증 ZIP·증거설명서·준비서면 초안을 순서대로 만들 수 있어요.</p>
+            ) : (
+              <>
+                <p className="mt-2 break-keep text-sm leading-relaxed text-gray-500">채택한 근거 {adoptedCards.length}개로 아래 순서대로 만들어요.</p>
+                <ol className="mt-6">
+                  <ExhibitNumberingEditor exhibits={numberExhibits(adoptedItems)} numbering={numbering} error={numberingError} onChange={setNumbering} />
+                  {numberingError ? (
+                    <>
+                      <SubmissionStep n={2} id="exhibit-package-title" title="갑호증 ZIP 내려받기" tone="locked" status="호증 번호 먼저" />
+                      <SubmissionStep n={3} id="evidence-statement-title" title="증거설명서 초안" tone="locked" status="호증 번호 먼저" />
+                    </>
+                  ) : (
+                    <>
+                      <ExhibitPackagePanel items={adoptedItems} originals={state.originals} running={running} numbering={numbering} />
+                      <EvidenceStatementPanel rows={buildEvidenceStatementRows(adoptedItems, purposeEdits, numbering)} running={running}
+                        onEdit={editPurpose} onDownload={downloadStatement} />
+                    </>
+                  )}
+                  <SubmissionMetadataPanel cards={submissionCards} hasCorrections={hasCorrections} blocked={running || Boolean(numberingError)}
+                    onCorrect={correctMetadata} onReset={resetCorrections} onDownload={downloadDraft}>
+                    <SubmissionDraftEditor draft={pleadingInput} onChange={setPleading}
+                      citations={numberingError ? undefined : buildSubmissionCitationReview(adoptedItems, corrections, numbering)} />
+                  </SubmissionMetadataPanel>
+                </ol>
+              </>
+            )}
+          </section>
         </div>
       </section>
 
