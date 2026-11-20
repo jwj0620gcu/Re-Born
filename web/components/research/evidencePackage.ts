@@ -181,3 +181,87 @@ export async function buildExhibitZip(
   entries.unshift({ name: "00_갑호증_목록.txt", data: "\uFEFF" + manifest.join("\n\n") + "\n" });
   return { status: "download" as const, blob: createZip(entries, when), filename: `COI_갑호증_${ymd(when)}.zip` };
 }
+
+export type EvidencePurposeEdits = Readonly<Record<string, string>>;
+
+export function buildEvidenceStatementRows(items: readonly PackageItem[], edits: EvidencePurposeEdits) {
+  return numberExhibits(items).map(({ digest, label, title, items: evidence }) => {
+    const issues = new Map<string, { key: string; purpose: string; context: string; limits: string }[]>();
+    for (const { card, issueLabel, judgment } of evidence) {
+      const key = JSON.stringify([digest, card.issueId, card.paraIds]);
+      const entries = issues.get(issueLabel) ?? [];
+      entries.push({
+        key,
+        purpose: edits[key] ?? card.relevance.trim(),
+        context: [locationText(card), judgment && `판정 ${JUDGMENT_LABEL[judgment]}`,
+          card.assessment.stance === "limits" && "불리·한정 근거"].filter(Boolean).join(" · "),
+        limits: card.limits.trim(),
+      });
+      issues.set(issueLabel, entries);
+    }
+    return { digest, label, title, issues: [...issues].map(([issueLabel, entries]) => ({ issueLabel, entries })) };
+  });
+}
+
+export type EvidenceStatementRows = ReturnType<typeof buildEvidenceStatementRows>;
+
+function htmlText(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+export function buildEvidenceStatement(
+  items: readonly PackageItem[],
+  edits: EvidencePurposeEdits,
+  when = new Date(),
+) {
+  const rows = buildEvidenceStatementRows(items, edits);
+  if (!rows.length) return { status: "empty" as const };
+  if (rows.some(row => row.issues.some(issue => issue.entries.some(entry => !entry.purpose.trim())))) {
+    return { status: "incomplete" as const };
+  }
+  const body = rows.map(row => `<tr><th scope="row">${htmlText(row.label)}</th><td>${htmlText(row.title)}</td><td>${
+    row.issues.map(issue => `<section><h2>${htmlText(issue.issueLabel)}</h2><ul>${
+      issue.entries.map(entry => `<li><p>${htmlText(entry.purpose.trim())}</p><p class="context">${htmlText(entry.context)}</p>${
+        entry.limits ? `<p class="context">한계: ${htmlText(entry.limits)}</p>` : ""
+      }</li>`).join("")
+    }</ul></section>`).join("")
+  }</td></tr>`).join("\n");
+  const html = `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>증거설명서 초안</title>
+<style>
+body { margin: 2rem auto; max-width: 58rem; padding: 0 1rem; font: 1rem/1.55 system-ui, sans-serif; color: #202124; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #999; padding: .65rem; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+thead { background: #f3f4f6; }
+tbody th { width: 6.5em; }
+tbody td:nth-child(2) { width: 24%; }
+h2, p { font-size: inherit; margin: 0 0 .3em; white-space: pre-wrap; }
+ul { margin: .2em 0 .65em; padding-inline-start: 1.2em; }
+li + li { margin-top: .65em; }
+.context { color: #4b5563; font-size: .9em; }
+@media print { body { max-width: none; } thead { display: table-header-group; } }
+</style>
+</head>
+<body>
+<h1>증거설명서 초안</h1>
+<p>변호사 검토용</p>
+<table>
+<thead><tr><th scope="col">호증번호</th><th scope="col">문서 제목</th><th scope="col">입증취지</th></tr></thead>
+<tbody>
+${body}
+</tbody>
+</table>
+</body>
+</html>
+`;
+  return {
+    status: "download" as const,
+    blob: new Blob([html], { type: "text/html;charset=utf-8" }),
+    filename: `COI_증거설명서_초안_${ymd(when)}.html`,
+  };
+}

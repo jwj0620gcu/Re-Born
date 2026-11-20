@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import StepShell from "./StepShell";
 import type { Judgment } from "@/components/research/EvidenceCard";
 import ExhibitPackagePanel from "@/components/research/ExhibitPackagePanel";
+import EvidenceStatementPanel from "@/components/research/EvidenceStatementPanel";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
 import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPanel";
-import { buildEvidenceZip, buildSubmissionDraft } from "@/components/research/evidencePackage";
+import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildSubmissionDraft, type EvidencePurposeEdits } from "@/components/research/evidencePackage";
 import { useResearch } from "@/components/research/useResearch";
 import { researchIssues } from "@/lib/caseConditions";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
@@ -40,6 +41,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const [adopted, setAdopted] = useState<Set<string>>(new Set());
   const [judgments, setJudgments] = useState<Partial<Record<string, Judgment>>>({});
   const [downloadMessage, setDownloadMessage] = useState("");
+  const [purposeEdits, setPurposeEdits] = useState<EvidencePurposeEdits>({});
   const [corrections, setCorrections] = useState<Record<string, SubmissionCorrection>>({});
   const [pending, setPending] = useState<PendingAction | null>(null);
   const workspaceRef = useRef<HTMLElement>(null);
@@ -82,6 +84,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     setAdopted(new Set());
     setJudgments({});
     setCorrections({});
+    setPurposeEdits({});
     setDownloadMessage("");
     navigate("progress");
     void start();
@@ -131,6 +134,23 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
       issueLabel: `${card.issueId}. ${exportIssues[Number(card.issueId) - 1] ?? ""}`,
       judgment: displayedJudgments[card.id] ?? null,
     }));
+  }
+
+  function editPurpose(key: string, purpose: string) {
+    setPurposeEdits(current => ({ ...current, [key]: purpose }));
+    setDownloadMessage("");
+  }
+
+  function downloadStatement() {
+    if (running) return;
+    const statement = buildEvidenceStatement(packageItems(adoptedCards), purposeEdits);
+    if (statement.status !== "download") return;
+    try {
+      downloadBlob(statement.blob, statement.filename);
+      setDownloadMessage("증거설명서 초안을 내려받았습니다.");
+    } catch {
+      setDownloadMessage("증거설명서 초안을 다운로드하지 못했습니다. 다시 시도해 주세요.");
+    }
   }
 
   function correctMetadata(card: EvidenceCard, correction: SubmissionCorrection): boolean {
@@ -252,6 +272,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             active={view === "review"} running={running} source={source} adopted={adoptedIds} judgments={displayedJudgments} onClearSource={() => setSource(null)}
             onToggle={toggle} onJudge={judge} />
           <ExhibitPackagePanel items={packageItems(adoptedCards)} originals={state.originals} running={running} />
+          <EvidenceStatementPanel rows={buildEvidenceStatementRows(packageItems(adoptedCards), purposeEdits)} running={running}
+            onEdit={editPurpose} onDownload={downloadStatement} />
           <SubmissionMetadataPanel cards={submissionCards} hasCorrections={hasCorrections}
             onCorrect={correctMetadata} onReset={resetCorrections} onDownload={downloadDraft} />
         </div>
