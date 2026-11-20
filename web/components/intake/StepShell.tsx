@@ -38,6 +38,8 @@ interface StepShellProps {
   hero?: boolean;
   /** 화면 높이에 딱 맞춤: 페이지는 스크롤되지 않고 본문(children)이 남은 높이를 채운다 — 인터뷰(채팅 내부 스크롤)용 */
   fillViewport?: boolean;
+  /** 쟁점 확정 뒤의 작업 화면은 자체 단계 내비게이션을 제공한다. */
+  hideProgress?: boolean;
 }
 
 /** 모든 위자드 단계가 공유하는 풀블리드 프레임: 상단 진행 표시 + 가운데 본문 + 하단 고정 액션. */
@@ -55,6 +57,7 @@ export default function StepShell({
   hero = false,
   backPosition,
   fillViewport = false,
+  hideProgress = false,
 }: StepShellProps) {
   const backAt = backPosition ?? (footer ? "footer" : "top");
   const currentIdx = STEPS.findIndex((s) => s.key === current);
@@ -71,7 +74,7 @@ export default function StepShell({
       {/* 진행 표시 */}
       <header className="relative z-[1] flex items-center justify-between gap-4 px-[clamp(1rem,4vw,2.5rem)] pt-5">
         {/* 로고 → 첫 화면(업로드). 진행 내용은 지우지 않아서 진행 표시로 다시 돌아올 수 있다 */}
-        {nav && current !== "upload" ? (
+        {nav && current !== "upload" && !hideProgress ? (
           <button
             type="button"
             onClick={() => nav.go("upload")}
@@ -84,7 +87,7 @@ export default function StepShell({
         ) : (
           <BrandMark className="!w-[128px]" />
         )}
-        <ol aria-label="진행 단계" className="flex items-start">
+        {!hideProgress && <ol aria-label="진행 단계" className="flex items-start">
           {STEPS.map((s, i) => {
             const done = i < currentIdx;
             const active = i === currentIdx;
@@ -156,7 +159,7 @@ export default function StepShell({
               </li>
             );
           })}
-        </ol>
+        </ol>}
       </header>
 
       {/* 본문 */}
