@@ -1,7 +1,7 @@
 /**
  * POST /api/research — 비식별된 쟁점·조건으로 COI 조사를 실행하고 진행 상황을 NDJSON으로 흘려보낸다(2.I5).
  *
- * - 서버는 원문을 받지 않는다: 개인정보 후보가 남아 있으면 400, 외부로 보내지 않는다.
+ * - 서버는 사건 원본을 받지 않는다: 개인정보 후보가 남아 있으면 400, 외부로 보내지 않는다.
  * - 조사 내용·키를 로그로 남기지 않는다. 오류는 일반 코드로만 응답한다.
  * - 한 요청 안에서 끝낸다(maxDuration). 시간 예산을 넘기면 새 문서를 시작하지 않고 그때까지의 카드로 마친다.
  */
@@ -41,42 +41,46 @@ export async function POST(request: Request): Promise<Response> {
 
   const encoder = new TextEncoder();
   const deadline = Date.now() + BUDGET_MS;
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      let closed = false;
-      let errorSent = false;
-      const send = (e: ResearchEvent) => {
-        if (e.type === "error") errorSent = true;
-        if (closed) return;
-        try {
-          controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
-        } catch {
-          closed = true; // 브라우저가 연결을 끊음
-        }
-      };
-      // 프록시가 유휴 연결을 끊지 않게 15초마다 빈 줄
-      const heartbeat = setInterval(() => {
-        if (closed) return;
-        try {
-          controller.enqueue(encoder.encode("\n"));
-        } catch {
-          closed = true;
-        }
-      }, 15_000);
-      try {
-        // 브라우저가 연결을 끊으면(화면 이탈) 진행 중인 호출까지 멈춘다
-        await runResearch({ ...cfg, signal: request.signal }, input, send, { ...DEFAULT_OPTIONS, deadline });
-      } catch {
-        // 내용은 남기지 않는다. 파이프라인이 구체적인 오류를 이미 보냈으면 그것을 둔다
-        if (!errorSent) send({ type: "error", code: "research_failed", message: "조사 중 오류가 났어요. 잠시 후 다시 시도해 주세요." });
-        send({ type: "done", cards: 0, docs: 0, elapsedMs: 0, keptIds: [] });
-      } finally {
-        clearInterval(heartbeat);
-        if (!closed) controller.close();
-      }
-    },
-  });
-  return new Response(stream, {
+  const stream = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = stream.writable.getWriter();
+  const stop = new AbortController();
+  const signal = AbortSignal.any([request.signal, stop.signal]);
+  let errorSent = false;
+  const write = async (bytes: Uint8Array) => {
+    if (signal.aborted) return;
+    try {
+      await writer.write(bytes);
+    } catch {
+      stop.abort();
+    }
+  };
+  const send = (event: ResearchEvent) => {
+    if (event.type === "error") errorSent = true;
+    return write(encoder.encode(JSON.stringify(event) + "\n"));
+  };
+  // 원본은 나눠 보내고, 다음 조각은 클라이언트가 앞 조각을 읽을 때까지 기다린다.
+  const preserveOriginal = async (digest: string, bytes: Uint8Array, docSignal: AbortSignal) => {
+    const chunkSize = 192 * 1024;
+    for (let offset = 0; offset < bytes.length && !signal.aborted && !docSignal.aborted; offset += chunkSize) {
+      const base64 = Buffer.from(bytes.buffer, bytes.byteOffset + offset, Math.min(chunkSize, bytes.length - offset)).toString("base64");
+      await send({ type: "original", sha256: digest, offset, total: bytes.length, base64 });
+    }
+  };
+
+  void (async () => {
+    const heartbeat = setInterval(() => { void write(encoder.encode("\n")); }, 15_000);
+    try {
+      await runResearch({ ...cfg, signal }, input, send, { ...DEFAULT_OPTIONS, deadline, preserveOriginal });
+    } catch {
+      if (!errorSent) void send({ type: "error", code: "research_failed", message: "조사 중 오류가 났어요. 잠시 후 다시 시도해 주세요." });
+      void send({ type: "done", cards: 0, docs: 0, elapsedMs: 0, keptIds: [] });
+    } finally {
+      clearInterval(heartbeat);
+      await writer.close().catch(() => {});
+    }
+  })();
+
+  return new Response(stream.readable, {
     headers: {
       "Content-Type": "application/x-ndjson; charset=utf-8",
       "Cache-Control": "no-store, no-transform",

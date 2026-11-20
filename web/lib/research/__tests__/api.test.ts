@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reduce, type ResearchState } from "@/components/research/useResearch";
+import { collectOriginalChunk, type PartialOriginal } from "../originalChunks";
 import { hasPiiInInput, parseNdjsonChunk, parseResearchRequest } from "../researchApi";
 import type { EvidenceCard } from "../types";
 
@@ -29,6 +30,24 @@ describe("NDJSON 스트림", () => {
     expect(rest).toBe('{"type":"lo');
     const next = parseNdjsonChunk(rest + 'g","message":"b"}\nnot json\n');
     expect(next.events).toEqual([{ type: "log", message: "b" }]);
+  });
+});
+
+describe("원본 스트림", () => {
+  it("다른 파일의 조각을 섞지 않고 완전히 받은 바이트만 반환한다", async () => {
+    const a = "a".repeat(64);
+    const b = "b".repeat(64);
+    const parts = new Map<string, PartialOriginal>();
+    const chunk = (sha256: string, offset: number, total: number, base64: string) =>
+      collectOriginalChunk(parts, { type: "original", sha256, offset, total, base64 });
+    expect(chunk(a, 0, 3, "AA==")).toBeUndefined();
+    expect(chunk(b, 1, 2, "AQ==")).toBeUndefined();
+    const second = chunk(b, 0, 1, "Ag==");
+    expect(Array.from(new Uint8Array(await second!.arrayBuffer()))).toEqual([2]);
+    expect(chunk(a, 2, 3, "Aw==")).toBeUndefined();
+    const first = chunk(a, 1, 3, "/wM=");
+    expect(Array.from(new Uint8Array(await first!.arrayBuffer()))).toEqual([0, 255, 3]);
+    expect(parts.size).toBe(0);
   });
 });
 

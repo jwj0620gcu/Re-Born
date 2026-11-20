@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import StepShell from "./StepShell";
 import type { Judgment } from "@/components/research/EvidenceCard";
+import ExhibitPackagePanel from "@/components/research/ExhibitPackagePanel";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
 import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPanel";
@@ -241,6 +242,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           <EvidenceReview key={source?.docId ?? "all-documents"} cards={state.cards} issues={reviewedIssues} support={state.support}
             active={view === "review"} running={running} source={source} adopted={adoptedIds} judgments={displayedJudgments} onClearSource={() => setSource(null)}
             onToggle={toggle} onJudge={judge} />
+          <ExhibitPackagePanel items={packageItems(adoptedCards)} originals={state.originals} running={running} />
           <SubmissionMetadataPanel cards={submissionCards} hasCorrections={hasCorrections}
             onCorrect={correctMetadata} onReset={resetCorrections} onDownload={downloadDraft} />
         </div>

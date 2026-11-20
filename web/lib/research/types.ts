@@ -138,7 +138,16 @@ export interface DocRow {
 }
 
 /** NDJSON 스트림 이벤트 (2.I5 진행 상태) */
+export type OriginalChunk = {
+  type: "original";
+  sha256: string;
+  offset: number;
+  total: number;
+  base64: string;
+};
+
 export type ResearchEvent =
+  | OriginalChunk
   | { type: "stage"; stage: Stage; issueId: string | null; status: "start" | "done"; detail?: string }
   | { type: "plan"; issueId: string; caseTypes: string[]; queries: string[]; editions: string[] }
   | { type: "doc"; row: DocRow }

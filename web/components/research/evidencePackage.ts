@@ -118,3 +118,65 @@ export function buildSubmissionDraft(
     filename: `COI_준비서면_초벌_${ymd(when)}.txt`,
   };
 }
+
+export type Exhibit = ReturnType<typeof numberExhibits>[number];
+
+/** 쟁점 순서를 따르고, 같은 쟁점 안에서는 수집 완료 순서와 무관하게 번호를 정한다. */
+export function numberExhibits(items: readonly PackageItem[]) {
+  const byDigest = new Map<string, PackageItem[]>();
+  const ordered = [...items].sort((a, b) =>
+    Number(a.card.issueId) - Number(b.card.issueId) ||
+    a.card.sha256.localeCompare(b.card.sha256) ||
+    a.card.id.localeCompare(b.card.id),
+  );
+  for (const item of ordered) {
+    const group = byDigest.get(item.card.sha256);
+    if (group) group.push(item);
+    else byDigest.set(item.card.sha256, [item]);
+  }
+  return [...byDigest].map(([digest, group], index) => {
+    const { card } = group[0];
+    const label = `갑 제${index + 1}호증`;
+    const title = card.meta.title?.trim() || card.docId;
+    return { digest, items: group, label, title, kind: card.kind };
+  });
+}
+
+export type ExhibitProblem = { exhibit: Exhibit; reason: "missing" | "mismatch" };
+
+export async function buildExhibitZip(
+  items: readonly PackageItem[],
+  originals: Readonly<Record<string, Blob>>,
+  when = new Date(),
+) {
+  const exhibits = numberExhibits(items);
+  if (!exhibits.length) return { status: "empty" as const };
+  const problems: ExhibitProblem[] = exhibits
+    .filter(exhibit => !originals[exhibit.digest])
+    .map(exhibit => ({ exhibit, reason: "missing" }));
+  const entries: ZipEntry[] = [];
+  const manifest: string[] = [];
+  for (const exhibit of exhibits) {
+    const { digest, label, title, kind } = exhibit;
+    const original = originals[digest];
+    if (!original) continue;
+    const bytes = await original.arrayBuffer();
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    const hex = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+    if (hex !== digest) {
+      problems.push({ exhibit, reason: "mismatch" });
+      continue;
+    }
+    const prefix = `${label}_${safe(title)}`;
+    const sourceFile = `${prefix}_원문.${kind}`;
+    const excerptFile = `${prefix}_발췌·번역.txt`;
+    entries.push(
+      { name: sourceFile, data: new Uint8Array(bytes) },
+      { name: excerptFile, data: "\uFEFF" + [label, ...exhibit.items.map((item, index) => block(item, index + 1))].join("\n\n") },
+    );
+    manifest.push(`${label} | ${title}\n원문 파일: ${sourceFile}\n발췌·번역: ${excerptFile}\nSHA-256: ${digest}`);
+  }
+  if (problems.length) return { status: "blocked" as const, problems };
+  entries.unshift({ name: "00_갑호증_목록.txt", data: "\uFEFF" + manifest.join("\n\n") + "\n" });
+  return { status: "download" as const, blob: createZip(entries, when), filename: `COI_갑호증_${ymd(when)}.zip` };
+}

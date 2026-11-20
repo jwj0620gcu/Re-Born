@@ -81,7 +81,19 @@ describe("파이프라인 통합 (모의 LLM·웹, 실제 PDF 추출)", () => {
   it("발견→수집→추출→선별→카드를 거쳐 원문 그대로의 카드를 낸다", async () => {
     const events: ResearchEvent[] = [];
     const log: string[] = [];
-    const cards = await runResearch(cfg, input, (e) => events.push(e), { maxDocs: 1, perIssueMin: 1, concurrency: 1, maxPdfPages: 400, discoverBudgetMs: 90_000, deadline: Date.now() + 600_000, now: NOW }, makeDeps(log));
+    const originals = new Map<string, Uint8Array>();
+    let originalSends = 0;
+    const cards = await runResearch(cfg, input, (e) => events.push(e), {
+      maxDocs: 1, perIssueMin: 1, concurrency: 1, maxPdfPages: 400, discoverBudgetMs: 90_000,
+      deadline: Date.now() + 600_000, now: NOW,
+      preserveOriginal: async (digest, bytes) => {
+        originalSends += 1;
+        originals.set(digest, bytes);
+      },
+    }, makeDeps(log));
+
+    expect(originalSends).toBe(1);
+    expect(originals.get(sha256(PDF))).toEqual(PDF);
 
     // 실패한 URL 다음에 예비 후보로 대체 수집
     expect(log.filter((l) => l.startsWith("fetch"))).toEqual(["fetch https://broken.example/missing.pdf", "fetch https://reports.example/sampleland-2019.pdf"]);
