@@ -81,25 +81,68 @@ const decodeEntities = (s: string) =>
     e[0] !== "#" ? ENTITIES[e] : String.fromCodePoint(/x/i.test(e[1]) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)),
   );
 
+/** 표 칸·열 주소 상한 — 손상·악성 파일의 거대한 주소로 큰 배열을 만들지 않는다 */
+const MAX_TABLE_COLS = 256;
+const MAX_TABLE_ROWS = 4096;
+
+const cellText = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+
+/** 표 한 행 → "칸 | 칸 | 칸" 한 줄. 빈 자리(병합된 칸)는 빈 칸 */
+const rowLine = (row: (string | undefined)[], cols: number) =>
+  Array.from({ length: Math.max(cols, row.length) }, (_, i) => cellText(row[i])).join(" | ") + "\n";
+
 /**
  * 문단 태그(`p`)가 닫힐 때마다 줄바꿈, 글자 태그(`t`) 안의 글자만 모은다. tab·br 태그는 \t·\n.
+ * 표(`tbl`→`tr`→`tc`)는 행마다 칸을 " | "로 이은 한 줄로, 표 앞뒤는 빈 줄. 바깥 표만 행으로 나누고 안쪽 표 글자는 바깥 칸에 붙는다.
+ * 칸 위치: hwpx는 cellAddr colAddr(세로 병합된 칸은 아예 없다), docx는 차례대로 + gridSpan만큼 빈 칸.
  * DOMParser는 테스트(node)에 없어 태그 단위 정규식으로 훑는다 — 문서 XML은 생성기가 만든 정형 XML이다.
  */
 function xmlText(xml: string, pfx: string, tabTags: string[], brTags: string[]): string {
   let out = "";
   let inText = false;
+  let depth = 0; // 표 중첩 깊이
+  let cols = 0;
+  let row: (string | undefined)[] = [];
+  let cell: { text: string; col: number | null; span: number } | null = null;
+  const put = (s: string) => {
+    if (cell) cell.text += s;
+    else if (!depth) out += s;
+  };
   for (const [tok] of xml.matchAll(/<[^>]*>|[^<]+/g)) {
     if (tok[0] !== "<") {
-      if (inText) out += decodeEntities(tok);
+      if (inText) put(decodeEntities(tok));
       continue;
     }
     const m = /^<(\/?)([\w.-]+:[\w.-]+)[^>]*?(\/?)>$/.exec(tok);
     if (!m) continue;
     const [, close, name, self] = m;
+    const num = (attr: string) => {
+      const v = new RegExp(`\\s${attr}="(\\d+)"`).exec(tok)?.[1];
+      return v === undefined ? null : Math.min(Number(v), MAX_TABLE_COLS);
+    };
     if (name === `${pfx}:t`) inText = !close && !self;
-    else if (name === `${pfx}:p` && (close || self)) out += "\n";
-    else if (!close && tabTags.includes(name)) out += "\t";
-    else if (!close && brTags.includes(name)) out += "\n";
+    else if (name === `${pfx}:tbl` && !self) {
+      if (!close && depth++ === 0) {
+        out += "\n";
+        cols = num("colCnt") ?? 0;
+      } else if (close && depth > 0 && --depth === 0) out += "\n";
+    } else if (depth === 1 && name === `${pfx}:tr`) {
+      if (close || self) out += rowLine(row, cols);
+      row = [];
+    } else if (depth === 1 && name === `${pfx}:tc`) {
+      if (!close) cell = { text: "", col: null, span: 1 };
+      if ((close || self) && cell) {
+        const col = cell.col ?? row.length;
+        row[col] = cell.text;
+        if (cell.span > 1) row[Math.min(col + cell.span, MAX_TABLE_COLS) - 1] ??= "";
+        cell = null;
+      }
+    } else if (depth === 1 && cell && name === "hp:cellAddr") cell.col = num("colAddr");
+    else if (depth === 1 && cell && (name === "w:gridSpan" || name === "hp:cellSpan"))
+      cell.span = num(name === "w:gridSpan" ? "w:val" : "colSpan") ?? 1;
+    else if (name === `${pfx}:p` && (close || self)) put("\n");
+    else if (!close && tabTags.includes(name)) put("\t");
+    else if (!close && brTags.includes(name)) put("\n");
   }
   return out;
 }
@@ -283,10 +326,45 @@ export function hwpHeader(h: Uint8Array) {
 }
 
 const HWPTAG_PARA_TEXT = 67;
+const HWPTAG_CTRL_HEADER = 71;
+const HWPTAG_LIST_HEADER = 72;
+const HWPTAG_TABLE = 77;
+/** 표 컨트롤 ID 'tbl ' (MAKE_4CHID) */
+const CTRL_TBL = 0x74626c20;
 
-/** 레코드(태그 10비트·레벨 10비트·크기 12비트, 크기 0xFFF면 다음 4바이트)를 따라가며 PARA_TEXT 글자만 모은다. 표 안 문단도 같은 줄기에 나온다 */
+/** PARA_TEXT 한 레코드의 글자 */
+function hwpParaText(b: Uint8Array, p: number, size: number): string {
+  let line = "";
+  for (let i = p; i + 1 < p + size; i += 2) {
+    const c = u16(b, i);
+    if (c >= 32) line += String.fromCharCode(c);
+    else if (c === 10 || c === 13) line += "\n";
+    else if (c === 30 || c === 31) line += " "; // 묶음 빈칸·고정폭 빈칸
+    else if (c === 0 || (c >= 24 && c <= 29)) continue; // 글자 하나 폭 제어
+    else {
+      if (c === 9) line += "\t";
+      i += 14; // 인라인·확장 제어: 8글자(16바이트) 폭
+    }
+  }
+  return line.endsWith("\n") ? line : line + "\n";
+}
+
+/**
+ * 레코드(태그 10비트·레벨 10비트·크기 12비트, 크기 0xFFF면 다음 4바이트)를 따라가며 PARA_TEXT 글자만 모은다.
+ * 표: CTRL_HEADER('tbl ', 레벨 L) 아래 TABLE(L+1, 열 수)과 칸마다 LIST_HEADER(L+1, 열·행 주소)가 오고 칸 문단은 더 깊다.
+ * 칸 글자를 주소대로 모아 표가 끝나면(레벨 ≤ L인 레코드) 행마다 " | "로 이은 한 줄로 낸다. 안쪽 표 글자는 바깥 칸에 붙는다.
+ * 칸 주소가 없는 목록(캡션 등)·범위 밖 주소의 글자는 표 앞에 일반 줄로 낸다 — 글자를 버리지 않는다.
+ */
 export function hwpRecordsText(b: Uint8Array): string {
   let out = "";
+  let table: { level: number; cols: number; grid: (string[] | undefined)[]; cell: [number, number] | null } | null = null;
+  const flush = () => {
+    if (!table) return;
+    out += "\n";
+    for (const row of table.grid) out += rowLine(row ?? [], table.cols);
+    out += "\n";
+    table = null;
+  };
   for (let p = 0; p < b.length; ) {
     if (p + 4 > b.length) throw new Error("truncated record header");
     const h = u32(b, p);
@@ -298,23 +376,29 @@ export function hwpRecordsText(b: Uint8Array): string {
       p += 4;
     }
     if (p + size > b.length) throw new Error("truncated record");
-    if ((h & 0x3ff) === HWPTAG_PARA_TEXT) {
-      let line = "";
-      for (let i = p; i + 1 < p + size; i += 2) {
-        const c = u16(b, i);
-        if (c >= 32) line += String.fromCharCode(c);
-        else if (c === 10 || c === 13) line += "\n";
-        else if (c === 30 || c === 31) line += " "; // 묶음 빈칸·고정폭 빈칸
-        else if (c === 0 || (c >= 24 && c <= 29)) continue; // 글자 하나 폭 제어
-        else {
-          if (c === 9) line += "\t";
-          i += 14; // 인라인·확장 제어: 8글자(16바이트) 폭
-        }
+    const tag = h & 0x3ff;
+    const level = (h >>> 10) & 0x3ff;
+    if (table && level <= table.level) flush();
+    if (tag === HWPTAG_PARA_TEXT) {
+      const line = hwpParaText(b, p, size);
+      if (table?.cell) {
+        const [r, c] = table.cell;
+        const row = (table.grid[r] ??= []);
+        row[c] = (row[c] ?? "") + " " + line;
+      } else out += line;
+    } else if (!table && tag === HWPTAG_CTRL_HEADER && size >= 4 && u32(b, p) === CTRL_TBL) {
+      table = { level, cols: 0, grid: [], cell: null };
+    } else if (table && level === table.level + 1) {
+      if (tag === HWPTAG_TABLE && size >= 8) table.cols = Math.min(u16(b, p + 6), MAX_TABLE_COLS);
+      else if (tag === HWPTAG_LIST_HEADER) {
+        const c = size >= 12 ? u16(b, p + 8) : MAX_TABLE_COLS;
+        const r = size >= 12 ? u16(b, p + 10) : MAX_TABLE_ROWS;
+        table.cell = table.cols && c < MAX_TABLE_COLS && r < MAX_TABLE_ROWS ? [r, c] : null;
       }
-      out += line.endsWith("\n") ? line : line + "\n";
     }
     p += size;
   }
+  flush();
   return out;
 }
 

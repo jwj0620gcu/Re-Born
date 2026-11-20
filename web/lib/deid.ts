@@ -120,13 +120,20 @@ const EN_NAME = `[A-Z][A-Za-z'-]*(?:[ \\t]+[A-Z][A-Za-z'-]*){1,3}`;
 /** 이미 잡힌 이름 바로 뒤 괄호 속 영문 이름("김가짜 (KIM GAJJA)") — 앞에 이름이 잡혔을 때만 본다 */
 const PAREN_EN_NAME_RE = new RegExp(`^[ \\t]*[(（][ \\t]*(${EN_NAME})[ \\t]*[)）]`);
 
+/** 라벨 낱말 — 라벨 패턴과 표 머리글(tableHeaderValues)이 같이 쓴다 */
+const NAME_LABELS = ["이름", "성명", "의뢰인", "대표자", "대표", "Name", "NAME"];
+const ADDRESS_LABELS = ["주소", "거주지", "현주소", "본적", "사업장주소", "소재지"];
+const PHONE_LABELS = ["연락처", "전화", "휴대폰", "핸드폰", "tel"];
+const ID_LABELS = ["주민등록번호", "주민번호", "외국인등록번호"];
+const BIRTH_LABELS = ["생년월일", "출생일", "생일", "출생"];
+
 /** 라벨이 붙은 값을 찾는 패턴 (예: "이름: 홍길동", "성  명 : 홍길동") — 값 그룹을 캡처 */
 const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   {
     type: "이름",
     // 구분자: 콜론·괄호 또는 띄운 대시("성명 - 김철수"). 영문은 대문자로 시작하는 낱말 2~4개("JOHN DOE")를 한 이름으로
     re: new RegExp(
-      `(?:${labels("이름", "성명", "의뢰인", "대표자", "대표", "Name", "NAME")}|신청인\\s*성?명?)(?:\\s*[:：)]|[ \\t]+[-–])\\s*` +
+      `(?:${labels(...NAME_LABELS)}|신청인\\s*성?명?)(?:\\s*[:：)]|[ \\t]+[-–])\\s*` +
         `(${EN_NAME}|[^\\s,.;()]{1,20})`,
       "g",
     ),
@@ -136,16 +143,16 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   { type: "이름", re: BARE_NAME_LABEL_RE },
   {
     type: "주소",
-    re: new RegExp(`(?:${labels("주소", "거주지", "현주소", "본적", "사업장주소", "소재지")})\\s*[:：)]\\s*([^\\n;]{2,70})`, "g"),
+    re: new RegExp(`(?:${labels(...ADDRESS_LABELS)})\\s*[:：)]\\s*([^\\n;]{2,70})`, "g"),
   },
   {
     type: "연락처",
-    re: new RegExp(`(?:${labels("연락처", "전화", "휴대폰", "핸드폰", "tel")})\\s*[:：)]\\s*([0-9+][0-9\\-\\s]{6,20})`, "gi"),
+    re: new RegExp(`(?:${labels(...PHONE_LABELS)})\\s*[:：)]\\s*([0-9+][0-9\\-\\s]{6,20})`, "gi"),
   },
   {
     type: "주민번호",
     re: new RegExp(
-      `(?:${labels("주민등록번호", "주민번호", "외국인등록번호")})\\s*[:：)]\\s*(\\d{6}[ \\t]*[-–]?[ \\t]*\\d{7})(?!\\d)`,
+      `(?:${labels(...ID_LABELS)})\\s*[:：)]\\s*(\\d{6}[ \\t]*[-–]?[ \\t]*\\d{7})(?!\\d)`,
       "g",
     ),
   },
@@ -153,7 +160,7 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
     type: "생년월일",
     // 콜론은 없어도 된다("생년월일 1990년 1월 2일") — 값이 날짜 꼴이어야 하고 라벨은 여전히 필요하다
     re: new RegExp(
-      `(?:${labels("생년월일", "출생일", "생일", "출생")}|DOB|Date[ \\t]+of[ \\t]+Birth)[ \\t]*[:：)]?[ \\t]*(${BIRTH_DATE})(?!\\d)`,
+      `(?:${labels(...BIRTH_LABELS)}|DOB|Date[ \\t]+of[ \\t]+Birth)[ \\t]*[:：)]?[ \\t]*(${BIRTH_DATE})(?!\\d)`,
       "g",
     ),
   },
@@ -195,6 +202,57 @@ function addressContinuationEnd(text: string, valueEnd: number): number | null {
 
 function clean(s: string): string {
   return s.trim().replace(/\s+/g, " ");
+}
+
+/** 표 머리글 칸 → 그 열 값의 종류. 기존 라벨 낱말 + 표에서 흔한 "…번호" 꼴 */
+const HEADER_LABELS: [MaskType, string[]][] = [
+  ["이름", NAME_LABELS],
+  ["주소", ADDRESS_LABELS],
+  ["연락처", [...PHONE_LABELS, "전화번호", "휴대폰번호", "휴대전화"]],
+  ["주민번호", ID_LABELS],
+  ["생년월일", BIRTH_LABELS],
+  ["이메일", ["이메일", "전자우편", "email", "e-mail"]],
+  ["여권번호", ["여권번호"]],
+  ["사건번호", ["사건번호"]],
+];
+/** 칸 글자를 띄어쓰기·끝 괄호("성명(한글)")·대소문자 차이 없이 머리글 라벨과 맞춘다 */
+function headerType(cell: string): MaskType | undefined {
+  const k = cell.replace(/\s+/g, "").replace(/[(（].*[)）]$/, "").toLowerCase();
+  return HEADER_LABELS.find(([, ws]) => ws.some((w) => w.toLowerCase() === k))?.[0];
+}
+
+/**
+ * 표 행(docText가 칸을 " | "로 이은 줄)에서 라벨이 머리글 칸에만 있는 값을 찾는다.
+ * 칸에 머리글 라벨이 하나라도 있는 줄이 머리글 행, 바로 이어지는 같은 칸 수의 줄들이 값 행이다.
+ * 빈 줄이나 칸 수가 다른 줄에서 표가 끝난다. 라벨 없는 열("관계")·빈 칸·"-"·"없음"은 두지 않는다.
+ * "|"로 나눈다 — 끝 칸이 비면 줄끝 공백이 지워져 " | "가 "|"로 남는다.
+ */
+function tableHeaderValues(text: string): { type: MaskType; value: string; start: number }[] {
+  const out: { type: MaskType; value: string; start: number }[] = [];
+  let cols: (MaskType | undefined)[] | null = null;
+  let pos = 0;
+  for (const line of text.split("\n")) {
+    let o = pos;
+    const cells = line.split("|").map((raw) => {
+      const start = o + raw.length - raw.trimStart().length;
+      o += raw.length + 1;
+      return { value: raw.trim(), start };
+    });
+    pos += line.length + 1;
+    if (cells.length < 2) cols = null;
+    else if (cols && cells.length === cols.length) {
+      const header = cols;
+      cells.forEach(({ value, start }, i) => {
+        const type = header[i];
+        // 글자·숫자가 없는 칸("", "-", 자리표시자를 ";"로 바꾼 칸)은 값이 아니다
+        if (type && value !== "없음" && /[\p{L}\p{N}]/u.test(value)) out.push({ type, value, start });
+      });
+    } else {
+      const types = cells.map((c) => headerType(c.value));
+      cols = types.some(Boolean) ? types : null;
+    }
+  }
+  return out;
 }
 
 /**
@@ -247,6 +305,7 @@ export function detectMasks(text: string): Mask[] {
       }
     }
   }
+  for (const { type, value, start } of tableHeaderValues(text)) add(type, value, start, "auto");
   for (const { type, re } of VALUE_PATTERNS) {
     for (const m of text.matchAll(re)) add(type, m[0], m.index, "auto");
   }
