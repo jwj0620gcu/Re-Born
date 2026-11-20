@@ -5,12 +5,16 @@ import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
 import { SOFT_BTN } from "@/components/ui/outlineButton";
 import ScanMaskPreview from "./ScanMaskPreview";
-import PdfMaskPreview from "./PdfMaskPreview";
+import PdfMaskPreview, { type ScanBoxes } from "./PdfMaskPreview";
 import { applyMasks, makeManualMasks, type Mask } from "@/lib/deid";
 
 interface DeidStepProps {
   rawText: string;
   pdfFiles?: File[];
+  /** 스캔본 — 분석하지 않고, 쪽 이미지에서 끌어서 가린다 */
+  scanFiles?: File[];
+  scanBoxes?: ScanBoxes;
+  setScanBoxes?: (boxes: ScanBoxes) => void;
   masks: Mask[];
   setMasks: (masks: Mask[]) => void;
   onConfirm: (maskedText: string) => void;
@@ -18,11 +22,26 @@ interface DeidStepProps {
 }
 
 /** ② 브라우저 내 비식별화 확인. 전송 전 사용자가 결과를 보고 추가로 가릴 수 있다. */
-export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onConfirm, onBack }: DeidStepProps) {
+const NO_FILES: File[] = [];
+
+export default function DeidStep({
+  rawText,
+  pdfFiles = NO_FILES,
+  scanFiles = NO_FILES,
+  scanBoxes,
+  setScanBoxes,
+  masks,
+  setMasks,
+  onConfirm,
+  onBack,
+}: DeidStepProps) {
   const [term, setTerm] = useState("");
   const [notFound, setNotFound] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
-  const hasPdf = pdfFiles.length > 0;
+  // 미리보기는 글자 PDF + 스캔본을 한 뷰어에서 넘겨 본다 (배열을 고정해야 다시 불러오지 않는다)
+  const previewFiles = useMemo(() => [...pdfFiles, ...scanFiles], [pdfFiles, scanFiles]);
+  const hasPdf = previewFiles.length > 0;
+  const scanOnly = scanFiles.length > 0 && !rawText;
   const masked = useMemo(() => applyMasks(rawText, masks), [rawText, masks]);
 
   // 사람이 읽는 라벨: 유형명(이름·연락처…), 같은 유형이 여럿이면 번호를 붙인다.
@@ -73,12 +92,20 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
       maxWidth={1080}
       arrowFooter
       footer={
-        <ArrowButton direction="next" label="분석하기" onClick={() => onConfirm(masked)} />
+        <ArrowButton direction="next" label={scanOnly ? "인터뷰 시작" : "분석하기"} onClick={() => onConfirm(masked)} />
       }
     >
       <div className="grid gap-12 md:grid-cols-[320px_1fr]">
         {/* 왼쪽: 마스킹 항목 */}
         <div className="flex flex-col gap-3">
+          {scanFiles.length > 0 && (
+            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800">
+              글자를 읽을 수 없는 스캔 문서예요. 쪽 이미지에서 개인정보를 끌어서 가려 주세요. 스캔 문서 내용은 분석되지 않으니, 다음 인터뷰에서 질문에 답하며 알려 주세요.
+              {!scanOnly && " 함께 올린 글자 PDF만 분석해요."}
+            </p>
+          )}
+          {!scanOnly && (
+          <>
           <div className="flex items-center gap-2">
             <input
               value={term}
@@ -170,12 +197,23 @@ export default function DeidStep({ rawText, pdfFiles = [], masks, setMasks, onCo
               })}
             </ul>
           )}
+          </>
+          )}
         </div>
 
         {/* 오른쪽: 전송될 문서 미리보기 (실제 PDF + 마스킹) */}
         <div className="flex min-h-[320px] flex-col">
           {hasPdf ? (
-            <PdfMaskPreview files={pdfFiles} masks={masks} onRunStart={onRunStart} onReveal={onReveal} onDone={onDone} />
+            <PdfMaskPreview
+              files={previewFiles}
+              scanFiles={scanFiles}
+              boxes={scanBoxes}
+              onBoxesChange={setScanBoxes}
+              masks={masks}
+              onRunStart={onRunStart}
+              onReveal={onReveal}
+              onDone={onDone}
+            />
           ) : (
             <ScanMaskPreview rawText={rawText} masks={masks} onRunStart={onRunStart} onDone={onDone} />
           )}

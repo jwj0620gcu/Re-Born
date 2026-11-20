@@ -476,7 +476,8 @@ export function extract(text: string): Extracted {
 //
 // 원칙: 추출·비식별화는 모두 브라우저에서 한다. pdf.js 워커도 앱에 번들해
 // 로컬에서 실행하므로, PDF 원본 바이트는 어떤 서버로도 나가지 않는다.
-// 글자가 없는 스캔(이미지) PDF는 읽을 수 없으므로 자동 전송하지 않고 안내만 한다.
+// 글자가 거의 없는 스캔 PDF는 오류가 아니라 scan으로 통과시킨다 — 내용은 분석하지 않고,
+// 비식별 화면에서 사용자가 쪽 이미지를 직접 가린다(이미지는 브라우저 메모리에만 둔다).
 
 /** 다음 항목의 y가 글자 높이의 이 배수보다 많이 움직이면 다른 줄로 보고 줄바꿈한다. */
 const LINE_BREAK_Y_RATIO = 0.5;
@@ -537,6 +538,8 @@ export function joinTextItemsWithSpans(items: readonly PdfTextItem[]): { text: s
 export interface ReadResult {
   supported: boolean;
   text: string;
+  /** 글자가 거의 없는 PDF(스캔본). text는 비어 있고 분석에서 빠진다 */
+  scan?: boolean;
   reason?: string;
 }
 
@@ -557,6 +560,9 @@ export const SCAN_REASON =
 export function isTextTooSparse(text: string, numPages: number): boolean {
   return text.replace(/\s/g, "").length < MIN_CHARS_PER_PAGE * Math.max(1, numPages);
 }
+
+/** 올린 파일 목록이 그대로인지(같은 File·같은 순서). 텍스트로 비교하면 스캔본끼리(둘 다 "")를 구분하지 못한다 */
+export const sameFiles = (a: readonly File[], b: readonly File[]) => a.length === b.length && a.every((f, i) => f === b[i]);
 
 function isPdf(file: File): boolean {
   return (
@@ -592,7 +598,7 @@ async function readPdfText(
     const numPages = doc.numPages;
     await doc.destroy();
 
-    if (isTextTooSparse(out, numPages)) return { supported: false, text: "", reason: SCAN_REASON };
+    if (isTextTooSparse(out, numPages)) return { supported: true, scan: true, text: "" };
     return { supported: true, text: out };
   } catch (err) {
     // 원인 파악용: 실제 오류를 브라우저 콘솔에 남긴다 (파일 이름·내용은 남기지 않음 — 개인정보가 있을 수 있음)
