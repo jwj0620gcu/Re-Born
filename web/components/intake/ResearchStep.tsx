@@ -7,8 +7,10 @@ import ExhibitPackagePanel from "@/components/research/ExhibitPackagePanel";
 import EvidenceStatementPanel from "@/components/research/EvidenceStatementPanel";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
+import SubmissionDraftEditor, { ExhibitNumberingEditor } from "@/components/research/SubmissionDraftEditor";
+import { buildSubmissionCitationReview, buildSubmissionDraft, type PleadingDraft } from "@/components/research/submissionDraft";
 import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPanel";
-import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildSubmissionDraft, type EvidencePurposeEdits } from "@/components/research/evidencePackage";
+import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, checkExhibitNumbering, DEFAULT_EXHIBIT_NUMBERING, numberExhibits, type EvidencePurposeEdits } from "@/components/research/evidencePackage";
 import { useResearch } from "@/components/research/useResearch";
 import { researchIssues } from "@/lib/caseConditions";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
@@ -41,6 +43,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const [adopted, setAdopted] = useState<Set<string>>(new Set());
   const [judgments, setJudgments] = useState<Partial<Record<string, Judgment>>>({});
   const [downloadMessage, setDownloadMessage] = useState("");
+  const [numbering, setNumbering] = useState(DEFAULT_EXHIBIT_NUMBERING);
+  const [pleading, setPleading] = useState<PleadingDraft>({});
   const [purposeEdits, setPurposeEdits] = useState<EvidencePurposeEdits>({});
   const [corrections, setCorrections] = useState<Record<string, SubmissionCorrection>>({});
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -59,6 +63,9 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const reviewedCount = new Set([...identities.values()].filter(key => judgments[key])).size;
   const selectedByEvidence = new Map(state.cards.filter(card => adoptedIds.has(card.id)).map(card => [identities.get(card.id), card]));
   const adoptedCards = [...selectedByEvidence.values()];
+  const adoptedItems = packageItems(adoptedCards);
+  const numberingError = checkExhibitNumbering(adoptedItems, numbering);
+  const pleadingInput = { ...pleading, issues: input?.issues.map(issue => ({ id: issue.id, label: issue.text })) };
   const submissionCards = adoptedCards.map(card => withSubmissionCorrection(card, corrections[card.sha256]));
   const hasCorrections = adoptedCards.some(card => corrections[card.sha256]);
   const reviewedIssues = input?.issues.map((item, index) => ({ id: item.id, text: issues[index] ?? item.text })) ?? [];
@@ -85,6 +92,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     setJudgments({});
     setCorrections({});
     setPurposeEdits({});
+    setNumbering(DEFAULT_EXHIBIT_NUMBERING);
+    setPleading({});
     setDownloadMessage("");
     navigate("progress");
     void start();
@@ -143,7 +152,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
 
   function downloadStatement() {
     if (running) return;
-    const statement = buildEvidenceStatement(packageItems(adoptedCards), purposeEdits);
+    const statement = buildEvidenceStatement(adoptedItems, purposeEdits, undefined, numbering);
     if (statement.status !== "download") return;
     try {
       downloadBlob(statement.blob, statement.filename);
@@ -168,16 +177,17 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   }
 
   function downloadDraft() {
-    const draft = buildSubmissionDraft(packageItems(adoptedCards), corrections);
+    if (running || numberingError) return;
+    const draft = buildSubmissionDraft(adoptedItems, corrections, undefined, pleadingInput, numbering);
     if (draft.status !== "download") {
       setDownloadMessage("채택 근거의 준비서면 필수 정보를 확인해 주세요.");
       return;
     }
     try {
       downloadBlob(draft.blob, draft.filename);
-      setDownloadMessage("준비서면 초벌을 내려받았습니다.");
+      setDownloadMessage("준비서면 Word 초안을 내려받았습니다.");
     } catch {
-      setDownloadMessage("준비서면 초벌을 다운로드하지 못했습니다. 다시 시도해 주세요.");
+      setDownloadMessage("준비서면 Word 초안을 다운로드하지 못했습니다. 다시 시도해 주세요.");
     }
   }
 
@@ -271,11 +281,19 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           <EvidenceReview key={source?.docId ?? "all-documents"} cards={state.cards} issues={reviewedIssues} support={state.support}
             active={view === "review"} running={running} source={source} adopted={adoptedIds} judgments={displayedJudgments} onClearSource={() => setSource(null)}
             onToggle={toggle} onJudge={judge} />
-          <ExhibitPackagePanel items={packageItems(adoptedCards)} originals={state.originals} running={running} />
-          <EvidenceStatementPanel rows={buildEvidenceStatementRows(packageItems(adoptedCards), purposeEdits)} running={running}
-            onEdit={editPurpose} onDownload={downloadStatement} />
-          <SubmissionMetadataPanel cards={submissionCards} hasCorrections={hasCorrections}
-            onCorrect={correctMetadata} onReset={resetCorrections} onDownload={downloadDraft} />
+          <ExhibitNumberingEditor exhibits={numberExhibits(adoptedItems)} numbering={numbering} error={numberingError} onChange={setNumbering} />
+          {!numberingError && (
+            <>
+              <ExhibitPackagePanel items={adoptedItems} originals={state.originals} running={running} numbering={numbering} />
+              <EvidenceStatementPanel rows={buildEvidenceStatementRows(adoptedItems, purposeEdits, numbering)} running={running}
+                onEdit={editPurpose} onDownload={downloadStatement} />
+            </>
+          )}
+          <SubmissionMetadataPanel cards={submissionCards} hasCorrections={hasCorrections} blocked={running || Boolean(numberingError)}
+            onCorrect={correctMetadata} onReset={resetCorrections} onDownload={downloadDraft}>
+            <SubmissionDraftEditor draft={pleadingInput} onChange={setPleading}
+              citations={numberingError ? undefined : buildSubmissionCitationReview(adoptedItems, corrections, numbering)} />
+          </SubmissionMetadataPanel>
         </div>
       </section>
 

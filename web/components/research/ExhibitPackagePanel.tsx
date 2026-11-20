@@ -2,18 +2,19 @@
 
 import { useState } from "react";
 import { downloadBlob } from "@/lib/zip";
-import { buildExhibitZip, numberExhibits, type ExhibitProblem, type PackageItem } from "./evidencePackage";
+import { buildExhibitZip, numberExhibits, type ExhibitNumbering, type ExhibitProblem, type PackageItem } from "./evidencePackage";
 
-export default function ExhibitPackagePanel({ items, originals, running }: {
+export default function ExhibitPackagePanel({ items, originals, running, numbering }: {
   items: readonly PackageItem[];
   originals: Readonly<Record<string, Blob>>;
   running: boolean;
+  numbering: ExhibitNumbering;
 }) {
   const [exporting, setExporting] = useState(false);
   const [result, setResult] = useState<{ key: string; message: string; problems?: ExhibitProblem[] }>();
-  const exhibits = numberExhibits(items);
+  const exhibits = numberExhibits(items, numbering);
   if (!exhibits.length) return null;
-  const key = JSON.stringify(items.map(({ card }) => card.id).sort());
+  const key = JSON.stringify(exhibits.map(exhibit => [exhibit.digest, exhibit.label]));
   const currentResult = result?.key === key ? result : undefined;
   const missing = exhibits.some(exhibit => !originals[exhibit.digest]);
 
@@ -21,7 +22,7 @@ export default function ExhibitPackagePanel({ items, originals, running }: {
     setExporting(true);
     setResult(undefined);
     try {
-      const output = await buildExhibitZip(items, originals);
+      const output = await buildExhibitZip(items, originals, undefined, numbering);
       if (output.status === "download") {
         downloadBlob(output.blob, output.filename);
         setResult({ key, message: "갑호증 ZIP을 내려받았습니다." });
