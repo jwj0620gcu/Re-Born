@@ -40,6 +40,8 @@ interface StepShellProps {
   fillViewport?: boolean;
   /** 쟁점 확정 뒤의 작업 화면은 자체 단계 내비게이션을 제공한다. */
   hideProgress?: boolean;
+  /** 진행 표시를 누를 수 없게 한다 — 조사 화면용(단계를 옮기면 조사 결과가 사라지므로) */
+  lockNav?: boolean;
 }
 
 /** 모든 위자드 단계가 공유하는 풀블리드 프레임: 상단 진행 표시 + 가운데 본문 + 하단 고정 액션. */
@@ -58,11 +60,13 @@ export default function StepShell({
   backPosition,
   fillViewport = false,
   hideProgress = false,
+  lockNav = false,
 }: StepShellProps) {
   const backAt = backPosition ?? (footer ? "footer" : "top");
   const currentIdx = STEPS.findIndex((s) => s.key === current);
   const centered = align === "center";
-  const nav = useContext(StepNavContext);
+  const navContext = useContext(StepNavContext);
+  const nav = lockNav ? null : navContext;
 
   return (
     <div className={["relative flex flex-col overflow-clip bg-white", fillViewport ? "h-dvh" : "min-h-dvh"].join(" ")}>

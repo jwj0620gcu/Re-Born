@@ -120,7 +120,7 @@ export default function ResearchProgress({ state, issues, onReviewSource }: {
               const label = stage.status === "done" ? "완료" : current ? "진행 중" : stage.status === "run" ? "미완료" : "대기";
               return (
                 <li key={phase.id} aria-current={current ? "step" : undefined} className="grid grid-cols-[28px_1fr] gap-3">
-                  <span className={`flex size-7 items-center justify-center rounded-md font-mono text-xs font-bold ${current ? "bg-secondary-700 text-white" : stage.status === "done" ? "bg-secondary-50 text-secondary-700" : "bg-gray-100 text-gray-600"}`}>{stage.status === "done" ? "✓" : index + 1}</span>
+                  <span className={`flex size-7 items-center justify-center rounded-full text-xs font-bold tabular-nums ${current ? "bg-brand-blue text-white shadow-[0_0_0_4px_rgb(37_99_235/0.14)]" : stage.status === "done" ? "bg-secondary-50 text-secondary-700" : "bg-gray-100 text-gray-600"}`}>{stage.status === "done" ? "✓" : index + 1}</span>
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-gray-900">{phase.title} <span className="ml-1 text-xs font-medium text-gray-600">{label}</span></p>
                     <p className="mt-1 break-keep text-xs leading-relaxed text-gray-600">{stage.detail ?? phase.detail}</p>
@@ -180,7 +180,7 @@ export default function ResearchProgress({ state, issues, onReviewSource }: {
               onClick={() => { setFilter(item.id); setLimit(12); }}
               className={`min-h-16 px-3 py-2.5 text-left focus-visible:z-[1] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-secondary-700 ${filter === item.id ? "bg-secondary-50 text-secondary-800" : "bg-white text-gray-700 hover:bg-gray-50"}`}>
               <span className="block text-xs font-bold">{item.label}</span>
-              <span className="block font-mono text-lg font-semibold tabular-nums">{item.id === "all" ? scope.length : counts[item.id]}</span>
+              <span className="mt-0.5 block text-xl font-bold tracking-tight tabular-nums">{item.id === "all" ? scope.length : counts[item.id]}</span>
             </button>
           ))}
         </div>

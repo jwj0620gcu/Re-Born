@@ -2,8 +2,9 @@
 
 import { PLEADING_FIELDS, type PleadingDraft, type SubmissionCitationReview } from "./submissionDraft";
 import type { Exhibit, ExhibitNumbering } from "./evidencePackage";
+import SubmissionStep from "./SubmissionStep";
 
-const inputClass = "mt-1 block w-full rounded-lg border border-gray-400 bg-white px-2.5 py-2 text-sm font-normal text-gray-900 focus-visible:outline-2 focus-visible:outline-secondary-700";
+const inputClass = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm font-normal text-gray-900 focus-visible:outline-2 focus-visible:outline-brand-blue";
 
 export function ExhibitNumberingEditor({ exhibits, numbering, error, onChange }: {
   exhibits: readonly Exhibit[];
@@ -13,25 +14,28 @@ export function ExhibitNumberingEditor({ exhibits, numbering, error, onChange }:
 }) {
   if (!exhibits.length) return null;
   return (
-    <details className="mt-4 rounded-2xl border border-gray-200 bg-white px-4 py-3 sm:px-5">
-      <summary className="cursor-pointer font-bold text-gray-900">호증 번호 설정</summary>
-      <p className="mt-2 text-sm text-gray-700">ZIP, 증거설명서, 준비서면에 함께 적용됩니다. 가지번호는 7-2처럼 입력합니다.</p>
-      <label className="mt-3 block text-sm font-bold">자동 번호 시작
+    <SubmissionStep n={1} id="exhibit-numbering-title" title="호증 번호 정하기" tone={error ? "todo" : "ready"}
+      status={error ? "확인 필요" : `${exhibits[0].label}부터`}
+      description="정한 번호는 갑호증 ZIP, 증거설명서, 준비서면에 함께 들어갑니다.">
+      <label className="block text-sm font-bold text-gray-800">자동 번호 시작
         <input value={numbering.start} onChange={event => onChange({ ...numbering, start: event.currentTarget.value })}
           inputMode="numeric" maxLength={9} className={`${inputClass} max-w-40`} />
       </label>
-      <div className="mt-2 space-y-2">
-        {exhibits.map(exhibit => (
-          <label className="block break-words text-sm font-bold" key={exhibit.digest}>
-            지정 번호 · {exhibit.title}
-            <input value={numbering.overrides[exhibit.digest] ?? ""} onChange={event => onChange({
-              ...numbering, overrides: { ...numbering.overrides, [exhibit.digest]: event.currentTarget.value },
-            })} placeholder="자동 부여" maxLength={19} className={`${inputClass} max-w-40`} />
-          </label>
-        ))}
-      </div>
-      {error && <p role="alert" className="mt-2 text-sm text-primary-deep">{error}</p>}
-    </details>
+      {error && <p role="alert" className="mt-2 text-sm font-bold text-primary-deep">{error}</p>}
+      <details className="mt-3 rounded-xl border border-gray-200 px-3 py-2.5" open={Boolean(error) || undefined}>
+        <summary className="cursor-pointer text-sm font-bold text-gray-700">근거별로 번호 직접 지정 <span className="ml-1 text-xs font-medium text-gray-500">가지번호는 7-2처럼</span></summary>
+        <div className="mt-2 space-y-2">
+          {exhibits.map(exhibit => (
+            <label className="block break-words text-sm font-bold text-gray-800" key={exhibit.digest}>
+              <span className="mr-2 text-brand-blue">{exhibit.label}</span>{exhibit.title}
+              <input value={numbering.overrides[exhibit.digest] ?? ""} onChange={event => onChange({
+                ...numbering, overrides: { ...numbering.overrides, [exhibit.digest]: event.currentTarget.value },
+              })} placeholder="자동 부여" maxLength={19} className={`${inputClass} max-w-40`} />
+            </label>
+          ))}
+        </div>
+      </details>
+    </SubmissionStep>
   );
 }
 
@@ -41,9 +45,9 @@ export default function SubmissionDraftEditor({ draft, citations, onChange }: {
   onChange: (draft: PleadingDraft) => void;
 }) {
   return (
-    <details className="mt-3 space-y-3 rounded-xl border border-gray-200 px-3 py-2">
-      <summary className="cursor-pointer text-sm font-bold text-gray-900">준비서면 작성</summary>
-      <p className="text-xs text-gray-700">입력 내용은 현재 화면에만 보관됩니다. 빈 칸은 내려받은 Word에서 채울 수 있습니다.</p>
+    <details className="mt-3 space-y-3 rounded-xl border border-gray-200 px-3 py-2.5">
+      <summary className="cursor-pointer text-sm font-bold text-gray-700">사건 정보·주장 미리 입력 <span className="ml-1 text-xs font-medium text-gray-500">선택</span></summary>
+      <p className="text-xs text-gray-500">입력 내용은 현재 화면에만 보관됩니다. 빈 칸은 내려받은 Word에서 채울 수 있습니다.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {(["caseNumber", "plaintiff", "plaintiffAddress", "defendant", "defendantAddress", "representative", "representativeAddress", "court", "date"] as const).map(key => (
           <label key={key} className="text-sm font-bold text-gray-800">
