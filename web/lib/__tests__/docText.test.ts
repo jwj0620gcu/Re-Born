@@ -130,9 +130,4 @@ describe("읽지 못하는 문서", () => {
   it("필요한 XML이 없음", async () => {
     expect(await readFileText(file(createZip([{ name: "x.txt", data: "hi" }]), "a.hwpx"))).toEqual(fail);
   });
-  it("hwp(예전 형식)는 받지 않고 안내", async () => {
-    const res = await readFileText(file(new Uint8Array([1]), "a.hwp"));
-    expect(res.supported).toBe(false);
-    expect(res.reason).toBe("예전 한글 형식(hwp)은 아직 읽지 못해요. 한글에서 hwpx나 PDF로 저장해 올려 주세요.");
-  });
 });

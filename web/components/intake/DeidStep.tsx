@@ -101,7 +101,7 @@ export default function DeidStep({
           {scanFiles.length > 0 && (
             <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800">
               글자를 읽을 수 없는 스캔 문서예요. 쪽 이미지에서 개인정보를 끌어서 가려 주세요. 스캔 문서 내용은 분석되지 않으니, 다음 인터뷰에서 질문에 답하며 알려 주세요.
-              {!scanOnly && " 함께 올린 글자 문서(PDF·HWPX·DOCX)만 분석해요."}
+              {!scanOnly && " 함께 올린 글자 문서(PDF·HWP·HWPX·DOCX)만 분석해요."}
             </p>
           )}
           {!scanOnly && (
