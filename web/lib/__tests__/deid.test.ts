@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyMasks, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskDoneText, maskPattern } from "@/lib/deid";
+import { applyMasks, boxedTerms, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskDoneText, maskPattern, selectionTerm, selectionTerms, undoEdit, charRangeX, itemMaskRanges, joinRuns, makeSpotMask, maskRanges, pageMasks, spotNth, spotTerms } from "@/lib/deid";
+import { lineSegments } from "@/components/intake/ScanMaskPreview";
 
 // 가짜 데이터만 쓴다
 const CERT = [
@@ -219,5 +220,182 @@ describe("표 머리글 기준 가리기 (#79)", () => {
     expect(originals(text, "이름")).toEqual(["이가짜"]);
     expect(originals(text, "주소")).toEqual(["인천광역시 가상구 표안로 56"]);
     expect(hasUnmaskedPii(applyMasks(text, detectMasks(text)))).toBe(false);
+  });
+});
+
+describe("직접 더 가리기 (#81)", () => {
+  // 쪽 텍스트 "성명 홍길동 주소 가상로 1" 의 항목 4개 (x·y·w·h는 쪽 크기 대비 %)
+  const text = "성명 홍길동\n주소 가상로 1";
+  const items = [
+    { x: 10, y: 10, w: 8, h: 3, start: 0, end: 2 }, // 성명
+    { x: 20, y: 10, w: 12, h: 3, start: 3, end: 6 }, // 홍길동
+    { x: 10, y: 15, w: 8, h: 3, start: 7, end: 9 }, // 주소
+    { x: 20, y: 15, w: 20, h: 3, start: 10, end: 15 }, // 가상로 1
+  ];
+
+  it("한글만: 상자와 겹치는 글자만, 낱말 중간에서 잘려도 고른 그대로", () => {
+    // 홍길동 x 20~32 → 글자마다 4%: 홍 20~24, 길 24~28, 동 28~32
+    expect(boxedTerms(items, text, { x: 21, y: 9, w: 5, h: 2 })).toEqual(["홍길"]);
+    expect(boxedTerms(items, text, { x: 21, y: 9, w: 10, h: 2 })).toEqual(["홍길동"]);
+    // 1글자만 겹치면 무시
+    expect(boxedTerms(items, text, { x: 25, y: 9, w: 2, h: 2 })).toEqual([]);
+  });
+  it("영문·숫자 섞임: 글자 폭 가중치로 위치를 추정하고 앞뒤 공백은 정리", () => {
+    // "AB12 cd" 가중치 .6 .6 .6 .6 .3 .5 .5 = 3.7, 폭 37 → A 0~6 B 6~12 1 12~18 2 18~24 ' ' 24~27 c 27~32 d 32~37
+    const it2 = [{ x: 0, y: 0, w: 37, h: 3, start: 0, end: 7 }];
+    expect(boxedTerms(it2, "AB12 cd", { x: 13, y: 0, w: 17, h: 3 })).toEqual(["12 c"]);
+    expect(boxedTerms(it2, "AB12 cd", { x: 25, y: 0, w: 12, h: 3 })).toEqual(["cd"]);
+  });
+  it("줄 일부·여러 줄: 줄마다 겹치는 글자만 따로, 같은 줄의 이어진 항목은 한 덩어리", () => {
+    // 오른쪽 열 두 줄 — 가상로 1: 가 20~25.1 상 ~30.3 로 ~35.4
+    expect(boxedTerms(items, text, { x: 21, y: 9, w: 10, h: 8 })).toEqual(["홍길동", "가상로"]);
+    // 두 줄 전체: 줄마다 한 덩어리
+    expect(boxedTerms(items, text, { x: 5, y: 9, w: 40, h: 8 })).toEqual(["성명 홍길동", "주소 가상로 1"]);
+    // 겹치는 항목이 없으면 없음
+    expect(boxedTerms(items, text, { x: 60, y: 60, w: 5, h: 5 })).toEqual([]);
+  });
+  it("가린 조각에서 끊긴 글자 선택은 조각마다 따로, 1글자·공백만은 뺀다", () => {
+    expect(selectionTerms(["가상로 ", " 1", " 출신 지역", "출신 지역"])).toEqual(["가상로", "출신 지역"]);
+  });
+  it("되돌리기: 그때 넣은 마스킹만 빼고, 그린 상자는 그 상자만 지운다", () => {
+    const doc = "가상마을 가상로";
+    const [a] = makeManualMasks("가상마을", doc);
+    const [b] = makeManualMasks("가상로", doc);
+    expect(undoEdit({ maskIds: [b.id] }, [a, b], new Map()).masks).toEqual([a]);
+    const f = new File([""], "scan.pdf");
+    const keep = { x: 0, y: 0, w: 1, h: 1 };
+    const drawn = { x: 5, y: 5, w: 1, h: 1 };
+    const out = undoEdit({ file: f, pageNo: 2, box: drawn }, [a], new Map([[f, { 1: [keep], 2: [keep, drawn] }]]));
+    expect(out.masks).toEqual([a]);
+    expect(out.boxes.get(f)).toEqual({ 1: [keep], 2: [keep] });
+  });
+  it("고른 글자는 앞뒤 공백을 정리해 한 줄로, 2글자 미만이면 null", () => {
+    expect(selectionTerm("  홍길동\n 가상로  ")).toBe("홍길동 가상로");
+    expect(selectionTerm(" 가 ")).toBeNull();
+    expect(selectionTerm(" \n ")).toBeNull();
+  });
+  it("직접 가린 글자는 문서 모든 곳에서, 띄어 쓴 곳까지 applyMasks 결과에서 가려진다", () => {
+    const doc = "신청인은 가상마을 출신이다.\n고향 가 상 마 을 에서\n가상마을이 위험하다.";
+    const [m] = makeManualMasks("가상마을", doc);
+    expect(m.count).toBe(3);
+    const out = applyMasks(doc, [...detectMasks(doc), m]);
+    expect(out).not.toMatch(/가\s*상\s*마\s*을/);
+    expect(out.split(m.placeholder)).toHaveLength(4);
+    // 끌어 고른 PDF 글자도 같은 길로 가린다
+    const [b] = boxedTerms(items, text, { x: 21, y: 9, w: 10, h: 2 }).flatMap((t) => makeManualMasks(t, text));
+    expect(applyMasks(text, [b])).toBe(`성명 ${b.placeholder}\n주소 가상로 1`);
+  });
+});
+
+describe("가린 글자만 칠하기 (#81)", () => {
+  // 이 PDF처럼 줄 하나가 항목 하나인 경우
+  const line = "신청인 가나다 출신";
+  const item = { x: 0, y: 0, w: 86, h: 3, start: 0, end: line.length }; // 가중치 8.6 → 글자 1.0 = 폭 10, 공백 = 3
+
+  it("입력 칸으로 추가한 낱말은 다음 단계로 넘기는 글에서 그 글자만 가려진다(줄 전체가 아님)", () => {
+    const [m] = makeManualMasks("가나", line);
+    expect(applyMasks(line, [m])).toBe(`신청인 ${m.placeholder}다 출신`);
+  });
+  it("입력 칸 낱말은 대소문자를 무시하고 넘기는 글에서 가려진다(미리보기와 같게)", () => {
+    const doc = "Applicant KIM GAJJA, kim family";
+    const [m] = makeManualMasks("kim", doc);
+    expect(m.count).toBe(2);
+    expect(applyMasks(doc, [m])).toBe(`Applicant ${m.placeholder} GAJJA, ${m.placeholder} family`);
+  });
+  it("charRangeX: 항목 안 글자 범위 → x 시작·폭, 양끝을 끝 글자 폭의 0.3만큼 넓힌다", () => {
+    // 가 33~43, 나 43~53 → 30 ~ 56
+    const r = charRangeX(item, line, 4, 6)!;
+    expect(r.x).toBeCloseTo(30);
+    expect(r.w).toBeCloseTo(26);
+    expect(charRangeX(item, line, 4, 6, 0)).toEqual({ x: 33, w: 20 });
+    expect(charRangeX(item, line, 50, 60)).toBeNull();
+  });
+  it("한 항목에 마스킹 둘이면 범위도 둘, 줄 전체가 아님", () => {
+    const masks = [...makeManualMasks("신청인", line), ...makeManualMasks("출신", line)];
+    const [ranges] = itemMaskRanges([item], line, masks);
+    expect(ranges.map((r) => line.slice(r.s, r.e))).toEqual(["신청인", "출신"]);
+    expect(ranges.map((r) => r.id)).toEqual(masks.map((m) => m.id));
+  });
+  it("자동 가리기도 라벨은 두고 값만 칠한다", () => {
+    const text = "사건번호: 2099구합12345";
+    const it2 = { x: 0, y: 0, w: 50, h: 3, start: 0, end: text.length };
+    const masks = detectMasks(text).filter((m) => m.type === "사건번호");
+    expect(masks).toHaveLength(1);
+    const [ranges] = itemMaskRanges([it2], text, masks);
+    expect(ranges.map((r) => text.slice(r.s, r.e))).toEqual(["2099구합12345"]);
+    const r = charRangeX(it2, text, ranges[0].s, ranges[0].e)!;
+    // 라벨 "사건번호:"(가중치 4.4)가 차지하는 앞쪽은 칠하지 않는다
+    expect(r.x).toBeGreaterThan(it2.w * 0.2);
+    expect(r.x + r.w).toBeGreaterThanOrEqual(it2.x + it2.w);
+  });
+  it("disabled 마스킹·1글자 마스킹은 칠하지 않는다", () => {
+    const [m] = makeManualMasks("가나", line);
+    expect(itemMaskRanges([item], line, [{ ...m, enabled: false }])).toEqual([[]]);
+  });
+});
+
+describe("고른 자리 한 곳만 가리기 (#81)", () => {
+  const doc = "가나 회의에 갔다. 가나 출신이다.\n\n다시 가나";
+
+  it("위치 마스킹은 그 등장 한 곳만, 같은 낱말 다른 곳은 그대로", () => {
+    const m = makeSpotMask("가나", 1, doc)!;
+    expect(m).toMatchObject({ type: "직접", nth: 1, count: 1, source: "manual" });
+    expect(applyMasks(doc, [m])).toBe(`가나 회의에 갔다. ${m.placeholder} 출신이다.\n\n다시 가나`);
+    // 없는 등장·1글자는 만들지 않는다
+    expect(makeSpotMask("가나", 3, doc)).toBeNull();
+    expect(makeSpotMask("가", 0, doc)).toBeNull();
+  });
+  it("입력 칸 마스킹은 지금처럼 문서 전체", () => {
+    const [m] = makeManualMasks("가나", doc);
+    expect(applyMasks(doc, [m]).split(m.placeholder)).toHaveLength(4);
+  });
+  it("미리보기 쪽 위치 → 문서 전체 등장 번호 → rawText에서 같은 곳 (쪽 공백이 rawText와 달라도)", () => {
+    // 미리보기 쪽 텍스트(공백 그대로)와 rawText(쪽마다 공백을 줄이고 빈 줄로 이음)
+    const pagesText = ["가나   회의에 갔다.", "가나 출신이다.   가 나 사람"];
+    const raw = "가나 회의에 갔다.\n\n가나 출신이다. 가 나 사람\n\n";
+    const [spot] = spotTerms(pagesText[1], [[9, 15]]); // "  가 나 " → "가 나", at 11
+    expect(spot).toEqual({ term: "가 나", at: 11 });
+    const nth = spotNth(spot.term, pagesText, 1, spot.at)!;
+    expect(nth).toBe(2);
+    const m = makeSpotMask(spot.term, nth, raw)!;
+    expect(applyMasks(raw, [m])).toBe(`가나 회의에 갔다.\n\n가나 출신이다. ${m.placeholder} 사람\n\n`);
+    // 미리보기 쪽마다: 그 쪽에 있을 때만, 쪽 안 번호로
+    const local = pageMasks([m], pagesText);
+    expect(local[0]).toEqual([]);
+    expect(local[1].map((x) => x.nth)).toEqual([1]);
+    expect(itemMaskRanges([{ start: 0, end: pagesText[1].length }], pagesText[1], local[1])[0].map((r) => pagesText[1].slice(r.s, r.e))).toEqual(["가 나"]);
+  });
+  it("위치 마스킹이 자동 가리기와 일부만 겹치면 합쳐 덮는다", () => {
+    const text = "성명: 가상인 귀하";
+    const auto = { id: "a", type: "이름" as const, original: "가상인", placeholder: "[이름1]", enabled: true, source: "auto" as const, count: 1 };
+    const spot = makeSpotMask("상인 귀하", 0, text)!;
+    expect(maskRanges(text, [auto, spot])).toEqual([[4, 10, spot.placeholder]]);
+    expect(applyMasks(text, [auto, spot])).toBe(`성명: ${spot.placeholder}`);
+  });
+  it("hasUnmaskedPii: 위치 마스킹으로 한 곳만 가리면 남은 곳은 그대로 잡힌다", () => {
+    const text = "연락처 010-1234-5678, 다시 010-1234-5678";
+    const first = makeSpotMask("010-1234-5678", 0, text)!;
+    expect(hasUnmaskedPii(applyMasks(text, [first]))).toBe(true);
+    const second = makeSpotMask("010-1234-5678", 1, text)!;
+    expect(hasUnmaskedPii(applyMasks(text, [first, second]))).toBe(false);
+  });
+  it("Ctrl+Z: 위치 마스킹도 그 한 칸만 되돌린다", () => {
+    const a = makeSpotMask("가나", 0, doc)!;
+    const b = makeSpotMask("가나", 2, doc)!;
+    expect(a.id).not.toBe(b.id);
+    expect(undoEdit({ maskIds: [b.id] }, [a, b], new Map()).masks).toEqual([a]);
+  });
+  it("글자 선택 범위: 공백만 사이에 두면 잇고, 가린 글자를 사이에 두면 따로", () => {
+    const text = "가나 다라\n마바 사아";
+    expect(joinRuns(text, [[6, 8], [0, 2], [2, 5]])).toEqual([[0, 8]]);
+    expect(joinRuns(text, [[0, 2], [6, 8]])).toEqual([[0, 2], [6, 8]]);
+  });
+  it("글자 문서 줄 조각: 가릴 범위만 가림 조각, 글자 조각은 쪽 텍스트 위치를 단다", () => {
+    const text = "가나 다라\n마바";
+    const lines = lineSegments(text, [[3, 8, "[가림1]"]]); // "다라\n마바" 줄을 넘는 범위
+    expect(lines).toEqual([
+      [{ t: "가나 ", mask: false, at: 0 }, { t: "[가림1]", mask: true, w: 3 }],
+      [{ t: "[가림1]", mask: true, w: 3 }],
+    ]);
   });
 });

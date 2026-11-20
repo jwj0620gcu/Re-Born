@@ -10,7 +10,7 @@
 
 import { docxText, HwpLockedError, hwpText, hwpxText } from "./docText";
 
-export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "생년월일", "여권번호", "사업자번호", "사건번호", "주소", "기타"] as const;
+export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "생년월일", "여권번호", "사업자번호", "사건번호", "주소", "기타", "직접"] as const;
 
 export type MaskType = (typeof MASK_TYPES)[number];
 
@@ -25,6 +25,8 @@ export interface Mask {
   enabled: boolean;
   source: "auto" | "manual";
   count: number;
+  /** 미리보기에서 그 자리를 골라 가린 것: 문서 전체에서 이 글자의 nth(0부터) 등장 한 곳만 가린다. 없으면 모든 등장 */
+  nth?: number;
 }
 
 /**
@@ -344,7 +346,7 @@ function manualMask(original: string, text: string): Mask {
     source: "manual",
     count: 0,
   };
-  mask.count = [...text.matchAll(maskPattern(mask))].length;
+  mask.count = maskSpans(text, mask).length;
   return mask;
 }
 
@@ -360,6 +362,199 @@ export function makeManualMasks(term: string, text: string): Mask[] {
   const values = labelValues(word, text);
   if (values.length) return values.map((v) => manualMask(v, text));
   return [manualMask(word, text)];
+}
+
+/** 쪽 위 사각형 (쪽 크기 대비 %) */
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** 마우스로 고른 글자 → "더 가릴 항목" 입력값. 앞뒤 공백 정리·한 줄로, 2글자 미만이면 null */
+export function selectionTerm(s: string): string | null {
+  const t = clean(s);
+  return t.length >= 2 ? t : null;
+}
+
+/** 이미 가린 조각에서 끊어 고른 글자 조각들 → 가릴 낱말들 (2글자 미만·공백만은 빼고, 겹치면 하나) */
+export function selectionTerms(pieces: readonly string[]): string[] {
+  return [...new Set(pieces.map(selectionTerm).filter((t): t is string => t !== null))];
+}
+
+/** 항목 폭 안에서 글자가 차지하는 폭의 대략 비율 — pdf.js는 글자별 위치를 주지 않는다. canvas가 없을 때(테스트) 쓴다 */
+function charWeight(c: string): number {
+  if (/\s/.test(c)) return 0.3;
+  if (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(c)) return 1;
+  if (/[A-Z0-9]/.test(c)) return 0.6;
+  if (/[a-z]/.test(c)) return 0.5;
+  return 0.4;
+}
+
+/** font = CSS 글꼴 이름(pdf.js 항목의 fontFamily, 없으면 sans-serif) */
+type TextItemBox = Rect & { start: number; end: number; font?: string };
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+/** 글자들의 상대 폭: 브라우저에서는 canvas measureText로 실제 폭을 재고, 못 재면(node) 가중치 */
+function charWidths(chars: string[], font = "sans-serif"): number[] {
+  if (measureCtx === undefined) measureCtx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+  const ctx = measureCtx;
+  if (!ctx) return chars.map(charWeight);
+  ctx.font = `100px ${font}, sans-serif`;
+  return chars.map((c) => ctx.measureText(c).width / 100 || charWeight(c));
+}
+
+/** PDF 항목 안 글자마다 [쪽 텍스트 위치, x 시작, x 끝] — 항목 폭을 글자 폭 비율로 나눈 추정 */
+function charXs(it: TextItemBox, text: string): [number, number, number][] {
+  const chars = [...text.slice(it.start, it.end)];
+  const ws = charWidths(chars, it.font);
+  const total = ws.reduce((a, b) => a + b, 0) || 1;
+  const out: [number, number, number][] = [];
+  let cum = 0;
+  let pos = it.start;
+  for (const [i, c] of chars.entries()) {
+    const x0 = it.x + (it.w * cum) / total;
+    cum += ws[i];
+    out.push([pos, x0, it.x + (it.w * cum) / total]);
+    pos += c.length;
+  }
+  return out;
+}
+
+/**
+ * 항목 안 글자 범위 [s, e)(쪽 텍스트 위치)가 쪽에서 차지하는 x 시작·폭(%). 범위가 항목과 겹치지 않으면 null.
+ * 추정 오차로 덜 가리지 않게 양끝을 그 끝 글자 폭의 pad배(기본 0.3)만큼 넓힌다.
+ */
+export function charRangeX(it: TextItemBox, text: string, s: number, e: number, pad = 0.3): { x: number; w: number } | null {
+  const hit = charXs(it, text).filter(([p]) => p >= s && p < e);
+  if (!hit.length) return null;
+  const [, a0, a1] = hit[0];
+  const [, b0, b1] = hit[hit.length - 1];
+  const x = a0 - (a1 - a0) * pad;
+  return { x, w: b1 + (b1 - b0) * pad - x };
+}
+
+/**
+ * 쪽 텍스트에서 마스킹마다 걸린 글자 범위를 항목별로 나눈다: 항목마다 [{ id, s, e }] (마스킹 순서대로).
+ * 글자 단위로 쪼개진 PDF·두 줄 주소처럼 한 마스킹이 여러 항목에 걸치면 항목마다 그 부분만.
+ */
+export function itemMaskRanges(
+  items: readonly { start: number; end: number }[],
+  text: string,
+  masks: readonly Mask[],
+): { id: string; s: number; e: number }[][] {
+  const out = items.map((): { id: string; s: number; e: number }[] => []);
+  for (const m of masks) {
+    if (!m.enabled || !m.original || m.original.trim().length < 2) continue;
+    // 공백·줄바꿈 차이는 무시 (직접 추가한 항목은 글자 사이 띄어쓰기까지) — applyMasks와 같은 패턴
+    for (const [s, e] of maskSpans(text, m, "gi")) {
+      items.forEach((it, i) => {
+        if (it.start < e && it.end > s) out[i].push({ id: m.id, s: Math.max(s, it.start), e: Math.min(e, it.end) });
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * 끌어서 그린 상자와 겹치는 PDF 글자를 고른다. 항목 폭을 글자 폭 가중치로 나눠 글자마다 x 범위를 추정하고,
+ * 상자와 겹치는 글자만 고른다(낱말 중간에서 잘려도 고른 그대로). 같은 줄에서 이어진 글자끼리 한 덩어리 — 줄이 바뀌면 덩어리도 나뉜다.
+ * 앞뒤 공백은 정리하고, 공백만이거나 1글자인 덩어리는 뺀다.
+ */
+export function boxedTerms(items: readonly TextItemBox[], text: string, box: Rect): string[] {
+  return selectionTerms(boxedRuns(items, text, box).map(([s, e]) => text.slice(s, e)));
+}
+
+/** boxedTerms의 덩어리를 쪽 텍스트 위치 [시작, 끝)로 (앞뒤 공백 정리 전) */
+export function boxedRuns(items: readonly TextItemBox[], text: string, box: Rect): [number, number][] {
+  const runs: [number, number][] = [];
+  let last = -1; // 바로 앞에서 고른 글자의 끝 위치
+  for (const it of items) {
+    if (!(it.y < box.y + box.h && it.y + it.h > box.y)) continue;
+    for (const [pos, x0, x1] of charXs(it, text)) {
+      if (!(x0 < box.x + box.w && x1 > box.x)) continue;
+      const end = pos + [...text.slice(pos, pos + 2)][0].length;
+      // 앞에서 고른 글자와 사이에 줄바꿈 없는 공백만 있으면 이어 붙인다
+      if (last >= 0 && /^[^\S\n]*$/.test(text.slice(last, pos))) runs[runs.length - 1][1] = end;
+      else runs.push([pos, end]);
+      last = end;
+    }
+  }
+  return runs;
+}
+
+/** 고른 글자 범위들을 위치 순으로, 사이에 공백·줄바꿈만 있으면 하나로 잇는다 (가린 글자를 사이에 두면 따로) */
+export function joinRuns(text: string, runs: readonly [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const [s, e] of [...runs].sort((a, b) => a[0] - b[0])) {
+    const last = out.at(-1);
+    if (last && /^\s*$/.test(text.slice(last[1], s))) last[1] = Math.max(last[1], e);
+    else out.push([s, e]);
+  }
+  return out;
+}
+
+/** 쪽 글자 범위들 → 고른 낱말과 그 시작 위치 (앞뒤 공백 정리, 2글자 미만·공백만은 뺀다) */
+export function spotTerms(text: string, runs: readonly [number, number][]): { term: string; at: number }[] {
+  return runs.flatMap(([s, e]) => {
+    const raw = text.slice(s, e);
+    const term = selectionTerm(raw);
+    return term ? [{ term, at: s + raw.length - raw.trimStart().length }] : [];
+  });
+}
+
+const spotPattern = (term: string) => maskPattern({ original: term, source: "manual" });
+
+/**
+ * 미리보기 쪽 위치 at에서 고른 term이 쪽들을 이은 글에서 몇 번째(0부터) 등장인지. 못 찾으면 null.
+ * 미리보기 쪽 텍스트는 rawText와 공백만 달라(rawText는 쪽마다 공백을 줄이고 쪽·파일을 빈 줄로 잇는다) 위치가 직접 맞지 않으니,
+ * 공백을 무시하는 직접 가리기 패턴의 등장 횟수로 맞춘다.
+ * shortcut: 쪽 경계에 걸친 등장은 rawText에서만 세져 번호가 밀릴 수 있다 — 실제로 생기면 쪽별 위치 대응표로 바꾼다.
+ */
+export function spotNth(term: string, pageTexts: readonly string[], pageIdx: number, at: number): number | null {
+  const pat = spotPattern(term);
+  const before = pageTexts.slice(0, pageIdx).reduce((n, t) => n + [...t.matchAll(pat)].length, 0);
+  const k = [...pageTexts[pageIdx].matchAll(pat)].findIndex((h) => h.index + h[0].length > at);
+  return k < 0 ? null : before + k;
+}
+
+/** 문서 전체에서 term의 nth 등장 한 곳만 가리는 직접 가리기("직접 1"). text에 그 등장이 없으면 null */
+export function makeSpotMask(term: string, nth: number, text: string): Mask | null {
+  const m = manualMask(clean(term), text);
+  if (m.original.length < 2 || nth >= m.count) return null;
+  return { ...m, id: `직접::${m.original}::${nth}`, type: "직접", nth, count: 1 };
+}
+
+/** 쪽마다 쓸 마스킹: 위치 마스킹(nth)은 앞 쪽들에서 나온 수만큼 당기고, 그 쪽에 없으면 뺀다 */
+export function pageMasks(masks: readonly Mask[], pageTexts: readonly string[]): Mask[][] {
+  const seen = new Map<string, number>();
+  return pageTexts.map((t) =>
+    masks.flatMap((m) => {
+      if (m.nth === undefined) return [m];
+      const before = seen.get(m.id) ?? 0;
+      const n = [...t.matchAll(maskPattern(m))].length;
+      seen.set(m.id, before + n);
+      const local = m.nth - before;
+      return local >= 0 && local < n ? [{ ...m, nth: local }] : [];
+    }),
+  );
+}
+
+/** 직접 가리기 되돌리기 기록 한 칸: 그때 새로 넣은 마스킹 id들, 또는 스캔 쪽에 그린 상자 하나 */
+export type ManualEdit = { maskIds: string[] } | { file: File; pageNo: number; box: Rect };
+
+/** 기록 한 칸을 되돌린다 — 그 마스킹을 빼거나 그 상자를 지운다(이미 ×로 지웠으면 그대로) */
+export function undoEdit(
+  edit: ManualEdit,
+  masks: Mask[],
+  boxes: Map<File, Record<number, Rect[]>>,
+): { masks: Mask[]; boxes: Map<File, Record<number, Rect[]>> } {
+  if ("maskIds" in edit) return { masks: masks.filter((m) => !edit.maskIds.includes(m.id)), boxes };
+  const pages = boxes.get(edit.file);
+  const next = new Map(boxes);
+  next.set(edit.file, { ...pages, [edit.pageNo]: (pages?.[edit.pageNo] ?? []).filter((b) => b !== edit.box) });
+  return { masks, boxes: next };
 }
 
 export function escapeRe(s: string): string {
@@ -390,21 +585,51 @@ export function carryOverMasks(detected: readonly Mask[], prev: readonly Mask[],
   const auto = detected.map((m) => (off.has(m.id) ? { ...m, enabled: false } : m));
   const manual = prev
     .filter((m) => m.source === "manual")
-    .map((m) => ({ ...m, count: [...text.matchAll(maskPattern(m))].length }))
+    .map((m) => ({ ...m, count: maskSpans(text, m).length }))
     .filter((m) => m.count > 0);
   return [...auto, ...manual];
 }
 
 /** 활성화된 마스킹을 적용한다. 긴 원문을 먼저 치환해 부분 겹침을 피한다. */
-export function applyMasks(text: string, masks: Mask[]): string {
-  const active = masks
-    .filter((m) => m.enabled && m.original.trim())
-    .sort((a, b) => b.original.length - a.original.length);
-  let out = text;
-  for (const m of active) {
-    out = out.replace(maskPattern(m), m.placeholder);
+/**
+ * 마스킹이 걸리는 [시작, 끝) 범위들. 패턴 마스킹은 대소문자를 무시한다(미리보기와 같게 — "kim"을 넣으면 "KIM"도 가려야 한다).
+ * 위치 마스킹(nth)은 그 한 곳만 — 등장 번호는 대소문자를 가려 센다(spotNth·pageMasks와 같게).
+ */
+export function maskSpans(text: string, m: Pick<Mask, "original" | "source" | "nth">, flags = "gi"): [number, number][] {
+  const all = [...text.matchAll(maskPattern(m, m.nth === undefined ? flags : "g"))].map((h): [number, number] => [h.index, h.index + h[0].length]);
+  return m.nth === undefined ? all : all.slice(m.nth, m.nth + 1);
+}
+
+/**
+ * 원문에서 가릴 범위와 자리표시자 [시작, 끝, 자리표시자] (시작 순).
+ * 패턴 마스킹은 긴 것부터, 이미 가린 곳과 겹치는 등장은 건너뛴다(긴 것부터 차례로 바꾸던 것과 같은 결과).
+ * 위치 마스킹은 겹치는 패턴 범위를 합쳐 덮는다 — 일부만 겹쳐 반쪽이 드러나지 않게.
+ */
+export function maskRanges(text: string, masks: readonly Mask[]): [number, number, string][] {
+  const active = masks.filter((m) => m.enabled && m.original.trim()).sort((a, b) => b.original.length - a.original.length);
+  let ranges: [number, number, string][] = [];
+  const overlaps = (s: number, e: number) => ranges.filter((r) => r[0] < e && r[1] > s);
+  for (const m of active.filter((x) => x.nth === undefined)) {
+    for (const [s, e] of maskSpans(text, m)) if (!overlaps(s, e).length) ranges.push([s, e, m.placeholder]);
   }
-  return out;
+  for (const m of active.filter((x) => x.nth !== undefined)) {
+    for (const [s0, e0] of maskSpans(text, m)) {
+      const hit = overlaps(s0, e0);
+      ranges = ranges.filter((r) => !hit.includes(r));
+      ranges.push([Math.min(s0, ...hit.map((r) => r[0])), Math.max(e0, ...hit.map((r) => r[1])), m.placeholder]);
+    }
+  }
+  return ranges.sort((a, b) => a[0] - b[0]);
+}
+
+export function applyMasks(text: string, masks: Mask[]): string {
+  let out = "";
+  let at = 0;
+  for (const [s, e, ph] of maskRanges(text, masks)) {
+    out += text.slice(at, s) + ph;
+    at = e;
+  }
+  return out + text.slice(at);
 }
 
 /**

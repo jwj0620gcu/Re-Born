@@ -10,7 +10,8 @@ interface ScanMaskPreviewProps {
   onDone?: () => void;
 }
 
-type Seg = { t: string; mask: boolean; w?: number };
+/** at = 글자 조각이 쪽 텍스트에서 시작하는 위치(글자 문서 쪽에서 고른 글자를 되짚을 때) */
+type Seg = { t: string; mask: boolean; w?: number; at?: number };
 
 const LINES_PER_PAGE = 13;
 const MAX_PAGES = 6;
@@ -57,6 +58,32 @@ export function buildSegments(line: string, active: Mask[], lenByPh: Map<string,
   );
 }
 
+/**
+ * 쪽 텍스트를 줄마다 '글자 / 가림' 조각으로. 가릴 범위(maskRanges)를 그대로 쓰고, 줄을 넘는 범위는 줄마다 나눈다.
+ * 글자 조각에는 쪽 텍스트 위치(at)를 단다.
+ */
+export function lineSegments(text: string, ranges: readonly [number, number, string][]): Seg[][] {
+  const out: Seg[][] = [];
+  let off = 0;
+  for (const line of text.split("\n")) {
+    const end = off + line.length;
+    const segs: Seg[] = [];
+    let at = off;
+    for (const [s, e, ph] of ranges) {
+      const a = Math.max(s, at);
+      const b = Math.min(e, end);
+      if (b <= a) continue;
+      if (a > at) segs.push({ t: text.slice(at, a), mask: false, at });
+      segs.push({ t: ph, mask: true, w: Math.min(Math.max(b - a, 3), 22) });
+      at = b;
+    }
+    if (end > at) segs.push({ t: text.slice(at, end), mask: false, at });
+    out.push(segs.length ? segs : [{ t: " ", mask: false }]);
+    off = end + 1;
+  }
+  return out;
+}
+
 export function Line({ segs, redacted }: { segs: Seg[]; redacted: boolean }) {
   return (
     <div className="whitespace-pre-wrap leading-[1.9] [word-break:break-word]">
@@ -72,7 +99,9 @@ export function Line({ segs, redacted }: { segs: Seg[]; redacted: boolean }) {
             style={{ width: `${s.w}ch`, height: "1.05em" }}
           />
         ) : (
-          <span key={i}>{s.t}</span>
+          <span key={i} data-at={redacted ? undefined : s.at}>
+            {s.t}
+          </span>
         ),
       )}
     </div>

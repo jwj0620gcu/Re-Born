@@ -1,9 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { joinTextItemsWithSpans, maskDoneText, maskPattern, readFileText, type Mask } from "@/lib/deid";
-import { Line, buildSegments } from "./ScanMaskPreview";
+import {
+  boxedRuns,
+  charRangeX,
+  itemMaskRanges,
+  joinRuns,
+  joinTextItemsWithSpans,
+  maskDoneText,
+  maskRanges,
+  maskSpans,
+  pageMasks,
+  readFileText,
+  spotNth,
+  spotTerms,
+  type Mask,
+} from "@/lib/deid";
+import { Line, lineSegments } from "./ScanMaskPreview";
 
 /** 스캔 쪽 위에 사용자가 끌어서 그린 가림 상자 (쪽 크기 대비 %) */
 export interface ScanBox {
@@ -28,6 +42,11 @@ interface PdfMaskPreviewProps {
   onReveal?: (maskId: string) => void;
   /** 스캔 완료 */
   onDone?: () => void;
+  /** 글자 PDF 쪽에서 끌어 그린 상자 속 글자, 글자 문서 쪽에서 마우스로 고른 글자 — 그 자리 한 곳만 가린다.
+   * nth = 문서 전체(쪽들을 이은 글)에서 그 글자의 몇 번째(0부터) 등장인지 */
+  onPickSpots?: (spots: { term: string; nth: number }[]) => void;
+  /** 스캔 쪽에 상자를 새로 그렸을 때 (되돌리기 기록용) */
+  onBoxAdd?: (file: File, pageNo: number, box: ScanBox) => void;
 }
 
 /** 스캔 애니메이션이 자동으로 넘기는 최대 쪽 수. 그 뒤 쪽은 이전/다음으로 넘겨 본다 */
@@ -43,6 +62,7 @@ interface ItemBox {
   h: number; // %
   start: number; // 페이지 텍스트(text)에서의 위치 [start, end)
   end: number;
+  font?: string; // 글자 폭을 잴 CSS 글꼴 이름(pdf.js fontFamily)
 }
 interface Page {
   file: number; // files 인덱스
@@ -55,31 +75,15 @@ interface Page {
   items: ItemBox[];
 }
 
-/**
- * 페이지 항목마다 가릴 마스킹 id(없으면 null). 마스크 원문을 이어 붙인 페이지 텍스트에서 모두 찾고,
- * 겹치는 항목을 전부 가린다 — 글자 단위로 쪼개진 PDF·두 줄 주소도 가려진다.
- */
+/** 페이지 항목마다 가릴 첫 마스킹 id(없으면 null) — 빔 체크 타이밍·가린 개수에 쓴다 */
 export function itemMaskIds(page: Pick<Page, "text" | "items">, masks: Mask[]): (string | null)[] {
-  const ids: (string | null)[] = page.items.map(() => null);
-  for (const m of masks) {
-    if (!m.enabled || !m.original) continue;
-    if (m.original.trim().length < 2) continue;
-    // 공백·줄바꿈 차이는 무시 (직접 추가한 항목은 글자 사이 띄어쓰기까지) — applyMasks와 같은 패턴
-    for (const hit of page.text.matchAll(maskPattern(m, "gi"))) {
-      const s = hit.index;
-      const e = s + hit[0].length;
-      page.items.forEach((it, i) => {
-        if (ids[i] === null && it.start < e && it.end > s) ids[i] = m.id;
-      });
-    }
-  }
-  return ids;
+  return itemMaskRanges(page.items, page.text, masks).map((r) => r[0]?.id ?? null);
 }
 
 /** 글자 문서 쪽에서 가린 마스킹 id — itemMaskIds와 같은 규칙(활성·2글자 이상·같은 패턴) */
 export function textMaskIds(text: string, masks: Mask[]): string[] {
   return masks
-    .filter((m) => m.enabled && m.original && m.original.trim().length >= 2 && maskPattern(m, "i").test(text))
+    .filter((m) => m.enabled && m.original && m.original.trim().length >= 2 && maskSpans(text, m, "gi").length > 0)
     .map((m) => m.id);
 }
 
@@ -117,6 +121,52 @@ const NO_FILES: File[] = [];
 const NO_BOXES: ScanBoxes = new Map();
 const clampPct = (v: number) => Math.min(100, Math.max(0, v));
 
+type Draft = { sx: number; sy: number; x: number; y: number };
+const pointPct = (e: PointerEvent<HTMLDivElement>) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  return { x: clampPct(((e.clientX - r.left) / r.width) * 100), y: clampPct(((e.clientY - r.top) / r.height) * 100) };
+};
+const draftBox = (d: Draft): ScanBox => ({
+  x: Math.min(d.sx, d.x),
+  y: Math.min(d.sy, d.y),
+  w: Math.abs(d.x - d.sx),
+  h: Math.abs(d.y - d.sy),
+});
+
+/**
+ * 쪽 위에서 끌어 상자를 그리는 층: 누른 곳 → 지금 위치, 쪽 크기 대비 %. 스캔 쪽(상자를 남김)과 글자 PDF 쪽(상자 속 글자를 고름)이 같이 쓴다.
+ * children은 그리는 중인 상자(없으면 null)를 받아 보여 줄 것을 그린다.
+ */
+function DragLayer({ onBox, children }: { onBox: (b: ScanBox) => void; children: (draft: ScanBox | null) => ReactNode }) {
+  const [draft, setDraft] = useState<Draft | null>(null);
+  return (
+    <div
+      className="absolute inset-0 cursor-crosshair touch-none select-none"
+      // 브라우저 기본 끌기(선택 영역·이미지 끌어 옮기기)가 시작되면 pointercancel로 상자 그리기가 끊긴다
+      onDragStart={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        window.getSelection()?.removeAllRanges();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const { x, y } = pointPct(e);
+        setDraft({ sx: x, sy: y, x, y });
+      }}
+      onPointerMove={(e) => draft && setDraft({ ...draft, ...pointPct(e) })}
+      onPointerUp={() => {
+        if (!draft) return;
+        const b = draftBox(draft);
+        setDraft(null);
+        // 클릭만 한 것(아주 작은 상자)은 무시
+        if (b.w > 0.5 && b.h > 0.5) onBox(b);
+      }}
+      onPointerCancel={() => setDraft(null)}
+    >
+      {children(draft ? draftBox(draft) : null)}
+    </div>
+  );
+}
+
 /**
  * 실제 PDF 페이지를 그대로 렌더하고, 개인정보 위치에 검은 박스를 얹는다. 스캔 빔이 지나가며 드러난다.
  * 쪽 이미지는 지금 보는 쪽 하나만 그린다(메모리) — 글자 좌표만 미리 모든 쪽에서 읽는다.
@@ -131,6 +181,8 @@ export default function PdfMaskPreview({
   onRunStart,
   onReveal,
   onDone,
+  onPickSpots,
+  onBoxAdd,
 }: PdfMaskPreviewProps) {
   const [pages, setPages] = useState<Page[]>([]);
   const docsRef = useRef<PDFDocumentProxy[]>([]);
@@ -167,7 +219,7 @@ export default function PdfMaskPreview({
             // docx·hwpx: 브라우저에서 글자만 다시 읽는다(서버로 보내지 않음)
             const res = await readFileText(file);
             if (cancelled) return;
-            if (res.supported) out.push({ file: fi, pageNo: 1, scan: false, textDoc: true, aspect: 1, text: res.text, items: [] });
+            if (res.supported) out.push({ file: fi, pageNo: 1, scan: false, textDoc: true, aspect: 1, text: res.text.replace(/\r/g, ""), items: [] });
             continue;
           }
           const data = await file.arrayBuffer();
@@ -208,6 +260,7 @@ export default function PdfMaskPreview({
                 h: ((fh + padY * 2) / viewport.height) * 100,
                 start: span[0],
                 end: span[1],
+                font: tc.styles[it.fontName]?.fontFamily,
               });
             }
             out.push({ ...base, text, items });
@@ -271,18 +324,6 @@ export default function PdfMaskPreview({
     };
   }, [pages, pageIdx]);
 
-  // 스캔 쪽 끌어서 가리기: 누른 곳(sx, sy) → 지금 위치(x, y), 쪽 크기 대비 %
-  const [draft, setDraft] = useState<{ sx: number; sy: number; x: number; y: number } | null>(null);
-  const pointPct = (e: PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    return { x: clampPct(((e.clientX - r.left) / r.width) * 100), y: clampPct(((e.clientY - r.top) / r.height) * 100) };
-  };
-  const draftBox = (d: NonNullable<typeof draft>): ScanBox => ({
-    x: Math.min(d.sx, d.x),
-    y: Math.min(d.sy, d.y),
-    w: Math.abs(d.x - d.sx),
-    h: Math.abs(d.y - d.sy),
-  });
   function setPageBoxes(pg: Page, next: ScanBox[]) {
     const file = files[pg.file];
     const m = new Map(boxes);
@@ -317,16 +358,17 @@ export default function PdfMaskPreview({
 
     // 애니메이션 밖 쪽의 항목은 onDone에서 한꺼번에 체크된다
     const earliest = new Map<string, number>();
+    const local = pageMasks(masksRef.current, pages.map((pg) => pg.text));
     run.forEach((pg, pi) => {
       if (pg.textDoc) {
         // 글자 문서는 좌표가 없으니 쪽 가운데쯤에서 체크한다
         const t = pi * PAGE_MS + PAGE_MS / 2;
-        for (const id of textMaskIds(pg.text, masksRef.current)) {
+        for (const id of textMaskIds(pg.text, local[pi])) {
           if (!earliest.has(id) || t < earliest.get(id)!) earliest.set(id, t);
         }
         return;
       }
-      const ids = itemMaskIds(pg, masksRef.current);
+      const ids = itemMaskIds(pg, local[pi]);
       for (const [ii, it] of pg.items.entries()) {
         const id = ids[ii];
         if (!id) continue;
@@ -351,21 +393,32 @@ export default function PdfMaskPreview({
     };
   }, [pages, loading]);
 
-  const pageMaskIds = useMemo(() => pages.map((pg) => itemMaskIds(pg, masks)), [pages, masks]);
+  const pageTexts = useMemo(() => pages.map((pg) => pg.text), [pages]);
+  // 쪽마다 쓸 마스킹 — 그 자리만 가린 것(nth)은 그 쪽에 있을 때만
+  const localMasks = useMemo(() => pageMasks(masks, pageTexts), [masks, pageTexts]);
+  // 항목마다 마스킹이 걸린 글자 범위 → 검은 칸(그 글자만, 한 항목에 여럿이면 여러 칸)
+  const pageRanges = useMemo(() => pages.map((pg, pi) => itemMaskRanges(pg.items, pg.text, localMasks[pi])), [pages, localMasks]);
+  const pageMaskIds = useMemo(() => pageRanges.map((p) => p.map((r) => r[0]?.id ?? null)), [pageRanges]);
   // "N곳" = 미리보기에서 가린 활성 마스킹 수(박스 조각 수가 아님) — 목록의 활성 항목 수와 맞춘다
   // 글자 문서 쪽까지 합쳐 전체 문서 기준으로 센다
   const maskCount = useMemo(
-    () => new Set(pages.flatMap((pg, pi) => (pg.textDoc ? textMaskIds(pg.text, masks) : pageMaskIds[pi]).filter(Boolean))).size,
-    [pages, pageMaskIds, masks],
+    () => new Set(pages.flatMap((pg, pi) => (pg.textDoc ? textMaskIds(pg.text, localMasks[pi]) : pageMaskIds[pi]).filter(Boolean))).size,
+    [pages, pageMaskIds, localMasks],
   );
-  // 지금 보는 글자 문서 쪽의 줄 조각 (ScanMaskPreview와 같은 방식)
+  // 지금 보는 글자 문서 쪽의 줄 조각 — applyMasks와 같은 범위, 글자 조각은 쪽 텍스트 위치(at)를 단다
   const textLines = useMemo(() => {
     const pg = pages[pageIdx];
     if (!pg?.textDoc) return [];
-    const active = masks.filter((m) => m.enabled && m.original);
-    const lenByPh = new Map(active.map((m) => [m.placeholder, m.original.length]));
-    return pg.text.replace(/\r/g, "").split("\n").map((l) => buildSegments(l, active, lenByPh));
-  }, [pages, pageIdx, masks]);
+    return lineSegments(pg.text, maskRanges(pg.text, localMasks[pageIdx] ?? []));
+  }, [pages, pageIdx, localMasks]);
+  /** 쪽 pi의 글자 범위들 → 그 자리 가리기 (문서 전체에서 몇 번째 등장인지 붙여서) */
+  const pickSpots = (pi: number, runs: [number, number][]) => {
+    const spots = spotTerms(pageTexts[pi], runs).flatMap(({ term, at }) => {
+      const nth = spotNth(term, pageTexts, pi, at);
+      return nth === null ? [] : [{ term, nth }];
+    });
+    if (spots.length) onPickSpots?.(spots);
+  };
 
   if (loading) {
     return (
@@ -465,16 +518,43 @@ export default function PdfMaskPreview({
           {(() => {
             const pg = pages[pageIdx];
             if (!pg) return null;
-            // 글자 문서: 쪽 이미지·끌어서 가리기 없이 글자 위에 가림을 얹는다
+            // 글자 문서: 쪽 이미지·끌어서 가리기 없이 글자 위에 가림을 얹는다.
+            // 가리기가 끝나면 마우스로 고른 글자를 바로 가린다 — 가린 조각은 글자 없는 빈 상자라 골라도 원문이 나오지 않고, 그 앞뒤 조각을 따로 가린다
             if (pg.textDoc) {
               return (
-                <div key={pageIdx} className="scan-page relative w-full select-none overflow-hidden bg-white px-5 py-4 text-[0.8rem] text-gray-700">
+                <div
+                  key={pageIdx}
+                  className={[
+                    "scan-page relative w-full overflow-hidden bg-white px-5 py-4 text-[0.8rem] text-gray-700",
+                    done ? "" : "select-none",
+                  ].join(" ")}
+                  onPointerUp={(e) => {
+                    const sel = window.getSelection();
+                    if (!done || !sel?.rangeCount || sel.isCollapsed || !e.currentTarget.contains(sel.anchorNode)) return;
+                    // 고른 글자 조각(data-at = 쪽 텍스트 위치)마다 쪽 텍스트 범위로 바꾼다
+                    const runs: [number, number][] = [];
+                    e.currentTarget.querySelectorAll<HTMLElement>("[data-at]").forEach((el) => {
+                      const node = el.firstChild;
+                      if (!node) return;
+                      for (let r = 0; r < sel.rangeCount; r++) {
+                        const rg = sel.getRangeAt(r);
+                        if (!rg.intersectsNode(node)) continue;
+                        const a = node === rg.startContainer ? rg.startOffset : 0;
+                        const b = node === rg.endContainer ? rg.endOffset : (node.textContent ?? "").length;
+                        if (b > a) runs.push([Number(el.dataset.at) + a, Number(el.dataset.at) + b]);
+                      }
+                    });
+                    // 가린 조각을 사이에 둔 선택은 앞뒤를 따로
+                    pickSpots(pageIdx, joinRuns(pg.text, runs));
+                    sel.removeAllRanges();
+                  }}
+                >
                   <div aria-hidden>
                     {textLines.map((segs, li) => (
                       <Line key={li} segs={segs} redacted={false} />
                     ))}
                   </div>
-                  <div className={done ? "pointer-events-none absolute inset-0 px-5 py-4" : "scan-redact pointer-events-none absolute inset-0 px-5 py-4"}>
+                  <div className={done ? "pointer-events-none absolute inset-0 select-none px-5 py-4" : "scan-redact pointer-events-none absolute inset-0 px-5 py-4"}>
                     {textLines.map((segs, li) => (
                       <Line key={li} segs={segs} redacted />
                     ))}
@@ -503,15 +583,18 @@ export default function PdfMaskPreview({
 
                 {/* 검은 마스킹 오버레이 */}
                 <div className={done ? "pointer-events-none absolute inset-0" : "scan-redact pointer-events-none absolute inset-0"}>
-                  {pg.items.map((it, ii) =>
-                    pageMaskIds[pageIdx]?.[ii] ? (
-                      <span
-                        key={ii}
-                        aria-label="가림"
-                        className="absolute rounded-[2px] bg-[#0b1220]"
-                        style={{ left: `${it.x}%`, top: `${it.y}%`, width: `${it.w}%`, height: `${it.h}%` }}
-                      />
-                    ) : null,
+                  {pg.items.flatMap((it, ii) =>
+                    (pageRanges[pageIdx]?.[ii] ?? []).map((r, ri) => {
+                      const cx = charRangeX(it, pg.text, r.s, r.e);
+                      return cx ? (
+                        <span
+                          key={`${ii}-${ri}`}
+                          aria-label="가림"
+                          className="absolute rounded-[2px] bg-[#0b1220]"
+                          style={{ left: `${cx.x}%`, top: `${it.y}%`, width: `${cx.w}%`, height: `${it.h}%` }}
+                        />
+                      ) : null;
+                    }),
                   )}
                 </div>
 
@@ -522,29 +605,13 @@ export default function PdfMaskPreview({
                 {pg.scan && done && (() => {
                   const own = boxes.get(files[pg.file])?.[pg.pageNo] ?? [];
                   return (
-                    <div
-                      className="absolute inset-0 cursor-crosshair touch-none select-none"
-                      // 브라우저 기본 끌기(선택 영역·이미지 끌어 옮기기)가 시작되면 pointercancel로 상자 그리기가 끊긴다
-                      onDragStart={(e) => e.preventDefault()}
-                      onPointerDown={(e) => {
-                        if (e.button !== 0) return;
-                        e.preventDefault();
-                        window.getSelection()?.removeAllRanges();
-                        e.currentTarget.setPointerCapture(e.pointerId);
-                        const { x, y } = pointPct(e);
-                        setDraft({ sx: x, sy: y, x, y });
+                    <DragLayer
+                      onBox={(b) => {
+                        setPageBoxes(pg, [...own, b]);
+                        onBoxAdd?.(files[pg.file], pg.pageNo, b);
                       }}
-                      onPointerMove={(e) => draft && setDraft({ ...draft, ...pointPct(e) })}
-                      onPointerUp={() => {
-                        if (!draft) return;
-                        const b = draftBox(draft);
-                        setDraft(null);
-                        // 클릭만 한 것(아주 작은 상자)은 무시
-                        if (b.w > 0.5 && b.h > 0.5) setPageBoxes(pg, [...own, b]);
-                      }}
-                      onPointerCancel={() => setDraft(null)}
                     >
-                      {[...own, ...(draft ? [draftBox(draft)] : [])].map((b, bi) => (
+                      {(draft) => [...own, ...(draft ? [draft] : [])].map((b, bi) => (
                         <span
                           key={bi}
                           aria-label="가림"
@@ -564,9 +631,24 @@ export default function PdfMaskPreview({
                           )}
                         </span>
                       ))}
-                    </div>
+                    </DragLayer>
                   );
                 })()}
+
+                {/* 글자 PDF 쪽: 끌어 그린 상자 속 글자를 그 자리만 가린다. 상자는 남기지 않고, 추가된 마스킹이 위 오버레이로 검게 보인다 */}
+                {!pg.scan && done && onPickSpots && (
+                  <DragLayer onBox={(b) => pickSpots(pageIdx, boxedRuns(pg.items, pg.text, b))}>
+                    {(draft) =>
+                      draft && (
+                        <span
+                          aria-hidden
+                          className="absolute rounded-[2px] border-2 border-brand-blue bg-brand-blue/10"
+                          style={{ left: `${draft.x}%`, top: `${draft.y}%`, width: `${draft.w}%`, height: `${draft.h}%` }}
+                        />
+                      )
+                    }
+                  </DragLayer>
+                )}
               </div>
             );
           })()}
