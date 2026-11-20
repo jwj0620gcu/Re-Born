@@ -98,7 +98,7 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
         <dl className="mt-4 grid grid-cols-2 gap-3 text-xs text-gray-600 sm:grid-cols-3">
           <div><dt>발행일</dt><dd className="mt-1 font-bold text-gray-800">{m.published ?? "미상"}</dd></div>
           <div><dt>다루는 시기</dt><dd className="mt-1 font-bold text-gray-800">{m.coverage ?? "미상"}</dd></div>
-          <div className="col-span-2 sm:col-span-1"><dt>발췌 위치</dt><dd className="mt-1 break-words font-mono font-semibold text-gray-800">{locationText(card)}</dd></div>
+          <div className="col-span-2 sm:col-span-1"><dt>발췌 위치</dt><dd className="mt-1 break-words font-bold tabular-nums text-gray-800">{locationText(card)}</dd></div>
         </dl>
       </header>
 
@@ -133,7 +133,7 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
           {card.original.map((original, index) => (
             <li key={original.paraId} className="overflow-hidden rounded-xl border border-gray-200">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs font-semibold text-gray-700">
-                <span className="font-mono">문단 #{original.paraId}{original.page ? ` · p.${original.page}${original.pageEnd && original.pageEnd !== original.page ? `–${original.pageEnd}` : ""}` : ""}</span>
+                <span className="tabular-nums">문단 #{original.paraId}{original.page ? ` · p.${original.page}${original.pageEnd && original.pageEnd !== original.page ? `–${original.pageEnd}` : ""}` : ""}</span>
                 {original.fragment && <span className="text-primary-deep">문단 끝을 원문에서 확인해 주세요.</span>}
               </div>
               <div className={mode === "paired" ? "grid divide-y divide-gray-200 md:grid-cols-2 md:divide-x md:divide-y-0" : ""}>
@@ -168,7 +168,7 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
           </details>
           <details className="px-3 py-2.5 text-sm">
             <summary className="cursor-pointer font-bold text-gray-700">
-              쟁점 타당성 <span className={`ml-2 rounded px-1.5 py-0.5 font-mono text-xs tabular-nums ${tone.badge}`}>{card.pct}%</span>
+              쟁점 타당성 <span className={`ml-2 rounded px-1.5 py-0.5 text-xs font-bold tabular-nums ${tone.badge}`}>{card.pct}%</span>
             </summary>
             <p className="mt-2 break-keep text-xs leading-relaxed text-gray-600">문단의 시간·지역·집단 등 조건을 기준으로 계산한 적합도입니다.</p>
             <table className="mt-2 w-full text-left text-xs text-gray-700">
@@ -177,7 +177,7 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
                   <tr key={part.key} className="border-t border-gray-100">
                     <th scope="row" className="py-1.5 pr-2">{part.label}</th>
                     <td className="py-1.5 pr-2">{part.value}</td>
-                    <td className="py-1.5 text-right font-mono tabular-nums">{part.points}/{part.max}</td>
+                    <td className="py-1.5 text-right tabular-nums">{part.points}/{part.max}</td>
                   </tr>
                 ))}
               </tbody>

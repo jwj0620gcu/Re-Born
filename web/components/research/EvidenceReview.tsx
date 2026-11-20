@@ -131,7 +131,7 @@ export default function EvidenceReview({
           {FILTERS.map(item => (
             <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => { setFilter(item.id); setPage(0); }}
               className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue ${filter === item.id ? "border-brand-blue bg-brand-blue text-white" : "border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900"}`}>
-              {item.label} <span className="ml-1 font-mono tabular-nums">{counts[item.id]}</span>
+              {item.label} <span className="ml-1 tabular-nums opacity-80">{counts[item.id]}</span>
             </button>
           ))}
           <input type="search" aria-label="근거 검색" placeholder="원문·번역·출처 검색" value={query}
@@ -151,7 +151,7 @@ export default function EvidenceReview({
           <aside className="min-w-0 rounded-2xl border border-gray-200 bg-white xl:sticky xl:top-3 xl:self-start" aria-label="근거 카드 선택">
             <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
               <p className="text-sm font-bold text-gray-900">근거 목록</p>
-              <span className="font-mono text-xs tabular-nums text-gray-600">{index + 1} / {visible.length}</span>
+              <span className="text-xs font-bold tabular-nums text-gray-500">{index + 1} / {visible.length}</span>
             </div>
             <div className="p-3 xl:hidden">
               <select aria-label="근거 카드 선택" value={selected.id} onChange={event => changeCard(visible.findIndex(card => card.id === event.target.value))}
