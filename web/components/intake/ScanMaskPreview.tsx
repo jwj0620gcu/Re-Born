@@ -40,7 +40,7 @@ function wrapLine(line: string): string[] {
 }
 
 /** 한 줄을 '텍스트 / 가림' 조각으로 나눈다. 가림 조각은 원문 길이만큼 폭을 준다. */
-function buildSegments(line: string, active: Mask[], lenByPh: Map<string, number>): Seg[] {
+export function buildSegments(line: string, active: Mask[], lenByPh: Map<string, number>): Seg[] {
   if (!active.length || !line) return [{ t: line || " ", mask: false }];
   let masked = line;
   for (const m of [...active].sort((a, b) => b.original.length - a.original.length)) {
@@ -57,7 +57,7 @@ function buildSegments(line: string, active: Mask[], lenByPh: Map<string, number
   );
 }
 
-function Line({ segs, redacted }: { segs: Seg[]; redacted: boolean }) {
+export function Line({ segs, redacted }: { segs: Seg[]; redacted: boolean }) {
   return (
     <div className="whitespace-pre-wrap leading-[1.9] [word-break:break-word]">
       {segs.map((s, i) =>
