@@ -104,6 +104,14 @@ const ENUMS = {
   stance: ["supports", "limits"],
 } as const;
 
+const PROTECTION_OUTCOMES = ["actual_outcome", "procedure_only", "unconfirmed", "not_applicable"] as const;
+
+export function asksProtectionAfterReporting(issue: string): boolean {
+  const reported = /신고|고소|민원|\bcomplaints?\b|\b(?:after|following|upon) report(?:s|ed|ing)?\b|\breport(?:s|ed|ing)?\b.{0,60}\bto (?:the )?police\b|\bfil(?:e|es|ed|ing) a case\b/i.test(issue);
+  const protection = /보호|안전|재피해|protect|safety|re[- ]?victimi[sz]/i.test(issue);
+  return reported && protection;
+}
+
 const nullableString = { type: ["string", "null"] };
 
 const SELECT_SCHEMA = {
@@ -122,13 +130,14 @@ const SELECT_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["issue_id", "para_ids", "translation", "relevance", "limits", "assessment"],
+        required: ["issue_id", "para_ids", "translation", "relevance", "limits", "protection_outcome", "assessment"],
         properties: {
           issue_id: { type: "string" },
           para_ids: { type: "array", items: { type: "integer" } },
           translation: { type: "array", items: { type: "string" } },
           relevance: { type: "string" },
           limits: { type: "string" },
+          protection_outcome: { type: "string", enum: PROTECTION_OUTCOMES },
           assessment: {
             type: "object",
             additionalProperties: false,
@@ -154,6 +163,9 @@ const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국�
  - limits: 맞지 않거나 추가 확인이 필요한 조건(시기 차이, 지도부 사례만 있음, 지역 다름 등). 일치 항목을 반복하지 않는다. 없으면 "특이 한계 없음 — 원문 맥락 확인 필요"처럼 쓴다.
  - assessment는 범주만 고른다. 애매하면 낮은 쪽을 고른다. 높게 매겨 점수를 올리지 않는다.
    issue_fit: direct(쟁점 명제에 바로 답함) / partial(일부 요소만) / background(일반 정황) / none
+   신고 뒤 실제 보호 여부가 쟁점일 때는 보호 조치 제공·거부, 피해자 안전이나 재피해 결과가 선택한 문단에 명시되어야 직접 근거다.
+   신고 창구·신고 접수·수사·송치·기소·제도 소개만 있으면 절차 근거다. 피해자 보호 결과를 추정하거나 소수 사례를 전국으로 일반화하지 않는다.
+ - protection_outcome: 이 쟁점이 신고 뒤 실제 보호 여부를 묻지 않으면 not_applicable. 묻는 경우 선택 문단에서 확인한 피해자 보호 제공·거부 또는 안전·재피해 결과는 actual_outcome, 절차만 있으면 procedure_only, 그 밖에 결과를 알 수 없으면 unconfirmed.
    time: 문단이 다루는 시기가 쟁점의 목표 시기(사건 당시 또는 현재)를 포함하면 match, ±2년 adjacent, 그 외 mismatch, 알 수 없으면 unknown. 발행일이 아니라 다루는 시기 기준.
    region: 문단에 같은 도·주 지명이 명시되면 match, 전국 서술이면 national, 다른 지역 other, 모르면 unknown.
    group: match / broader(상위 범주, 예: 야당 일반) / other.
@@ -171,6 +183,7 @@ interface RawSelection {
   translation: string[];
   relevance: string;
   limits: string;
+  protection_outcome?: string;
   assessment: Record<string, unknown>;
 }
 
@@ -196,6 +209,7 @@ export function parseJudgement(v: unknown): RawJudgement | null {
       translation: s.translation.filter((x): x is string => typeof x === "string"),
       relevance: typeof s.relevance === "string" ? s.relevance : "",
       limits: typeof s.limits === "string" ? s.limits : "",
+      protection_outcome: typeof s.protection_outcome === "string" ? s.protection_outcome : undefined,
       assessment: s.assessment,
     });
   }
@@ -352,7 +366,7 @@ export function buildCards(
   shown: readonly number[],
   judgement: RawJudgement,
   issueIds: readonly string[],
-  ctx: { period: string | null; regionEn: string | null; searchTitle: string; now: Date },
+  ctx: { period: string | null; regionEn: string | null; searchTitle: string; now: Date; protectionOutcomeIssues?: ReadonlySet<string> },
 ): CardBuildResult {
   const shownSetIds = new Set(shown);
   const byId = new Map(doc.paragraphs.map((p) => [p.paraId, p]));
@@ -405,6 +419,9 @@ export function buildCards(
       regionEn: ctx.regionEn,
       now: ctx.now,
     });
+    if (assessment.issue_fit === "direct" && ctx.protectionOutcomeIssues?.has(s.issue_id) && s.protection_outcome !== "actual_outcome") {
+      assessment.issue_fit = "partial";
+    }
     const { pct, parts } = validity(assessment, shown.length, doc.paragraphs.length);
     const readPct = Math.round((shown.length * 100) / Math.max(1, doc.paragraphs.length));
     cards.push({

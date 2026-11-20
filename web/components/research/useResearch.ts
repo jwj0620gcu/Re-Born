@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { RESEARCH_ENDPOINT, parseNdjsonChunk } from "@/lib/research/researchApi";
+import { collectOriginalChunk, type PartialOriginal } from "@/lib/research/originalChunks";
 import type { DocRow, EvidenceCard, IssueSupport, ResearchEvent, ResearchInput, Stage } from "@/lib/research/types";
 
 export type StageStatus = "wait" | "run" | "done";
@@ -12,6 +13,7 @@ export interface ResearchState {
   plans: Record<string, { caseTypes: string[]; queries: string[]; editions: string[] }>;
   docs: DocRow[];
   cards: EvidenceCard[];
+  originals: Readonly<Record<string, Blob>>;
   support: IssueSupport[];
   logs: string[];
   error: { code: string; message: string } | null;
@@ -24,13 +26,19 @@ const INITIAL: ResearchState = {
   plans: {},
   docs: [],
   cards: [],
+  originals: {},
   support: [],
   logs: [],
   error: null,
   elapsedMs: null,
 };
 
-type Action = { type: "start" } | { type: "stop" } | { type: "event"; e: ResearchEvent } | { type: "fail"; code: string; message: string };
+type Action =
+  | { type: "start" }
+  | { type: "stop" }
+  | { type: "original"; digest: string; blob: Blob }
+  | { type: "event"; e: Exclude<ResearchEvent, { type: "original" }> }
+  | { type: "fail"; code: string; message: string };
 
 const STAGE_KEY: Partial<Record<Stage, keyof ResearchState["stages"]>> = { plan: "plan", discover: "discover", collect: "collect" };
 
@@ -38,6 +46,7 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
   if (a.type === "start") return { ...INITIAL, status: "running" };
   if (a.type === "stop") return s.status === "running" ? { ...s, status: "stopped" } : s;
   if (a.type === "fail") return { ...s, status: "error", error: { code: a.code, message: a.message } };
+  if (a.type === "original") return { ...s, originals: { ...s.originals, [a.digest]: a.blob } };
   const e = a.e;
   switch (e.type) {
     case "stage": {
@@ -64,7 +73,9 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
       // 최종 목록에는 중복 제거를 통과한 카드만 남긴다.
       const kept = new Set(e.keptIds);
       const cards = kept.size === 0 && s.error ? s.cards : s.cards.filter((c) => kept.has(c.id));
-      return { ...s, cards, status: s.error && cards.length === 0 ? "error" : "done", elapsedMs: e.elapsedMs };
+      const hashes = new Set(cards.map(card => card.sha256));
+      const originals = Object.fromEntries(Object.entries(s.originals).filter(([digest]) => hashes.has(digest)));
+      return { ...s, cards, originals, status: s.error && cards.length === 0 ? "error" : "done", elapsedMs: e.elapsedMs };
     }
   }
 }
@@ -108,6 +119,18 @@ export function useResearch(input: ResearchInput | null) {
     const decoder = new TextDecoder();
     let buffer = "";
     let sawDone = false;
+    const partials = new Map<string, PartialOriginal>();
+    const applyEvents = (events: ResearchEvent[]) => {
+      for (const e of events) {
+        if (e.type === "original") {
+          const blob = collectOriginalChunk(partials, e);
+          if (blob) dispatch({ type: "original", digest: e.sha256, blob });
+        } else {
+          if (e.type === "done") sawDone = true;
+          dispatch({ type: "event", e });
+        }
+      }
+    };
     try {
       for (;;) {
         const { done, value } = await reader.read();
@@ -116,16 +139,9 @@ export function useResearch(input: ResearchInput | null) {
         buffer += decoder.decode(value, { stream: true });
         const { events, rest } = parseNdjsonChunk(buffer);
         buffer = rest;
-        for (const e of events) {
-          if (e.type === "done") sawDone = true;
-          dispatch({ type: "event", e });
-        }
+        applyEvents(events);
       }
-      const { events } = parseNdjsonChunk(buffer + "\n");
-      for (const e of events) {
-        if (e.type === "done") sawDone = true;
-        dispatch({ type: "event", e });
-      }
+      applyEvents(parseNdjsonChunk(buffer + "\n").events);
     } catch {
       if (ctrl.signal.aborted) return;
     }

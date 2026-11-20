@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildEvidenceZip, buildSubmissionDraft } from "@/components/research/evidencePackage";
+import { buildEvidenceZip, buildExhibitZip, buildSubmissionDraft, numberExhibits } from "@/components/research/evidencePackage";
 import { checkSubmissionMetadata, withSubmissionCorrection } from "../submissionMetadata";
 import type { EvidenceCard } from "../types";
 
@@ -65,6 +66,8 @@ describe("준비서면 메타데이터 게이트", () => {
     expect(card.meta.published).toBeNull();
     expect(withSubmissionCorrection(card, { published: "미상" }).meta.published).toBeNull();
     expect(withSubmissionCorrection(card, { published: "확인 예정" }).meta.published).toBeNull();
+    expect(withSubmissionCorrection(card, { published: "9999" }).meta.published).toBeNull();
+    expect(checkSubmissionMetadata([{ ...card, meta: { ...card.meta, published: "발행 미상 (9999)" } }]).status).toBe("blocked");
   });
 
   it("다운로드 생성 단계에서 누락을 재검사하고 보완한 값과 원문을 초벌에 넣는다", async () => {
@@ -80,5 +83,67 @@ describe("준비서면 메타데이터 게이트", () => {
       "Original paragraph.", "원문 문단.", "불일치·추가 확인: 한계", "[사건 사실 및 이 쟁점에 관한 주장 작성]"]) {
       expect(text).toContain(value);
     }
+  });
+});
+
+describe("갑호증 ZIP", () => {
+  const original = new Uint8Array([37, 80, 68, 70, 255, 0, 10]);
+  const digest = createHash("sha256").update(original).digest("hex");
+  const first = { card: { ...card, sha256: digest }, issueLabel: "1. 쟁점", judgment: null };
+  const second = { card: { ...first.card, id: "alias:2:3", issueId: "2", docId: "alias" }, issueLabel: "2. 별도 쟁점", judgment: null };
+  const other = { card: { ...card, issueId: "3" }, issueLabel: "3. 다른 문서", judgment: null };
+
+  it("같은 해시는 주소·쟁점이 달라도 공유하고 채택 취소 후 현재 묶음 기준으로 번호를 다시 매긴다", () => {
+    const exhibits = numberExhibits([other, second, first]);
+    expect(exhibits.map(exhibit => [exhibit.label, exhibit.items.length])).toEqual([["갑 제1호증", 2], ["갑 제2호증", 1]]);
+    expect(numberExhibits([other, second, first])).toEqual(numberExhibits([first, other, second]));
+    expect(numberExhibits([other]).map(exhibit => [exhibit.label, exhibit.digest])).toEqual([["갑 제1호증", other.card.sha256]]);
+  });
+
+  it("원본 파일을 바이트 그대로 한 번만 담고 같은 번호로 두 쟁점의 발췌와 번역을 담는다", async () => {
+    const result = await buildExhibitZip([first, second], { [digest]: new Blob([original]) }, new Date("2026-11-20T09:00:00"));
+    expect(result.status).toBe("download");
+    if (result.status !== "download") return;
+    expect(result.filename).toBe("COI_갑호증_20261120.zip");
+    const bytes = await result.blob.arrayBuffer();
+    const view = new DataView(bytes);
+    const files = new Map<string, Uint8Array>();
+    const decode = new TextDecoder();
+    for (let offset = 0; view.getUint32(offset, true) === 0x04034b50;) {
+      const size = view.getUint32(offset + 18, true);
+      const nameLength = view.getUint16(offset + 26, true);
+      const name = decode.decode(new Uint8Array(bytes, offset + 30, nameLength));
+      const dataOffset = offset + 30 + nameLength + view.getUint16(offset + 28, true);
+      files.set(name, new Uint8Array(bytes, dataOffset, size));
+      offset = dataOffset + size;
+    }
+    expect([...files.keys()]).toEqual(["00_갑호증_목록.txt", "갑 제1호증_Report_원문.pdf", "갑 제1호증_Report_발췌·번역.txt"]);
+    expect(files.get("갑 제1호증_Report_원문.pdf")).toEqual(original);
+    const excerpts = decode.decode(files.get("갑 제1호증_Report_발췌·번역.txt"));
+    for (const text of ["1. 쟁점", "2. 별도 쟁점", "Original paragraph.", "원문 문단."]) expect(excerpts).toContain(text);
+    expect(decode.decode(files.get("00_갑호증_목록.txt"))).toContain(digest);
+  });
+
+  it("서면 초벌도 같은 원본에 ZIP과 같은 호증 번호를 사용한다", async () => {
+    const result = buildSubmissionDraft([other, second, first], {
+      [digest]: { published: "2019" },
+      [other.card.sha256]: { published: "2020" },
+    });
+    expect(result.status).toBe("download");
+    if (result.status !== "download") return;
+    const text = await result.blob.text();
+    expect(text.match(/갑 제1호증/g)).toHaveLength(2);
+    expect(text.match(/갑 제2호증/g)).toHaveLength(1);
+    expect(text).not.toContain("정식 호증 번호는 검토 후 작성");
+  });
+
+  it("원본 누락과 SHA-256 불일치를 구분하고 조각만 들어간 ZIP은 만들지 않는다", async () => {
+    const result = await buildExhibitZip([first, other], { [digest]: new Blob([new Uint8Array([0])]) });
+    expect(result.status).toBe("blocked");
+    if (result.status !== "blocked") return;
+    expect(result.problems.map(problem => [problem.exhibit.label, problem.reason])).toEqual([
+      ["갑 제2호증", "missing"], ["갑 제1호증", "mismatch"],
+    ]);
+    expect(result).not.toHaveProperty("blob");
   });
 });

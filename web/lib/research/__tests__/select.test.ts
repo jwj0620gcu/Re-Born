@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildCards, constrainAssessment, dedupeAcrossDocs, judgeDocument, selectionBatches, shownSet, verifyMeta, type RawJudgement } from "../select";
+import { asksProtectionAfterReporting, buildCards, constrainAssessment, dedupeAcrossDocs, judgeDocument, selectionBatches, shownSet, verifyMeta, type RawJudgement } from "../select";
 import { orderForReview } from "../score";
 import type { Assessment, CollectedDoc, Paragraph } from "../types";
 
@@ -67,6 +67,23 @@ describe("카드 게이트 (⑪)", () => {
       "선택 3: 자리표시자 또는 원문에 없는 각주 포함",
       "선택 4: 자리표시자 또는 원문에 없는 각주 포함",
     ]);
+  });
+
+  it("경찰 신고 뒤 보호를 묻는 쟁점에서 절차 근거는 부분으로 분류한다", () => {
+    expect(asksProtectionAfterReporting("브라질에서 성소수자가 경찰에 신고한 뒤 보호를 받는지")).toBe(true);
+    expect(asksProtectionAfterReporting("Are victims protected after reporting threats to police?")).toBe(true);
+    expect(asksProtectionAfterReporting("브라질 성소수자 대상 폭력과 국가 보호")).toBe(false);
+    expect(asksProtectionAfterReporting("A country report on state protection")).toBe(false);
+    const outcomeContext = { ...ctx, protectionOutcomeIssues: new Set(["1"]) };
+    const fit = (protection_outcome?: string) => buildCards(DOC, [3, 4], {
+      meta: DOC.meta,
+      selections: [sel({ protection_outcome })],
+    }, ["1"], outcomeContext).cards[0].assessment.issue_fit;
+    expect(fit("procedure_only")).toBe("partial");
+    expect(fit("unconfirmed")).toBe("partial");
+    expect(fit("not_applicable")).toBe("partial");
+    expect(fit()).toBe("partial");
+    expect(fit("actual_outcome")).toBe("direct");
   });
 
   it("열람하지 않은 문단은 인용할 수 없다", () => {

@@ -46,7 +46,7 @@ export function createZip(entries: ZipEntry[], when = new Date()): Blob {
     const data = typeof e.data === "string" ? enc.encode(e.data) : e.data;
     const crc = crc32(data);
 
-    const local = new Uint8Array(30 + name.length + data.length);
+    const local = new Uint8Array(30 + name.length);
     const lv = new DataView(local.buffer);
     lv.setUint32(0, 0x04034b50, true); // local file header
     lv.setUint16(4, 20, true); // version needed
@@ -60,8 +60,7 @@ export function createZip(entries: ZipEntry[], when = new Date()): Blob {
     lv.setUint16(26, name.length, true);
     lv.setUint16(28, 0, true);
     local.set(name, 30);
-    local.set(data, 30 + name.length);
-    locals.push(local);
+    locals.push(local, data);
 
     const central = new Uint8Array(46 + name.length);
     const cv = new DataView(central.buffer);
@@ -80,7 +79,7 @@ export function createZip(entries: ZipEntry[], when = new Date()): Blob {
     central.set(name, 46);
     centrals.push(central);
 
-    offset += local.length;
+    offset += local.length + data.length;
   }
 
   const centralSize = centrals.reduce((n, c) => n + c.length, 0);

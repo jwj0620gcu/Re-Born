@@ -29,7 +29,11 @@ function isKnown(value: string | null): boolean {
 }
 
 function hasMetadata(field: keyof SubmissionCorrection, value: string | null): boolean {
-  return isKnown(value) && (field !== "published" || /(?<!\d)\d{4}(?!\d)/.test(value ?? ""));
+  if (!isKnown(value)) return false;
+  if (field !== "published") return true;
+  const years = value?.match(/(?<!\d)\d{4}(?!\d)/g);
+  const currentYear = new Date().getFullYear();
+  return Boolean(years?.length && years.every(year => Number(year) >= 1000 && Number(year) <= currentYear));
 }
 
 function sourceUrl(value: string): string | null {
