@@ -106,37 +106,30 @@ export default function EvidenceReview({
   return (
     <section aria-labelledby="evidence-review-title" className="min-w-0">
       <div className="rounded-2xl border border-gray-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-          <h2 id="evidence-review-title" className="text-lg font-bold tracking-tight text-gray-900">근거 카드</h2>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <label className="flex items-center gap-2 text-gray-700">
-              쟁점
-              <select value={issue} onChange={event => { setIssue(event.target.value); setPage(0); }}
-                className="rounded-lg border border-gray-300 bg-white px-2.5 py-2">
-                <option value="all">모든 쟁점</option>
-                {issues.map(item => <option key={item.id} value={item.id}>쟁점 {item.id}</option>)}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-gray-700">
-              정렬
-              <select value={sort} onChange={event => { setSort(event.target.value as Sort); setPage(0); }} className="rounded-lg border border-gray-300 bg-white px-2.5 py-2">
-                <option value="review">직접·제한 근거 먼저</option>
-                <option value="pct">타당성 높은 순</option>
-                <option value="found">최근에 찾은 순</option>
-              </select>
-            </label>
+        <h2 id="evidence-review-title" className="sr-only">근거 카드</h2>
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5">
+          <div role="group" aria-label="근거 종류" className="flex flex-wrap gap-1.5">
+            {FILTERS.map(item => (
+              <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => { setFilter(item.id); setPage(0); }}
+                className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue ${filter === item.id ? "border-brand-blue bg-brand-blue text-white" : "border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900"}`}>
+                {item.label} <span className="ml-1 tabular-nums opacity-80">{counts[item.id]}</span>
+              </button>
+            ))}
           </div>
-        </div>
-        <div role="group" aria-label="근거 종류" className="flex flex-wrap gap-2 border-t border-gray-100 px-4 py-3 sm:px-5">
-          {FILTERS.map(item => (
-            <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => { setFilter(item.id); setPage(0); }}
-              className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue ${filter === item.id ? "border-brand-blue bg-brand-blue text-white" : "border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900"}`}>
-              {item.label} <span className="ml-1 tabular-nums opacity-80">{counts[item.id]}</span>
-            </button>
-          ))}
-          <input type="search" aria-label="근거 검색" placeholder="원문·번역·출처 검색" value={query}
-            onChange={event => { setQuery(event.target.value); setPage(0); }}
-            className="min-w-0 basis-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-xs text-gray-900 placeholder:text-gray-600 sm:ml-auto sm:basis-auto" />
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto">
+            <select aria-label="쟁점" value={issue} onChange={event => { setIssue(event.target.value); setPage(0); }} className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-700 focus-visible:outline-2 focus-visible:outline-brand-blue">
+              <option value="all">모든 쟁점</option>
+              {issues.map(item => <option key={item.id} value={item.id}>쟁점 {item.id}</option>)}
+            </select>
+            <select aria-label="정렬" value={sort} onChange={event => { setSort(event.target.value as Sort); setPage(0); }} className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-700 focus-visible:outline-2 focus-visible:outline-brand-blue">
+              <option value="review">직접·제한 근거 먼저</option>
+              <option value="pct">타당성 높은 순</option>
+              <option value="found">최근에 찾은 순</option>
+            </select>
+            <input type="search" aria-label="근거 검색" placeholder="원문·번역·출처 검색" value={query}
+              onChange={event => { setQuery(event.target.value); setPage(0); }}
+              className="min-w-0 basis-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-500 focus-visible:outline-2 focus-visible:outline-brand-blue sm:w-48 sm:basis-auto" />
+          </div>
         </div>
         {(source || summary) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-3 text-xs text-gray-700 sm:px-5">
@@ -148,18 +141,12 @@ export default function EvidenceReview({
 
       {selected ? (
         <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
-          <aside className="min-w-0 rounded-2xl border border-gray-200 bg-white xl:sticky xl:top-3 xl:self-start" aria-label="근거 카드 선택">
+          <aside className="hidden min-w-0 rounded-2xl border border-gray-200 bg-white xl:sticky xl:top-3 xl:block xl:self-start" aria-label="근거 카드 선택">
             <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
               <p className="text-sm font-bold text-gray-900">근거 목록</p>
               <span className="text-xs font-bold tabular-nums text-gray-500">{index + 1} / {visible.length}</span>
             </div>
-            <div className="p-3 xl:hidden">
-              <select aria-label="근거 카드 선택" value={selected.id} onChange={event => changeCard(visible.findIndex(card => card.id === event.target.value))}
-                className="max-w-full rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm">
-                {visible.map(card => <option key={card.id} value={card.id}>쟁점 {card.issueId} · {card.meta.title ?? card.meta.publisher ?? "출처 미상"} · {locationText(card)}</option>)}
-              </select>
-            </div>
-            <div className="hidden xl:block">
+            <div>
               <ul className="max-h-[min(60vh,660px)] overflow-y-auto divide-y divide-gray-100">
                 {pageCards.map(card => {
                   const current = card.id === selected.id;
@@ -167,12 +154,12 @@ export default function EvidenceReview({
                   return (
                     <li key={card.id}>
                       <button type="button" aria-current={current ? "true" : undefined} onClick={() => setSelection({ id: card.id, identity: evidenceIdentity(card) })}
-                        className={`w-full border-l-4 px-3 py-3 text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-secondary-700 ${current ? "border-secondary-700 bg-secondary-50" : "border-transparent hover:bg-gray-50"}`}>
-                        <span className="flex items-center justify-between gap-1 text-xs font-bold text-secondary-800">
+                        className={`w-full cursor-pointer border-l-4 px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brand-blue ${current ? "border-brand-blue bg-secondary-50" : "border-transparent hover:bg-gray-50"}`}>
+                        <span className="flex items-center justify-between gap-1 text-xs font-bold text-secondary-600">
                           <span>쟁점 {card.issueId} · {card.assessment.stance === "limits" ? "불리·제한" : FIT_LABEL[card.assessment.issue_fit]}</span>
                           {adopted.has(card.id) && <span className="text-emerald-800">채택</span>}
                         </span>
-                        <span className="mt-1 block line-clamp-2 break-keep [overflow-wrap:anywhere] text-sm font-bold leading-snug text-gray-900">{source ? card.relevance : card.meta.title ?? card.meta.publisher ?? "문서 제목 미상"}</span>
+                        <span className="mt-1 line-clamp-2 break-keep [overflow-wrap:anywhere] text-sm font-bold leading-snug text-gray-900">{source ? card.relevance : card.meta.title ?? card.meta.publisher ?? "문서 제목 미상"}</span>
                         <span className="mt-1 block truncate text-xs text-gray-600">{locationText(card)}{label ? ` · ${JUDGMENT_LABEL[label]}` : ""}</span>
                       </button>
                     </li>
@@ -189,12 +176,19 @@ export default function EvidenceReview({
             </div>
           </aside>
           <div className="min-w-0 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3">
-              <p className="min-w-0 flex-1 break-keep text-sm leading-relaxed text-gray-800"><strong className="mr-2 text-secondary-800">쟁점 {selected.issueId}</strong>{issueDetail?.text}</p>
-              <div className="flex shrink-0 gap-1 text-sm">
-                <button type="button" disabled={index === 0} onClick={() => changeCard(index - 1)} className={QUIET_BTN}>이전 근거</button>
-                <button type="button" disabled={index + 1 >= visible.length} onClick={() => changeCard(index + 1)} className={QUIET_BTN}>다음 근거</button>
+            <div className="rounded-xl border border-gray-200 bg-white px-4 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                <p className="min-w-0 flex-1 break-keep text-sm leading-relaxed text-gray-700"><strong className="mr-2 text-brand-blue">쟁점 {selected.issueId}</strong>{issueDetail?.text}</p>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="mr-1 text-xs font-bold tabular-nums text-gray-500 xl:hidden">{index + 1} / {visible.length}</span>
+                  <button type="button" aria-label="이전 근거" disabled={index === 0} onClick={() => changeCard(index - 1)} className={QUIET_BTN}><span aria-hidden="true">←</span> 이전</button>
+                  <button type="button" aria-label="다음 근거" disabled={index + 1 >= visible.length} onClick={() => changeCard(index + 1)} className={QUIET_BTN}>다음 <span aria-hidden="true">→</span></button>
+                </div>
               </div>
+              <select aria-label="근거 카드 선택" value={selected.id} onChange={event => changeCard(visible.findIndex(card => card.id === event.target.value))}
+                className="mt-2 w-full max-w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-700 focus-visible:outline-2 focus-visible:outline-brand-blue xl:hidden">
+                {visible.map(card => <option key={card.id} value={card.id}>쟁점 {card.issueId} · {card.meta.title ?? card.meta.publisher ?? "출처 미상"} · {locationText(card)}</option>)}
+              </select>
             </div>
             <EvidenceCard card={selected} adopted={adopted.has(selected.id)} judgment={judgments[selected.id] ?? null}
               onToggle={() => onToggle(selected.id)} onJudge={value => onJudge(selected.id, value)} />
