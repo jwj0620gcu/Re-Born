@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { applyMasks, carryOverMasks, detectMasks, type Extracted, type Mask } from "@/lib/deid";
+import { applyMasks, carryOverMasks, detectMasks, sameFiles, type Extracted, type Mask } from "@/lib/deid";
 import { StepNavContext, type StepKey } from "./StepShell";
 import UploadStep, { type UploadItem } from "./UploadStep";
 import DeidStep from "./DeidStep";
+import type { ScanBoxes } from "./PdfMaskPreview";
 import AnalyzeStep from "./AnalyzeStep";
 import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
 import ConfirmStep from "./ConfirmStep";
@@ -27,6 +28,9 @@ export default function IntakeFlow() {
   const [rawText, setRawText] = useState("");
   const [, setFileName] = useState("");
   const [pdfFiles, setPdfFiles] = useState<File[]>([]);
+  /** 스캔본(글자 없는 PDF)과 사용자가 쪽 이미지에 그린 가림 상자 — 브라우저 메모리에만 둔다 */
+  const [scanFiles, setScanFiles] = useState<File[]>([]);
+  const [scanBoxes, setScanBoxes] = useState<ScanBoxes>(new Map());
   /** 업로드 화면의 파일 목록 — 이전 단계로 돌아와도 남아 있어, 빠뜨린 파일만 더 올릴 수 있다 */
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
   const [masks, setMasks] = useState<Mask[]>([]);
@@ -67,15 +71,18 @@ export default function IntakeFlow() {
           <UploadStep
             items={uploadItems}
             setItems={setUploadItems}
-            onText={(text, name, files) => {
+            onText={(text, name, files, scans) => {
               setFileName(name);
-              setPdfFiles(files);
-              if (text === rawText) {
+              if (sameFiles([...pdfFiles, ...scanFiles], [...files, ...scans])) {
                 // 파일을 바꾸지 않고 돌아온 것뿐 → 비식별 설정과 이후 단계를 그대로 둔다
                 advance("deid");
                 return;
               }
               // 자료가 바뀜(파일 추가·삭제) → 비식별 설정은 이어받고, 분석 이후는 새로 시작
+              setPdfFiles(files);
+              setScanFiles(scans);
+              // 남아 있는 스캔본에 그린 상자만 이어받는다
+              setScanBoxes((prev) => new Map([...prev].filter(([f]) => scans.includes(f))));
               setRawText(text);
               setMasks(carryOverMasks(detectMasks(text), masks, text));
               clearDownstream();
@@ -86,6 +93,8 @@ export default function IntakeFlow() {
               // 파일 없이 → 비식별·분석은 건너뛰고 인터뷰부터 새로
               setRawText("");
               setPdfFiles([]);
+              setScanFiles([]);
+              setScanBoxes(new Map());
               setMasks([]);
               clearDownstream();
               setReached(["upload", "interview"]);
@@ -99,10 +108,18 @@ export default function IntakeFlow() {
           <DeidStep
             rawText={rawText}
             pdfFiles={pdfFiles}
+            scanFiles={scanFiles}
+            scanBoxes={scanBoxes}
+            setScanBoxes={setScanBoxes}
             masks={masks}
             setMasks={setMasks}
             onConfirm={(masked) => {
               setMaskedText(masked);
+              if (!rawText) {
+                // 스캔본만 → 분석할 글자가 없으니 분석을 건너뛰고 인터뷰로 (extracted = null)
+                advance("interview");
+                return;
+              }
               advance("analyze");
             }}
             onBack={() => setStep("upload")}
@@ -143,7 +160,7 @@ export default function IntakeFlow() {
               setQa(pairs);
               advance("confirm");
             }}
-            onBack={() => setStep(extracted ? "deid" : "upload")}
+            onBack={() => setStep(extracted || scanFiles.length ? "deid" : "upload")}
           />
         );
 

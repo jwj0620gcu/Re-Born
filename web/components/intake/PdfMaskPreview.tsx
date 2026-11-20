@@ -1,10 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { joinTextItemsWithSpans, maskDoneText, maskPattern, type Mask } from "@/lib/deid";
+
+/** 스캔 쪽 위에 사용자가 끌어서 그린 가림 상자 (쪽 크기 대비 %) */
+export interface ScanBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+/** 스캔본 File → 쪽 번호(1부터) → 상자. 브라우저 메모리에만 두고 서버로 보내지 않는다 */
+export type ScanBoxes = Map<File, Record<number, ScanBox[]>>;
 
 interface PdfMaskPreviewProps {
   files: File[];
+  /** files 중 스캔본 — 글자를 읽지 않고, 끌어서 가리기만 한다 */
+  scanFiles?: File[];
+  boxes?: ScanBoxes;
+  onBoxesChange?: (boxes: ScanBoxes) => void;
   masks: Mask[];
   /** 스캔이 시작될 때(체크 초기화) */
   onRunStart?: () => void;
@@ -14,6 +29,7 @@ interface PdfMaskPreviewProps {
   onDone?: () => void;
 }
 
+/** 스캔 애니메이션이 자동으로 넘기는 최대 쪽 수. 그 뒤 쪽은 이전/다음으로 넘겨 본다 */
 const MAX_PAGES = 8;
 const PAGE_MS = 1700;
 const RENDER_SCALE = 2; // canvas 해상도 배율
@@ -28,7 +44,9 @@ interface ItemBox {
   end: number;
 }
 interface Page {
-  img: string; // dataURL
+  file: number; // files 인덱스
+  pageNo: number; // 1부터
+  scan: boolean;
   aspect: number; // height / width
   text: string; // joinTextItems로 이어 붙인 페이지 텍스트
   items: ItemBox[];
@@ -83,9 +101,29 @@ function SideArrow({ side, disabled, onClick }: { side: "left" | "right"; disabl
   );
 }
 
-/** 실제 PDF 페이지를 그대로 렌더하고, 개인정보 위치에 검은 박스를 얹는다. 스캔 빔이 지나가며 드러난다. */
-export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onDone }: PdfMaskPreviewProps) {
+const NO_FILES: File[] = [];
+const NO_BOXES: ScanBoxes = new Map();
+const clampPct = (v: number) => Math.min(100, Math.max(0, v));
+
+/**
+ * 실제 PDF 페이지를 그대로 렌더하고, 개인정보 위치에 검은 박스를 얹는다. 스캔 빔이 지나가며 드러난다.
+ * 쪽 이미지는 지금 보는 쪽 하나만 그린다(메모리) — 글자 좌표만 미리 모든 쪽에서 읽는다.
+ * 스캔본 쪽에서는 사용자가 끌어서 가림 상자를 그린다.
+ */
+export default function PdfMaskPreview({
+  files,
+  scanFiles = NO_FILES,
+  boxes = NO_BOXES,
+  onBoxesChange,
+  masks,
+  onRunStart,
+  onReveal,
+  onDone,
+}: PdfMaskPreviewProps) {
   const [pages, setPages] = useState<Page[]>([]);
+  const docsRef = useRef<PDFDocumentProxy[]>([]);
+  /** 지금 보는 쪽 이미지 하나만 (dataURL) */
+  const [img, setImg] = useState<{ idx: number; src: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const masksRef = useRef(masks);
@@ -93,12 +131,15 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
   const cbRef = useRef({ onRunStart, onReveal, onDone });
   cbRef.current = { onRunStart, onReveal, onDone };
 
-  // 파일 → 페이지 이미지 + 텍스트 좌표 (파일이 바뀔 때만)
+  // 파일 → 쪽 목록 + 텍스트 좌표 (파일이 바뀔 때만). 문서는 열어 두고 보는 쪽만 그때 그린다
   useEffect(() => {
     let cancelled = false;
+    const docs: PDFDocumentProxy[] = [];
+    docsRef.current = docs;
     setLoading(true);
     setFailed(false);
     setPages([]);
+    setImg(null);
 
     (async () => {
       try {
@@ -109,21 +150,23 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
         ).toString();
 
         const out: Page[] = [];
-        for (const file of files) {
-          if (out.length >= MAX_PAGES) break;
+        for (const [fi, file] of files.entries()) {
           const data = await file.arrayBuffer();
           const doc = await pdfjs.getDocument({ data }).promise;
-          for (let p = 1; p <= doc.numPages && out.length < MAX_PAGES; p++) {
+          if (cancelled) {
+            void doc.destroy();
+            return;
+          }
+          docs.push(doc);
+          const scan = scanFiles.includes(file);
+          for (let p = 1; p <= doc.numPages; p++) {
             const page = await doc.getPage(p);
             const viewport = page.getViewport({ scale: RENDER_SCALE });
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.ceil(viewport.width);
-            canvas.height = Math.ceil(viewport.height);
-            const ctx = canvas.getContext("2d");
-            if (!ctx) continue;
-            await page.render({ canvasContext: ctx, viewport }).promise;
-            const img = canvas.toDataURL("image/png");
-
+            const base = { file: fi, pageNo: p, scan, aspect: viewport.height / viewport.width };
+            if (scan) {
+              out.push({ ...base, text: "", items: [] });
+              continue;
+            }
             const tc = await page.getTextContent();
             const { text, spans } = joinTextItemsWithSpans(tc.items);
             const items: ItemBox[] = [];
@@ -147,9 +190,8 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
                 end: span[1],
               });
             }
-            out.push({ img, aspect: viewport.height / viewport.width, text, items });
+            out.push({ ...base, text, items });
           }
-          await doc.destroy();
         }
         if (!cancelled) {
           setPages(out);
@@ -166,34 +208,96 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
 
     return () => {
       cancelled = true;
+      docs.forEach((d) => void d.destroy());
     };
-  }, [files]);
+  }, [files, scanFiles]);
 
   // 스캔 재생 상태
   const [done, setDone] = useState(false);
   const [pageIdx, setPageIdx] = useState(0);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
+  // 지금 보는 쪽만 이미지로 그린다 — 다른 쪽으로 넘기면 그 쪽을 새로 그린다
+  useEffect(() => {
+    const pg = pages[pageIdx];
+    const doc = pg && docsRef.current[pg.file];
+    if (!doc) return;
+    // 이전 쪽 이미지는 바로 버린다 — 새 쪽이 그려질 때까지 빈 쪽 + 로딩 표시
+    setImg(null);
+    let cancelled = false;
+    let task: { cancel: () => void } | null = null;
+    (async () => {
+      try {
+        const page = await doc.getPage(pg.pageNo);
+        if (cancelled) return;
+        const viewport = page.getViewport({ scale: RENDER_SCALE });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        const t = page.render({ canvasContext: ctx, viewport });
+        task = t;
+        await t.promise;
+        if (!cancelled) setImg({ idx: pageIdx, src: canvas.toDataURL("image/png") });
+      } catch {
+        // 쪽을 넘겨 그리기를 취소했거나, 파일이 바뀌어 문서가 닫힌 경우
+      }
+    })();
+    return () => {
+      cancelled = true;
+      // 넘긴 쪽의 그리기가 뒤늦게 끝나 새 쪽 위에 올라오지 않게 멈춘다
+      task?.cancel();
+    };
+  }, [pages, pageIdx]);
+
+  // 스캔 쪽 끌어서 가리기: 누른 곳(sx, sy) → 지금 위치(x, y), 쪽 크기 대비 %
+  const [draft, setDraft] = useState<{ sx: number; sy: number; x: number; y: number } | null>(null);
+  const pointPct = (e: PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: clampPct(((e.clientX - r.left) / r.width) * 100), y: clampPct(((e.clientY - r.top) / r.height) * 100) };
+  };
+  const draftBox = (d: NonNullable<typeof draft>): ScanBox => ({
+    x: Math.min(d.sx, d.x),
+    y: Math.min(d.sy, d.y),
+    w: Math.abs(d.x - d.sx),
+    h: Math.abs(d.y - d.sy),
+  });
+  function setPageBoxes(pg: Page, next: ScanBox[]) {
+    const file = files[pg.file];
+    const m = new Map(boxes);
+    m.set(file, { ...m.get(file), [pg.pageNo]: next });
+    onBoxesChange?.(m);
+  }
+
   // 빔이 각 마스킹을 '지나는 순간'을 계산해, 그 타이밍에 맞춰 목록 체크를 켠다.
   useEffect(() => {
     if (loading || !pages.length) return;
     cbRef.current.onRunStart?.();
-    setDone(false);
     setPageIdx(0);
     timers.current.forEach(clearTimeout);
     timers.current = [];
+    // 스캔본만 → 자동으로 찾을 것이 없으니 애니메이션 없이 바로 끌어서 가리기
+    if (pages.every((pg) => pg.scan)) {
+      setDone(true);
+      cbRef.current.onDone?.();
+      return;
+    }
+    setDone(false);
+    const run = pages.slice(0, MAX_PAGES);
 
     // 스캔이 진행되며 페이지를 자동으로 넘긴다.
-    pages.forEach((_, pi) => {
+    run.forEach((_, pi) => {
       if (pi > 0) timers.current.push(setTimeout(() => setPageIdx(pi), pi * PAGE_MS));
     });
     // 끝나면 첫 장으로 돌아와 검토 시작
-    if (pages.length > 1) {
-      timers.current.push(setTimeout(() => setPageIdx(0), pages.length * PAGE_MS + 300));
+    if (run.length > 1) {
+      timers.current.push(setTimeout(() => setPageIdx(0), run.length * PAGE_MS + 300));
     }
 
+    // 애니메이션 밖 쪽의 항목은 onDone에서 한꺼번에 체크된다
     const earliest = new Map<string, number>();
-    pages.forEach((pg, pi) => {
+    run.forEach((pg, pi) => {
       const ids = itemMaskIds(pg, masksRef.current);
       for (const [ii, it] of pg.items.entries()) {
         const id = ids[ii];
@@ -210,7 +314,7 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
       setTimeout(() => {
         setDone(true);
         cbRef.current.onDone?.();
-      }, pages.length * PAGE_MS + 200),
+      }, run.length * PAGE_MS + 200),
     );
 
     return () => {
@@ -252,7 +356,7 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
                 <path d="m20 6-11 11-5-5" />
               </svg>
             </span>
-            {maskDoneText(maskCount)}
+            {pages.some((pg) => !pg.scan) ? maskDoneText(maskCount) : "쪽 이미지에서 개인정보를 끌어서 가려 주세요."}
           </p>
         ) : (
           <p className="inline-flex items-center gap-2 text-[1.1rem] font-extrabold tracking-[-0.02em] text-[#415178]">
@@ -302,6 +406,7 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
           <span>
             페이지 <span className="font-bold text-white">{pageIdx + 1}</span>
             <span className="text-gray-400"> / {pages.length}</span>
+            {pages[pageIdx]?.scan && <span className="text-gray-400"> · 스캔 문서</span>}
           </span>
           <button
             type="button"
@@ -322,11 +427,20 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
             return (
               <div
                 key={pageIdx}
-                className="scan-page relative w-full overflow-hidden bg-white"
+                className="scan-page relative w-full select-none overflow-hidden bg-white"
                 style={{ aspectRatio: `1 / ${pg.aspect}` }}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={pg.img} alt={`문서 ${pageIdx + 1}페이지`} className="absolute inset-0 size-full select-none object-contain" draggable={false} />
+                {img?.idx === pageIdx ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={img.src} alt={`문서 ${pageIdx + 1}페이지`} className="absolute inset-0 size-full select-none object-contain" draggable={false} />
+                ) : (
+                  <span role="status" aria-label="쪽을 그리는 중" className="absolute inset-0 flex items-center justify-center">
+                    <svg className="size-7 animate-spin text-brand-blue" viewBox="0 0 24 24" fill="none" aria-hidden>
+                      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
+                      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                    </svg>
+                  </span>
+                )}
 
                 {/* 검은 마스킹 오버레이 */}
                 <div className={done ? "pointer-events-none absolute inset-0" : "scan-redact pointer-events-none absolute inset-0"}>
@@ -344,6 +458,56 @@ export default function PdfMaskPreview({ files, masks, onRunStart, onReveal, onD
 
                 {/* 스캔 빔 (스캔 중에만) */}
                 {!done && <span aria-hidden className="scan-beam pointer-events-none absolute inset-x-0" />}
+
+                {/* 스캔 쪽: 끌어서 가림 상자를 그린다. 상자의 ×로 지운다 */}
+                {pg.scan && done && (() => {
+                  const own = boxes.get(files[pg.file])?.[pg.pageNo] ?? [];
+                  return (
+                    <div
+                      className="absolute inset-0 cursor-crosshair touch-none select-none"
+                      // 브라우저 기본 끌기(선택 영역·이미지 끌어 옮기기)가 시작되면 pointercancel로 상자 그리기가 끊긴다
+                      onDragStart={(e) => e.preventDefault()}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        window.getSelection()?.removeAllRanges();
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        const { x, y } = pointPct(e);
+                        setDraft({ sx: x, sy: y, x, y });
+                      }}
+                      onPointerMove={(e) => draft && setDraft({ ...draft, ...pointPct(e) })}
+                      onPointerUp={() => {
+                        if (!draft) return;
+                        const b = draftBox(draft);
+                        setDraft(null);
+                        // 클릭만 한 것(아주 작은 상자)은 무시
+                        if (b.w > 0.5 && b.h > 0.5) setPageBoxes(pg, [...own, b]);
+                      }}
+                      onPointerCancel={() => setDraft(null)}
+                    >
+                      {[...own, ...(draft ? [draftBox(draft)] : [])].map((b, bi) => (
+                        <span
+                          key={bi}
+                          aria-label="가림"
+                          className="group absolute rounded-[2px] bg-[#0b1220]"
+                          style={{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%`, height: `${b.h}%` }}
+                        >
+                          {bi < own.length && (
+                            <button
+                              type="button"
+                              aria-label="가림 지우기"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => setPageBoxes(pg, own.filter((_, i) => i !== bi))}
+                              className="absolute -right-2 -top-2 flex size-5 cursor-pointer items-center justify-center rounded-full bg-white text-[0.8rem] leading-none text-gray-600 shadow ring-1 ring-black/10 hover:text-red-600"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             );
           })()}

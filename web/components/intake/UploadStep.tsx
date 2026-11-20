@@ -11,7 +11,8 @@ interface UploadStepProps {
   /** 올린 파일 목록 — 단계를 오가도 남도록 IntakeFlow가 보관한다 */
   items: UploadItem[];
   setItems: Dispatch<SetStateAction<UploadItem[]>>;
-  onText: (text: string, fileName: string, files: File[]) => void;
+  /** text·files는 글자를 읽은 PDF만, scanFiles는 스캔본(분석 안 함 — 비식별 화면에서 직접 가린다) */
+  onText: (text: string, fileName: string, files: File[], scanFiles: File[]) => void;
   onSkip: () => void;
 }
 
@@ -25,6 +26,8 @@ export interface UploadItem {
   pct: number;
   text: string;
   file?: File;
+  /** 글자를 읽을 수 없는 스캔 PDF — 준비됨으로 두되 분석하지 않는다 */
+  scan?: boolean;
   reason?: string;
 }
 
@@ -62,7 +65,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
       }
       setItems((prev) => [...prev, { id, name: file.name, size: file.size, status: "reading", pct: 0, text: "", file }]);
       const res = await readFileText(file, (pct) => patch(id, { pct }));
-      if (res.supported) patch(id, { status: "ready", pct: 100, text: res.text });
+      if (res.supported) patch(id, { status: "ready", pct: 100, text: res.text, scan: res.scan });
       else patch(id, { status: "error", reason: res.reason ?? "이 파일을 읽지 못했어요. 글자를 선택할 수 있는 PDF인지 확인하고 다시 올려 주세요." });
     }
   }
@@ -73,10 +76,11 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
 
   function proceed() {
     if (!canProceed) return;
-    const text = ready.map((i) => i.text).join("\n\n");
+    const texts = ready.filter((i) => !i.scan);
+    const text = texts.map((i) => i.text).join("\n\n");
     const name = ready.length === 1 ? ready[0].name : `${ready.length}개 문서`;
-    const pdfFiles = ready.map((i) => i.file).filter((f): f is File => !!f);
-    onText(text, name, pdfFiles);
+    const filesOf = (list: UploadItem[]) => list.map((i) => i.file).filter((f): f is File => !!f);
+    onText(text, name, filesOf(texts), filesOf(ready.filter((i) => i.scan)));
   }
 
   return (
@@ -177,12 +181,14 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
                   <PdfBadge />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[0.9rem] font-semibold text-[#0f1b3d]">{it.name}</p>
-                    <p className={["text-[0.78rem]", err ? "text-amber-700" : "truncate text-gray-500"].join(" ")}>
+                    <p className={["text-[0.78rem]", err ? "text-amber-700" : it.scan ? "text-gray-500" : "truncate text-gray-500"].join(" ")}>
                       {err
                         ? it.reason
                         : it.status === "reading"
                           ? `${fmtSize(it.size)} · ${it.pct}% 읽는 중`
-                          : `${fmtSize(it.size)} · 준비됨`}
+                          : it.scan
+                            ? "스캔 문서예요 · 다음 화면에서 개인정보를 직접 가려 주세요"
+                            : `${fmtSize(it.size)} · 준비됨`}
                     </p>
                   </div>
                   {it.status === "reading" ? (
