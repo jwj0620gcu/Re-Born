@@ -13,6 +13,7 @@ import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
 import { issueSupport } from "./score";
 import {
+  asksProtectionAfterReporting,
   buildCards,
   dedupeAcrossDocs,
   judgeDocument as judgeDefault,
@@ -214,12 +215,16 @@ async function runInner(
   );
 
   const issues: IssueQuery[] = plan.issues.map((i) => ({ issueId: i.issueId, englishIssue: i.englishIssue }));
+  const protectionOutcomeIssues = new Set([
+    ...input.issues.filter(issue => asksProtectionAfterReporting(issue.text)).map(issue => issue.id),
+    ...issues.filter(issue => asksProtectionAfterReporting(issue.englishIssue)).map(issue => issue.issueId),
+  ]);
   const issueVecs = new Map<string, number[]>();
   const vecs = await deps.embed(cfg, issues.map((i) => i.englishIssue));
   issues.forEach((i, k) => issueVecs.set(i.issueId, vecs[k]));
 
   const allCards: EvidenceCard[] = [];
-  const sentOriginals = new Set<string>();
+  const sentOriginals = new Map<string, Promise<void>>();
   let collected = 0;
   const hints = { countryEn: plan.countryEn, regionEn: plan.regionEn, period: input.period };
 
@@ -283,7 +288,6 @@ async function runInner(
     let title = doc.meta.title;
     let publisher = doc.meta.publisher;
     let published = doc.meta.published;
-    let hasCard = false;
     let selectionFailure = "문단 선별 실패";
     // 쟁점별 완료분은 다음 요청이 중단되더라도 최종 카드 목록에 남긴다.
     await pool(batches, 2, async ({ shown, issues: batchIssues }) => {
@@ -310,20 +314,32 @@ async function runInner(
         regionEn: plan.regionEn,
         searchTitle: c.title,
         now,
+        protectionOutcomeIssues,
       });
       if (rejected.length) emit({ type: "log", message: `${meta.title ?? doc.docId}: 게이트에서 ${rejected.length}건 제외 (${rejected.slice(0, 3).join(" / ")})` });
       for (const id of shown) viewed.add(id);
-      if (cards.length) hasCard = true;
+      if (opts.preserveOriginal && cards.length) {
+        let original = sentOriginals.get(doc.sha256);
+        if (!original) {
+          original = opts.preserveOriginal(doc.sha256, got.bytes, documentCfg.signal ?? stopSignal);
+          sentOriginals.set(doc.sha256, original);
+        }
+        try {
+          await original;
+        } catch {
+          if (sentOriginals.get(doc.sha256) === original) sentOriginals.delete(doc.sha256);
+          if (!token.abandoned && !stopSignal.aborted) {
+            emit({ type: "log", message: `${doc.docId}: 원본 전송 실패로 근거를 전달하지 못함` });
+          }
+          return;
+        }
+        if (token.abandoned || stopSignal.aborted) return;
+      }
       for (const card of cards) {
         allCards.push(card);
         emit({ type: "card", card });
       }
     });
-    const docSignal = documentCfg.signal;
-    if (opts.preserveOriginal && hasCard && docSignal && !docSignal.aborted && !sentOriginals.has(doc.sha256)) {
-      sentOriginals.add(doc.sha256);
-      await opts.preserveOriginal(doc.sha256, got.bytes, docSignal);
-    }
     if (token.abandoned) return false;
     if (viewed.size === 0) return fail("select", selectionFailure);
     const pct = Math.round((viewed.size * 100) / paragraphs.length);

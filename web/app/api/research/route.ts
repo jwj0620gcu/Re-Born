@@ -61,10 +61,14 @@ export async function POST(request: Request): Promise<Response> {
   // 원본은 나눠 보내고, 다음 조각은 클라이언트가 앞 조각을 읽을 때까지 기다린다.
   const preserveOriginal = async (digest: string, bytes: Uint8Array, docSignal: AbortSignal) => {
     const chunkSize = 192 * 1024;
-    for (let offset = 0; offset < bytes.length && !signal.aborted && !docSignal.aborted; offset += chunkSize) {
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      docSignal.throwIfAborted();
+      signal.throwIfAborted();
       const base64 = Buffer.from(bytes.buffer, bytes.byteOffset + offset, Math.min(chunkSize, bytes.length - offset)).toString("base64");
       await send({ type: "original", sha256: digest, offset, total: bytes.length, base64 });
     }
+    docSignal.throwIfAborted();
+    signal.throwIfAborted();
   };
 
   void (async () => {

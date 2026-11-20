@@ -18,7 +18,7 @@ export interface PackageItem {
   judgment: Judgment | null;
 }
 
-function block({ card: c, issueLabel, judgment }: PackageItem, no: number) {
+function block({ card: c, issueLabel, judgment }: PackageItem, no: number | string) {
   const m = c.meta;
   return [
     `[${no}] ${m.publisher ?? "발행기관 미확인"} — ${m.title ?? "제목 미확인"}`,
@@ -90,13 +90,14 @@ export function buildSubmissionDraft(
   const check = checkSubmissionMetadata(items.map(item => item.card));
   if (check.status !== "ready") return check;
 
+  const labels = new Map(numberExhibits(items).map(exhibit => [exhibit.digest, exhibit.label]));
   const byIssue = new Map<string, string[]>();
   items.forEach((item, index) => {
     const entries = byIssue.get(item.issueLabel) ?? [];
     const confirmed = (["title", "publisher", "published"] as const)
       .filter(field => item.card.meta[field] !== originalItems[index].card.meta[field])
       .map(field => SUBMISSION_FIELD_LABELS[field]);
-    entries.push([block(item, index + 1), ...(confirmed.length ? [`원문 대조 보완 항목: ${confirmed.join(", ")}`] : [])].join("\n"));
+    entries.push([block(item, labels.get(item.card.sha256)!), ...(confirmed.length ? [`원문 대조 보완 항목: ${confirmed.join(", ")}`] : [])].join("\n"));
     byIssue.set(item.issueLabel, entries);
   });
   const sections = [...byIssue].flatMap(([issue, entries]) => [
@@ -108,7 +109,7 @@ export function buildSubmissionDraft(
   ]);
   const text = [
     "준비서면 초벌",
-    "변호사 검토용 · 사건 사실, 주장 및 정식 호증 번호는 검토 후 작성",
+    "변호사 검토용 · 사건 사실과 주장은 검토 후 작성. 호증 번호는 이 채택 목록에 대응합니다.",
     "",
     ...sections,
   ].join("\n");

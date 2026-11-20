@@ -66,6 +66,8 @@ describe("준비서면 메타데이터 게이트", () => {
     expect(card.meta.published).toBeNull();
     expect(withSubmissionCorrection(card, { published: "미상" }).meta.published).toBeNull();
     expect(withSubmissionCorrection(card, { published: "확인 예정" }).meta.published).toBeNull();
+    expect(withSubmissionCorrection(card, { published: "9999" }).meta.published).toBeNull();
+    expect(checkSubmissionMetadata([{ ...card, meta: { ...card.meta, published: "발행 미상 (9999)" } }]).status).toBe("blocked");
   });
 
   it("다운로드 생성 단계에서 누락을 재검사하고 보완한 값과 원문을 초벌에 넣는다", async () => {
@@ -120,6 +122,19 @@ describe("갑호증 ZIP", () => {
     const excerpts = decode.decode(files.get("갑 제1호증_Report_발췌·번역.txt"));
     for (const text of ["1. 쟁점", "2. 별도 쟁점", "Original paragraph.", "원문 문단."]) expect(excerpts).toContain(text);
     expect(decode.decode(files.get("00_갑호증_목록.txt"))).toContain(digest);
+  });
+
+  it("서면 초벌도 같은 원본에 ZIP과 같은 호증 번호를 사용한다", async () => {
+    const result = buildSubmissionDraft([other, second, first], {
+      [digest]: { published: "2019" },
+      [other.card.sha256]: { published: "2020" },
+    });
+    expect(result.status).toBe("download");
+    if (result.status !== "download") return;
+    const text = await result.blob.text();
+    expect(text.match(/갑 제1호증/g)).toHaveLength(2);
+    expect(text.match(/갑 제2호증/g)).toHaveLength(1);
+    expect(text).not.toContain("정식 호증 번호는 검토 후 작성");
   });
 
   it("원본 누락과 SHA-256 불일치를 구분하고 조각만 들어간 ZIP은 만들지 않는다", async () => {

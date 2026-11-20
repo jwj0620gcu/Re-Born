@@ -95,7 +95,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
 
   function toggle(id: string) {
     const key = identities.get(id);
-    if (!key) return;
+    if (!key || judgments[key] === "irrelevant") return;
     setDownloadMessage("");
     setAdopted(current => {
       const next = new Set(current);
@@ -114,6 +114,15 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
       else delete next[key];
       return next;
     });
+    if (value === "irrelevant") {
+      setAdopted(current => {
+        if (!current.has(key)) return current;
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+      setDownloadMessage("");
+    }
   }
 
   function packageItems(cards: readonly EvidenceCard[]) {

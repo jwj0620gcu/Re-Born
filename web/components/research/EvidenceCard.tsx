@@ -190,9 +190,10 @@ export default function EvidenceCard({ card, adopted, judgment, onToggle, onJudg
           </div>
         </fieldset>
         <label className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-secondary-700 ${adopted ? "border-secondary-700 bg-secondary-700 text-white" : "border-secondary-300 bg-white text-secondary-800 hover:bg-secondary-50"}`}>
-          <input type="checkbox" checked={adopted} onChange={onToggle} className="size-4 accent-secondary-700" />
+          <input type="checkbox" checked={adopted} disabled={judgment === "irrelevant"} onChange={onToggle} className="size-4 accent-secondary-700" />
           근거 채택
         </label>
+        {judgment === "irrelevant" && <p className="mt-1 text-xs text-gray-600">무관 판정을 바꾸면 다시 채택할 수 있습니다.</p>}
       </footer>
     </article>
   );

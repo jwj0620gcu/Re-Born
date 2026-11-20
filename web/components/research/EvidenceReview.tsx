@@ -140,7 +140,7 @@ export default function EvidenceReview({
         {(source || summary) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-3 text-xs text-gray-700 sm:px-5">
             {source && <p className="break-keep"><strong>출처</strong> {source.title} <button onClick={onClearSource} type="button" className="ml-2 font-bold text-secondary-700 underline">출처 필터 해제</button></p>}
-            {summary && <p>쟁점 뒷받침 <strong>{summary.supportPct}%</strong> · 독립 발행처 {summary.publishers}곳 · 불리·제한 {summary.counterCards}개</p>}
+            {summary && <p>쟁점 뒷받침 <strong>{summary.supportPct}%</strong> · 지지 발행처 {summary.publishers}곳(부분·배경 포함) · 불리·제한 {summary.counterCards}개</p>}
           </div>
         )}
       </div>

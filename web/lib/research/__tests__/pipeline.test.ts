@@ -195,10 +195,17 @@ it("keeps completed evidence when another issue fails on a long shortlist", asyn
     ["2", Array.from({length: 8}, (_, i) => ({paraId: 51 + 3 * i, score: 1 - i / 10}))],
   ]);
   const calls: string[][] = [];
+  const sequence: string[] = [];
+  let firstCardSeen!: () => void;
+  const firstCard = new Promise<void>(resolve => { firstCardSeen = resolve; });
   const events: ResearchEvent[] = [];
   deps.judge = async (_cfg, doc, shown, issues) => {
     calls.push(issues.map(i => i.issueId));
-    if (issues.some(i => i.issueId === "2")) throw new Error("llm_timeout");
+    if (issues.some(i => i.issueId === "2")) {
+      await firstCard;
+      sequence.push("late_batch_failed");
+      throw new Error("llm_timeout");
+    }
     expect(shown).toContain(10);
     expect(shown).not.toContain(51);
     return {
@@ -210,10 +217,22 @@ it("keeps completed evidence when another issue fails on a long shortlist", asyn
       }],
     };
   };
-  const cards = await runResearch(cfg, input, e => events.push(e), {
+  const cards = await runResearch(cfg, input, e => {
+    events.push(e);
+    if (e.type === "card") {
+      sequence.push("card");
+      firstCardSeen();
+    }
+  }, {
     maxDocs: 1, perIssueMin: 1, concurrency: 1, maxPdfPages: 400, discoverBudgetMs: 90_000,
     deadline: Date.now() + 180_000, now: NOW,
+    preserveOriginal: async (digest, original) => {
+      expect(digest).toBe(sha256(bytes));
+      expect(original).toEqual(bytes);
+      sequence.push("original");
+    },
   }, deps);
+  expect(sequence).toEqual(["original", "card", "late_batch_failed"]);
   expect(calls).toEqual([["1"], ["2"]]);
   expect(cards.map(c => c.issueId)).toEqual(["1"]);
   expect(events).toContainEqual(expect.objectContaining({type: "log", message: expect.stringContaining("쟁점 2")}));
