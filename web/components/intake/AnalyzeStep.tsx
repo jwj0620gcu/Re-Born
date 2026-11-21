@@ -102,7 +102,7 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
                   <path d="m20 6-11 11-5-5" />
                 </svg>
               ) : (
-                <svg className="size-5 flex-none animate-spin text-gray-300" viewBox="0 0 24 24" fill="none">
+                <svg className="size-5 flex-none animate-spin text-brand-blue" viewBox="0 0 24 24" fill="none" aria-label="처리 중">
                   <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.3" />
                   <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                 </svg>
