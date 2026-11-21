@@ -564,3 +564,39 @@ describe("실제 서식 OCR 꼴 (#85)", () => {
       expect(detectMasks(s), s).toEqual([]);
   });
 });
+
+describe("결정통지서 OCR 꼴 2차 (#85)", () => {
+  // 실제 스캔에서 본 꼴을 가짜 값으로
+  const TITLE = "NOTICE ON NON-RECOGNITION OF REFUGEE STATUS";
+  it("이름 줄 첫 낱말을 숫자·섞인 글자로 읽어도 줄 전체를 가리고 귀하는 남긴다", () => {
+    const ocr = [TITLE, "G4JJA HONG GILDONG 귀하", "1. M9 (Name in Full)"].join("\n");
+    expect(originals(ocr, "이름")).toContain("G4JJA HONG GILDONG");
+    expect(applyMasks(ocr, detectMasks(ocr))).toMatch(/\n\[이름\d\] 귀하\n/);
+  });
+  it("제목 다음 숫자로 시작하는 줄이라도 이름 라벨·귀하가 없으면 두기", () => {
+    expect(detectMasks([TITLE, "2099 REFUGEE ACT", "1. 사유(Reasons)"].join("\n"))).toEqual([]);
+  });
+  it("불인정번호: 라벨과 No.가 두 줄로 갈리거나 No,·띄운 대시로 읽혀도 가린다", () => {
+    expect(originals("불인정번호\nNo. 2099-999", "사건번호")).toEqual(["2099-999"]);
+    expect(originals("불인정번호 No, 2099 - 999", "사건번호")).toEqual(["2099 - 999"]);
+  });
+  it("번호 라벨 다음 줄 No로 시작하는 일반 문장·숫자 없는 값은 두기", () => {
+    for (const s of ["결정번호\nNo problem 12", "번호 No, 다음 항목"]) expect(detectMasks(s), s).toEqual([]);
+  });
+  it("이의신청일: 날짜 앞 부스러기, (Year)를 숫자로 읽은 날짜도 가린다", () => {
+    const s = "5. 이의신청일(Date of Application for Appeal) _2099 년 (2099) 12 @(Month) 30 (Day)";
+    expect(originals(s, "기타")).toEqual(["2099 년 (2099) 12 @(Month) 30 (Day)"]);
+  });
+  it("신청일이 아닌 라벨 뒤 같은 꼴 날짜는 두기", () => {
+    expect(detectMasks("4. 결정일(Date of Decision) _2099 년 (2099) 12 월(Month) 30 일")).toEqual([]);
+  });
+  it("팩스 머리줄: To:·From:·Fax·TEL 바로 뒤 0(OCR은 @)으로 시작하는 9~11자리만 연락처", () => {
+    const s = "2099-NOV-30 10:00 From: To:0312345678 Page:1/6";
+    expect(originals(s, "연락처")).toEqual(["0312345678"]);
+    expect(applyMasks(s, detectMasks(s))).toBe("2099-NOV-30 10:00 From: To:[연락처1] Page:1/6");
+    expect(originals("From: To: @31234567 Page:2/6", "연락처")).toEqual(["@31234567"]);
+  });
+  it("팩스 날짜·Page·0으로 시작 안 하는 숫자·라벨 없는 숫자는 두기", () => {
+    for (const s of ["2099-NOV-30 10:00 From: To: Page:1/6", "To: 1234567890 people", "Total 0312345678"]) expect(detectMasks(s), s).toEqual([]);
+  });
+});
