@@ -228,7 +228,10 @@ export default function StepShell({
         <footer className="sticky bottom-0 z-[2] bg-gradient-to-t from-white via-white/95 to-transparent pt-6">
           <div
             className={[
-              "mx-auto flex w-full flex-wrap items-center justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4",
+              // dock(입력창)이 있으면: 버튼을 입력창 아래 선에 맞추고(items-end — 위의 추천 칩과 겹쳐 보이지 않게) 입력창과 간격을 넓힌다
+              dock
+                ? "mx-auto flex w-full flex-wrap items-end justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4 lg:gap-8"
+                : "mx-auto flex w-full flex-wrap items-center justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4",
               // 진행 표시 기준: 원 44px + 선 24px → "3 분석" 원 중심이 오른쪽 여백에서 158px, 152px 버튼(ArrowButton)이면 오른쪽 끝은 82px.
               // "이전 단계"도 왼쪽에서 같은 거리에 둬서 좌우 여백을 맞춘다.
               arrowFooter ? "lg:px-[calc(clamp(1rem,4vw,2.5rem)+82px)]" : "",

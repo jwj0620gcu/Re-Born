@@ -398,7 +398,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
           </div>
           {/* 스크롤 영역을 좌우로 64px씩 넓히고(-mx-16) 같은 만큼 안쪽 여백(px-16)을 줘서, 말풍선 위치는 그대로 두고
               아바타 구슬의 빛(아래 22px·흐림 55px)과 떠다니는 움직임(최대 11px)이 영역 안에 들어오게 한다 */}
-          <div ref={listRef} className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-20 pt-8">
+          {/* 스크롤바는 숨긴다(메신저처럼) — 휠·터치·키보드 스크롤은 그대로. 새 말풍선이 오면 맨 아래로 내려간다 */}
+          <div ref={listRef} className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-20 pt-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
                 const firstOfGroup = !prev || prev.role !== m.role;

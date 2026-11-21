@@ -402,16 +402,26 @@ export function hwpRecordsText(b: Uint8Array): string {
   return out;
 }
 
-/** 한글은 deflate 뒤에 8바이트 꼬리(CRC32·원래 크기, gzip 꼬리 꼴)를 붙이기도 한다 — DecompressionStream은 이를 "trailing junk"로 던진다 */
+/**
+ * 한글은 deflate 뒤에 8바이트 꼬리(CRC32·원래 크기, gzip 꼬리 꼴)를 붙이기도 한다.
+ * 꼬리 뒤 데이터를 브라우저(Chrome)는 "trailing junk"로 던지지만 Node는 조용히 무시한다 —
+ * 그래서 던짐에 기대지 않고, 마지막 8바이트를 떼고도 압축이 끝나면 꼬리로 보고 크기를 검사한다.
+ * (꼬리가 없는 스트림은 8바이트를 떼면 잘린 압축이 되어 풀리지 않는다)
+ */
 async function inflateHwp(raw: Uint8Array): Promise<Uint8Array> {
-  try {
-    return await inflateRaw(raw);
-  } catch (e) {
-    if (raw.length < 8) throw e;
-    const out = await inflateRaw(raw.subarray(0, raw.length - 8));
-    if (out.length !== u32(raw, raw.length - 4)) throw e;
-    return out;
+  if (raw.length >= 8) {
+    let out: Uint8Array | null = null;
+    try {
+      out = await inflateRaw(raw.subarray(0, raw.length - 8));
+    } catch {
+      // 마지막 8바이트까지 압축 데이터 → 꼬리 없음, 아래에서 통째로 푼다
+    }
+    if (out) {
+      if (out.length !== u32(raw, raw.length - 4)) throw new Error("hwp tail size mismatch");
+      return out;
+    }
   }
+  return inflateRaw(raw);
 }
 
 export async function hwpText(buf: Uint8Array): Promise<string> {
