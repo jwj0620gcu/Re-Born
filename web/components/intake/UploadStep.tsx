@@ -260,7 +260,12 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
             <button
               type="button"
               onClick={onSkip}
-              className={`group ${OUTLINE_BTN}`}
+              // 파일을 올리면 주요 버튼은 "다음" → 이 버튼은 흰 바탕·파란 테두리의 보조 버튼으로 물러난다
+              className={
+                items.length > 0
+                  ? "group inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border-[1.5px] border-brand-blue bg-white px-5 py-3 text-[0.95rem] font-bold text-brand-blue transition-colors hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                  : `group ${OUTLINE_BTN}`
+              }
             >
               <svg className="size-[18px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12Z" />
