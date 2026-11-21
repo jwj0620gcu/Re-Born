@@ -70,8 +70,12 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
   return (
     <StepShell
       current="analyze"
-      title={<>자료를 읽고 있어요</>}
-      subtitle="문서를 읽고 조사에 필요한 정보를 정리하는 중입니다."
+      title={allDone ? <>자료를 다 읽었어요</> : <>자료를 읽고 있어요</>}
+      subtitle={
+        allDone
+          ? "정리한 사건 정보를 다음 단계에서 확인해 주세요."
+          : "문서를 읽고 조사에 필요한 정보를 정리하는 중입니다."
+      }
       maxWidth={640}
       arrowFooter
       onBack={onBack}
