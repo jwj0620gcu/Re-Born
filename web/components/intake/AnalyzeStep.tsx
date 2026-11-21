@@ -29,8 +29,7 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
   const [visible, setVisible] = useState(0); // 공개된 줄 수
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  const need = (label: string) =>
-    extracted.needsConfirm.some((n) => n.includes(label)) ? "확인 필요" : null;
+  const need = (label: string) => extracted.needsConfirm.some((n) => n.includes(label));
 
   const lines: Line[] = [
     { running: "문서 내용 읽는 중", done: `문서 내용 확인 완료 (${maskedText.trim().length.toLocaleString()}자)` },
@@ -49,8 +48,10 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
       running: "조사 쟁점 정리 중",
       done: extracted.issues.length
         ? `COI 조사 쟁점 후보 ${extracted.issues.length}개 정리 완료`
-        : need("위험") ?? "조사 쟁점 후보 정리 완료",
-      warn: !extracted.issues.length && need("위험") !== null,
+        : need("위험")
+          ? "조사 쟁점: 확인 필요"
+          : "조사 쟁점 후보 정리 완료",
+      warn: !extracted.issues.length && need("위험"),
     },
   ];
 
