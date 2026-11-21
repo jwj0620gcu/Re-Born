@@ -3,6 +3,7 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import StepShell from "./StepShell";
 import { readFileText } from "@/lib/deid";
+import { createOcr, type FileOcr, type Ocr } from "@/lib/ocr";
 import ArrowButton from "@/components/ui/ArrowButton";
 import { OUTLINE_BTN } from "@/components/ui/outlineButton";
 
@@ -11,8 +12,11 @@ interface UploadStepProps {
   /** 올린 파일 목록 — 단계를 오가도 남도록 IntakeFlow가 보관한다 */
   items: UploadItem[];
   setItems: Dispatch<SetStateAction<UploadItem[]>>;
-  /** text·files는 글자를 읽은 PDF만, scanFiles는 스캔본(분석 안 함 — 비식별 화면에서 직접 가린다) */
-  onText: (text: string, fileName: string, files: File[], scanFiles: File[]) => void;
+  /**
+   * text·files = 글자를 읽은 문서(OCR로 읽은 스캔본·사진 포함), 올린 순서 그대로. scanFiles = 스캔본·사진 전부(쪽 이미지에서 끌어서 가린다).
+   * ocrPages = OCR로 읽은 스캔본의 쪽 글자·낱말 상자 — 미리보기가 다시 읽지 않고 그대로 쓴다
+   */
+  onText: (text: string, fileName: string, files: File[], scanFiles: File[], ocrPages: Map<File, FileOcr>) => void;
   onSkip: () => void;
 }
 
@@ -26,8 +30,12 @@ export interface UploadItem {
   pct: number;
   text: string;
   file?: File;
-  /** 글자를 읽을 수 없는 스캔 PDF — 준비됨으로 두되 분석하지 않는다 */
+  /** 스캔 PDF·사진 — pages가 없으면(OCR로도 못 읽음) 준비됨으로 두되 분석하지 않는다 */
   scan?: boolean;
+  /** OCR로 읽은 쪽들 (스캔본은 모든 쪽, 글자 PDF에 섞인 이미지 쪽은 그 쪽만) */
+  pages?: FileOcr;
+  /** OCR 진행 — n/m쪽째 읽는 중 */
+  ocrAt?: [number, number];
   reason?: string;
 }
 
@@ -44,7 +52,7 @@ function FileBadge({ name }: { name: string }) {
   );
 }
 
-/** ① 파일 업로드(메인). PDF·HWP·HWPX·DOCX를 브라우저에서 읽어 리스트로 보여주고, 다 읽으면 '다음'으로 넘어간다. */
+/** ① 파일 업로드(메인). PDF·HWP·HWPX·DOCX·JPG·PNG를 브라우저에서 읽어(스캔본·사진은 OCR) 리스트로 보여주고, 다 읽으면 '다음'으로 넘어간다. */
 export default function UploadStep({ items, setItems, onText, onSkip }: UploadStepProps) {
   const [drag, setDrag] = useState(false);
   const pickRef = useRef<HTMLInputElement>(null);
@@ -54,6 +62,16 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
   }
 
   async function addFiles(files: File[]) {
+    // OCR worker는 이 묶음에 하나 — 스캔본·사진이 나올 때 처음 만들고, 다 읽으면 끝낸다
+    const ocr = createOcr();
+    try {
+      await readAll(files, ocr);
+    } finally {
+      await ocr.end();
+    }
+  }
+
+  async function readAll(files: File[], ocr: Ocr) {
     for (const file of files) {
       const id = `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       if (file.size > MAX_BYTES) {
@@ -64,8 +82,8 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
         continue;
       }
       setItems((prev) => [...prev, { id, name: file.name, size: file.size, status: "reading", pct: 0, text: "", file }]);
-      const res = await readFileText(file, (pct) => patch(id, { pct }));
-      if (res.supported) patch(id, { status: "ready", pct: 100, text: res.text, scan: res.scan });
+      const res = await readFileText(file, (pct) => patch(id, { pct }), { ocr, onPage: (n, m) => patch(id, { ocrAt: [n, m] }) });
+      if (res.supported) patch(id, { status: "ready", pct: 100, text: res.text, scan: res.scan, pages: res.pages, ocrAt: undefined });
       else patch(id, { status: "error", reason: res.reason ?? "이 파일을 읽지 못했어요. 글자를 선택할 수 있는 PDF·HWP·HWPX·DOCX인지 확인하고 다시 올려 주세요." });
     }
   }
@@ -76,11 +94,12 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
 
   function proceed() {
     if (!canProceed) return;
-    const texts = ready.filter((i) => !i.scan);
+    const texts = ready.filter((i) => !i.scan || i.pages);
     const text = texts.map((i) => i.text).join("\n\n");
     const name = ready.length === 1 ? ready[0].name : `${ready.length}개 문서`;
     const filesOf = (list: UploadItem[]) => list.map((i) => i.file).filter((f): f is File => !!f);
-    onText(text, name, filesOf(texts), filesOf(ready.filter((i) => i.scan)));
+    const ocrPages = new Map(ready.flatMap((i) => (i.file && i.pages ? [[i.file, i.pages] as const] : [])));
+    onText(text, name, filesOf(texts), filesOf(ready.filter((i) => i.scan)), ocrPages);
   }
 
   return (
@@ -148,7 +167,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
             </p>
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-[0.78rem] font-medium text-gray-500">
-            <span>지원 형식: PDF·HWP·HWPX·DOCX</span>
+            <span>지원 형식: PDF·HWP·HWPX·DOCX·JPG·PNG</span>
             <span>최대 크기: 25MB</span>
           </div>
         </div>
@@ -158,7 +177,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
           type="file"
           hidden
           multiple
-          accept=".pdf,application/pdf,.hwp,.hwpx,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          accept=".pdf,application/pdf,.hwp,.hwpx,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.jpg,.jpeg,.png,image/jpeg,image/png"
           onChange={(e) => {
             addFiles(Array.from(e.target.files ?? []));
             e.target.value = "";
@@ -185,10 +204,16 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
                       {err
                         ? it.reason
                         : it.status === "reading"
-                          ? `${fmtSize(it.size)} · ${it.pct}% 읽는 중`
+                          ? it.ocrAt
+                            ? `글자 읽는 중 · ${it.ocrAt[0]}/${it.ocrAt[1]}쪽`
+                            : `${fmtSize(it.size)} · ${it.pct}% 읽는 중`
                           : it.scan
-                            ? "스캔 문서예요 · 다음 화면에서 개인정보를 직접 가려 주세요"
-                            : `${fmtSize(it.size)} · 준비됨`}
+                            ? it.pages
+                              ? "스캔 문서예요 · 글자를 자동으로 읽었어요(틀릴 수 있어요)"
+                              : "스캔 문서예요 · 다음 화면에서 개인정보를 직접 가려 주세요"
+                            : it.pages
+                              ? "일부 쪽은 스캔이라 글자를 자동으로 읽었어요(틀릴 수 있어요)"
+                              : `${fmtSize(it.size)} · 준비됨`}
                     </p>
                   </div>
                   {it.status === "reading" ? (

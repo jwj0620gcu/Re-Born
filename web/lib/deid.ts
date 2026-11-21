@@ -9,6 +9,7 @@
  */
 
 import { docxText, HwpLockedError, hwpText, hwpxText } from "./docText";
+import { imageCanvas, type FileOcr, type Ocr, type OcrPage } from "./ocr";
 
 export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "생년월일", "여권번호", "사업자번호", "사건번호", "주소", "기타", "직접"] as const;
 
@@ -77,9 +78,9 @@ const NAME_STOPWORDS = new Set([
 const isNameStopword = (w: string) =>
   NAME_STOPWORDS.has(w) || (w.length === 3 && NAME_STOPWORDS.has(w.slice(0, 2)) && "된될한할적".includes(w[2]));
 /** 한글 이름 값: 복성 + 1~2자, 또는 단성 + 1~2자(최소 일치 — 뒤에 씨·조사가 붙어도 이름만 잡는다) */
-const NAME_VALUE =
-  `((?:${SURNAMES_2.join("|")})[가-힣]{1,2}?|[${SURNAMES_1}][가-힣]{1,2}?)` +
-  `(?=씨?(?:님|은|는|이|가|을|를|의|에게|과|와|도|로|에|이다|입니다)?(?:[\\s,.)）·:;\\]]|$))`;
+const NAME_BODY = `(?:${SURNAMES_2.join("|")})[가-힣]{1,2}?|[${SURNAMES_1}][가-힣]{1,2}?`;
+const NAME_END = `(?=씨?(?:님|은|는|이|가|을|를|의|에게|과|와|도|로|에|이다|입니다)?(?:[\\s,.)）·:;\\]]|$))`;
+const NAME_VALUE = `(${NAME_BODY})${NAME_END}`;
 // 호칭 뒤는 띄어쓰기 또는 괄호("원고(김철수)")
 const NAME_RE = new RegExp(`(?:${HONORIFICS.join("|")})(?:[ \\t]+|[ \\t]*[(（][ \\t]*)${NAME_VALUE}`, "g");
 
@@ -122,6 +123,37 @@ const EN_NAME = `[A-Z][A-Za-z'-]*(?:[ \\t]+[A-Z][A-Za-z'-]*){1,3}`;
 /** 이미 잡힌 이름 바로 뒤 괄호 속 영문 이름("김가짜 (KIM GAJJA)") — 앞에 이름이 잡혔을 때만 본다 */
 const PAREN_EN_NAME_RE = new RegExp(`^[ \\t]*[(（][ \\t]*(${EN_NAME})[ \\t]*[)）]`);
 
+/**
+ * 한·영 병기 서식("1. 성명(Name in Full) 홍길동", "4. 대한민국 내 주소(Address in Korea)" 다음 줄 "인천…").
+ * 라벨 뒤 영어 괄호를 건너뛰고, 콜론은 없어도 되며, 값은 같은 줄 또는 바로 다음 줄. 다음 줄이 서식 항목("5. 국적…")이면 값이 아니다.
+ * 스캔 OCR은 한글 라벨을 자주 망가뜨리고("성명"→"M9") 영어 괄호는 남기므로 영어 괄호만으로도 라벨로 본다.
+ */
+// 대괄호 꼴은 안에 형식 괄호가 든다: "생년월일[Date of Birth(YY-MM-DD)]"
+const EN_PAREN = `[ \\t]*(?:[(（][ \\t]*[A-Za-z][A-Za-z .,'/-]*[)）]|\\[[ \\t]*[A-Za-z][^\\]\\n]{0,40}\\])`;
+/** 영어 괄호 라벨 "(Name in Full)"·"(Address in Korea)" */
+const enLabel = (word: string) => `[(（][ \\t]*${word}\\b[^)）\\n]{0,60}[)）]`;
+/** "(Date of Birth)"·"(Date of Application for …)" — OCR이 "Date"를 망가뜨려도 "of …"로 찾는다 */
+const enLabelOf = (word: string) => `[(（][^)）\\n]{0,12}\\bof[ \\t]+${word}\\b[^)）\\n]{0,60}[)）]`;
+const FORM_EN = "(?:Name|Date|Nationality|Address|Sex|Gender|Passport|Phone|Tel|Occupation|Religion)\\b";
+/** 줄 첫머리가 서식 항목(번호 "5."·OCR "5," 또는 "국적(Nationality)" 꼴 라벨) — 값·주소 둘째 줄로 받지 않는다 */
+const FORM_ITEM = `(?:\\d{1,2}[.,)][ \\t]|[가-힣][가-힣 \\t]{0,14}[(（][ \\t]*${FORM_EN}|[(（][ \\t]*${FORM_EN})`;
+const FORM_ITEM_RE = new RegExp(`^${FORM_ITEM}`);
+const FORM_SEP = `[ \\t]*[:：]?[ \\t]*(?:\\r?\\n[ \\t]*)?(?!${FORM_ITEM})`;
+/**
+ * 한·영 병기 날짜 "2099 년(Year) 12 월(Month) 30 일(Day)". (Year)·(Month)가 있어야 하고,
+ * OCR이 년·월·일을 다른 글자로 읽거나("12 B (Month)") (Day)를 숫자로 읽어도 받는다.
+ */
+const KO_UNIT = (u: string) => `[ \\t]*(?:${u}|[^\\d\\s(（,.;]{1,2})?[ \\t]*`;
+const DATE_KO_EN =
+  `(?:19|20)\\d{2}${KO_UNIT("년")}[(（][ \\t]*Year[ \\t]*[)）][ \\t]*\\d{1,2}${KO_UNIT("월")}[(（][ \\t]*Month[ \\t]*[)）][ \\t]*\\d{1,2}` +
+  `(?:${KO_UNIT("일")}(?:[(（][ \\t]*[A-Za-z0-9]{1,4}[ \\t]*[)）])?)?`;
+/** 서식 라벨 뒤 이름 — 영문 이름 또는 한글 낱말(외국인 이름 음역은 성씨 목록에 없다. OCR이 음절을 띄우거나 쉼표를 끼워도) */
+const FORM_NAME_RE = new RegExp(
+  // 괄호 바로 뒤 조사+띄어쓰기("(Name of the organization)는 …")는 문장이지 값이 아니다
+  `(?:(?:${labels("이름", "성명")})${EN_PAREN}|${enLabel("Name")})${FORM_SEP}(?![은는이가을를의도와과로][ \\t])(${EN_NAME}|[가-힣]+(?:[ ,.·]{1,2}[가-힣]+){0,5})`,
+  "g",
+);
+
 /** 라벨 낱말 — 라벨 패턴과 표 머리글(tableHeaderValues)이 같이 쓴다 */
 const NAME_LABELS = ["이름", "성명", "의뢰인", "대표자", "대표", "Name", "NAME"];
 const ADDRESS_LABELS = ["주소", "거주지", "현주소", "본적", "사업장주소", "소재지"];
@@ -143,9 +175,20 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   // 호칭 + 구분자 뒤 영문 이름("원고: KIM GAJJA"). 한글 이름은 NAME_RE가 맡는다.
   { type: "이름", re: new RegExp(`(?:${HONORIFICS.join("|")})(?:[ \\t]*[:：]|[ \\t]+[-–])[ \\t]*(${EN_NAME})`, "g") },
   { type: "이름", re: BARE_NAME_LABEL_RE },
+  { type: "이름", re: FORM_NAME_RE },
+  // 대문자로 시작하는 영문 2~4낱말 바로 뒤 호칭("KIM GAJJA MD 귀하") — OCR은 "MD귀하"로 붙여 읽기도 한다
+  { type: "이름", re: new RegExp(`(?<![A-Za-z])(${EN_NAME})(?=[ \\t]*(?:귀하|님|씨))`, "g") },
   {
     type: "주소",
     re: new RegExp(`(?:${labels(...ADDRESS_LABELS)})\\s*[:：)]\\s*([^\\n;]{2,70})`, "g"),
+  },
+  {
+    type: "주소",
+    // 같은 줄에 다음 번호 항목("… 5. 국적")이 이어지면 그 앞에서 끊는다
+    re: new RegExp(
+      `(?:(?:${labels(...ADDRESS_LABELS)})${EN_PAREN}|${enLabel("Address")})${FORM_SEP}((?:(?![ \\t]+\\d{1,2}\\.[ \\t]*[가-힣])[^\\n;]){2,70})`,
+      "g",
+    ),
   },
   {
     type: "연락처",
@@ -163,6 +206,29 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
     // 콜론은 없어도 된다("생년월일 1990년 1월 2일") — 값이 날짜 꼴이어야 하고 라벨은 여전히 필요하다
     re: new RegExp(
       `(?:${labels(...BIRTH_LABELS)}|DOB|Date[ \\t]+of[ \\t]+Birth)[ \\t]*[:：)]?[ \\t]*(${BIRTH_DATE})(?!\\d)`,
+      "g",
+    ),
+  },
+  // 서식 라벨(영어 괄호·다음 줄 값) 뒤 날짜, 한·영 병기 날짜 포함. 라벨 없는 날짜는 두지 않는다
+  {
+    type: "생년월일",
+    re: new RegExp(`(?:(?:${labels(...BIRTH_LABELS)})(?:${EN_PAREN})?|${enLabelOf("Birth")}|Date[ \\t]+of[ \\t]+[Bb]irth(?:${EN_PAREN})?)${FORM_SEP}(${DATE_KO_EN}|${BIRTH_DATE})(?!\\d)`, "g"),
+  },
+  {
+    type: "기타",
+    re: new RegExp(`(?:(?:${labels("신청일", "입국일")})(?:${EN_PAREN})?|${enLabelOf("(?:Application|Entry)")})${FORM_SEP}(${DATE_KO_EN}|${BIRTH_DATE})(?!\\d)`, "g"),
+  },
+  // 외국 고소·접수 번호 "고소번호 1234/2099": 번호 라벨 + 숫자/숫자
+  {
+    type: "사건번호",
+    re: new RegExp(`[가-힣]{0,6}${spaced("번호")}[ \\t]*[:：]?[ \\t]*(\\d{1,6}[ \\t]*/[ \\t]*\\d{2,4})(?![\\d/])`, "g"),
+  },
+  // "불인정번호 No. 2099-999"·"접수번호 No. …": 번호 라벨 + No. 값.
+  // shortcut: OCR이 "No."를 두 글자("40.")로 읽어 "번호" 뒤 2글자+"."도 No.로 본다 — 오탐이 보이면 N[Oo]만 남긴다
+  {
+    type: "사건번호",
+    re: new RegExp(
+      `[가-힣]{0,6}${spaced("번호")}(?:${EN_PAREN})?[ \\t]*[:：]?[ \\t]*(?:N[Oo][ \\t]*[.:]?|[A-Za-z0-9]{2}[ \\t]*\\.)[ \\t]*((?=[A-Za-z0-9-]*\\d)[A-Za-z0-9][A-Za-z0-9-]*)(?![A-Za-z0-9])`,
       "g",
     ),
   },
@@ -198,7 +264,7 @@ function addressContinuationEnd(text: string, valueEnd: number): number | null {
   const end = lineEnd === -1 ? text.length : lineEnd;
   const line = text.slice(start, end).trim();
   if (!line || line.length > ADDRESS_CONT_MAX_LEN) return null;
-  if (LABEL_LINE_RE.test(line) || !ADDRESS_CONT_RE.test(line)) return null;
+  if (LABEL_LINE_RE.test(line) || FORM_ITEM_RE.test(line) || !ADDRESS_CONT_RE.test(line)) return null;
   return end;
 }
 
@@ -206,32 +272,53 @@ function clean(s: string): string {
   return s.trim().replace(/\s+/g, " ");
 }
 
-/** 표 머리글 칸 → 그 열 값의 종류. 기존 라벨 낱말 + 표에서 흔한 "…번호" 꼴 */
+/** 표 머리글 칸 → 그 열 값의 종류. 기존 라벨 낱말 + 표에서 흔한 "…번호" 꼴 + 한·영 병기 서식의 영어 라벨 */
 const HEADER_LABELS: [MaskType, string[]][] = [
-  ["이름", NAME_LABELS],
-  ["주소", ADDRESS_LABELS],
+  ["이름", [...NAME_LABELS, "Full name"]],
+  ["주소", [...ADDRESS_LABELS, "상세주소", "Address"]],
   ["연락처", [...PHONE_LABELS, "전화번호", "휴대폰번호", "휴대전화"]],
   ["주민번호", ID_LABELS],
-  ["생년월일", BIRTH_LABELS],
+  ["생년월일", [...BIRTH_LABELS, "Date of birth", "DOB"]],
   ["이메일", ["이메일", "전자우편", "email", "e-mail"]],
   ["여권번호", ["여권번호"]],
   ["사건번호", ["사건번호"]],
 ];
-/** 칸 글자를 띄어쓰기·끝 괄호("성명(한글)")·대소문자 차이 없이 머리글 라벨과 맞춘다 */
+/** 표 머리글 열 값으로 보는 칸의 최대 길이 (칸은 한 줄 안이라 줄바꿈은 없다) */
+const TABLE_VALUE_MAX = 40;
+/**
+ * 띄어쓰기·끝 괄호("성명(한글)", "Address (village, …)")·대소문자를 뺀 비교용 글자.
+ * 괄호는 칸 끝에 있을 때만 뗀다 — "생년월일 Date of birth (yyyy/mm/dd) 1990. 1. 1."처럼 값이 든 서식 칸을 머리글로 보지 않게
+ */
+const headerKey = (s: string) => s.replace(/\s+/g, "").replace(/[(（].*[)）]$/, "").toLowerCase();
+/**
+ * 칸 글자를 머리글 라벨과 맞춘다. 한·영 병기 칸("성 명 Full name")은 칸 전체·한글 부분·영어 부분 중 하나라도 맞으면 된다.
+ * 영어 부분은 첫 라틴 글자부터 — "Name of school"처럼 뒤에 말이 붙으면 맞지 않는다.
+ */
 function headerType(cell: string): MaskType | undefined {
-  const k = cell.replace(/\s+/g, "").replace(/[(（].*[)）]$/, "").toLowerCase();
-  return HEADER_LABELS.find(([, ws]) => ws.some((w) => w.toLowerCase() === k))?.[0];
+  const latin = cell.search(/[A-Za-z]/);
+  const keys = [cell, latin < 0 ? "" : cell.slice(0, latin), latin < 0 ? "" : cell.slice(latin)].map(headerKey).filter(Boolean);
+  return HEADER_LABELS.find(([, ws]) => ws.some((w) => keys.includes(headerKey(w))))?.[0];
 }
+
+/** 표가 쪽을 넘을 때 끼는 쪽 표시 칸("(22쪽 중 제5쪽)", "- 5 -") */
+const PAGE_MARK_RE = /^[(（]?\s*\d+\s*쪽\s*중\s*제?\s*\d+\s*쪽\s*[)）]?$|^[-–]\s*\d+\s*[-–]$/;
 
 /**
  * 표 행(docText가 칸을 " | "로 이은 줄)에서 라벨이 머리글 칸에만 있는 값을 찾는다.
- * 칸에 머리글 라벨이 하나라도 있는 줄이 머리글 행, 바로 이어지는 같은 칸 수의 줄들이 값 행이다.
- * 빈 줄이나 칸 수가 다른 줄에서 표가 끝난다. 라벨 없는 열("관계")·빈 칸·"-"·"없음"은 두지 않는다.
+ * 칸에 머리글 라벨이 하나라도 있는 줄이 머리글 행, 이어지는 줄들이 값 행이다.
+ * - 값 행은 칸 수가 머리글과 같으면 자리대로 맞춘다. 합친 칸 때문에 칸 수가 다르면 빈 칸을 뺀 순서대로 맞추되,
+ *   채운 칸 수가 머리글의 채운 칸 수와 같을 때만 — 아니면 어느 열인지 확신할 수 없어 가리지 않고 표를 끝낸다.
+ *   한·영 병기 칸이 든 줄(둘째 머리글 줄)이 와도 열을 확신할 수 없어 표를 끝낸다.
+ * - 빈 칸만 있는 줄·쪽 표시 줄(앞에 빈 줄 하나가 껴도)은 표를 끊지 않는다(쪽을 넘는 표).
+ *   빈 줄·"|" 없는 문장 줄·새 머리글(라벨 있는 줄)에서 표가 끝난다. 라벨 없는 머리글은 값 줄과 구별하지 못한다.
+ * 라벨 없는 열("관계"·"국적"·도시)·빈 칸·"-"·"없음"·긴 칸은 두지 않는다.
  * "|"로 나눈다 — 끝 칸이 비면 줄끝 공백이 지워져 " | "가 "|"로 남는다.
  */
 function tableHeaderValues(text: string): { type: MaskType; value: string; start: number }[] {
   const out: { type: MaskType; value: string; start: number }[] = [];
-  let cols: (MaskType | undefined)[] | null = null;
+  type Cols = (MaskType | undefined)[];
+  let head: { all: Cols; filled: Cols } | null = null;
+  let blankBefore = false; // 바로 앞 줄이 빈 줄
   let pos = 0;
   for (const line of text.split("\n")) {
     let o = pos;
@@ -241,18 +328,42 @@ function tableHeaderValues(text: string): { type: MaskType; value: string; start
       return { value: raw.trim(), start };
     });
     pos += line.length + 1;
-    if (cells.length < 2) cols = null;
-    else if (cols && cells.length === cols.length) {
-      const header = cols;
-      cells.forEach(({ value, start }, i) => {
-        const type = header[i];
-        // 글자·숫자가 없는 칸("", "-", 자리표시자를 ";"로 바꾼 칸)은 값이 아니다
-        if (type && value !== "없음" && /[\p{L}\p{N}]/u.test(value)) out.push({ type, value, start });
-      });
-    } else {
-      const types = cells.map((c) => headerType(c.value));
-      cols = types.some(Boolean) ? types : null;
+    const filled = cells.filter((c) => c.value);
+    // 쪽을 넘는 표: 쪽 표시 앞에 빈 줄이 하나 끼기도 한다 — 빈 줄 바로 뒤가 쪽 표시면 표를 잇고, 아니면 빈 줄에서 끝낸다
+    if (head && line.trim() && filled.every((c) => PAGE_MARK_RE.test(c.value))) {
+      blankBefore = false;
+      continue;
     }
+    if (blankBefore) head = null;
+    blankBefore = !line.trim();
+    if (blankBefore) continue;
+    if (cells.length < 2) {
+      head = null;
+      continue;
+    }
+    const types = cells.map((c) => headerType(c.value));
+    if (types.some(Boolean)) {
+      head = { all: types, filled: types.filter((_, i) => cells[i].value) };
+      continue;
+    }
+    const h: { all: Cols; filled: Cols } | null = head;
+    // 한·영 병기 칸("입학년월 From (yyyy/mm)")이 든 줄은 값이 아니라 둘째 머리글 줄 — 열 맞춤을 확신할 수 없어 표를 끝낸다
+    const subHeader = cells.some((c) => /[가-힣]/.test(c.value) && /[A-Za-z]{2,}/.test(c.value));
+    const pairs = !h || subHeader
+      ? null
+      : cells.length === h.all.length
+        ? cells.map((c, i) => ({ ...c, type: h.all[i] }))
+        : filled.length === h.filled.length
+          ? filled.map((c, i) => ({ ...c, type: h.filled[i] }))
+          : null;
+    if (!pairs) {
+      head = null;
+      continue;
+    }
+    for (const { type, value, start } of pairs)
+      // 글자·숫자가 없는 칸("", "-", 자리표시자를 ";"로 바꾼 칸)은 값이 아니다.
+      // 긴 칸은 값이 아니라 안내 문단이다(서식 hwp에서 문단 칸을 통째로 "이름"으로 잡던 것)
+      if (type && value !== "없음" && value.length <= TABLE_VALUE_MAX && /[\p{L}\p{N}]/u.test(value)) out.push({ type, value, start });
   }
   return out;
 }
@@ -295,7 +406,7 @@ export function detectMasks(text: string): Mask[] {
   for (const { type, re } of LABEL_PATTERNS) {
     for (const m of text.matchAll(re)) {
       if (!m[1]) continue;
-      if ((re === NAME_RE || re === BARE_NAME_LABEL_RE) && isNameStopword(m[1])) continue;
+      if ((re === NAME_RE || re === BARE_NAME_LABEL_RE || re === FORM_NAME_RE) && isNameStopword(m[1])) continue;
       const valueEnd = m.index + m[0].length;
       const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
@@ -466,14 +577,19 @@ export function boxedTerms(items: readonly TextItemBox[], text: string, box: Rec
   return selectionTerms(boxedRuns(items, text, box).map(([s, e]) => text.slice(s, e)));
 }
 
-/** boxedTerms의 덩어리를 쪽 텍스트 위치 [시작, 끝)로 (앞뒤 공백 정리 전) */
-export function boxedRuns(items: readonly TextItemBox[], text: string, box: Rect): [number, number][] {
+/**
+ * boxedTerms의 덩어리를 쪽 텍스트 위치 [시작, 끝)로 (앞뒤 공백 정리 전).
+ * center = 글자 가운데가 상자 안에 있는 글자만 (겹치기만 한 글자는 뺀다) — OCR 상자는 여유를 둬서 겹침으로 고르면 옆 글자까지 딸려 온다
+ */
+export function boxedRuns(items: readonly TextItemBox[], text: string, box: Rect, center = false): [number, number][] {
   const runs: [number, number][] = [];
   let last = -1; // 바로 앞에서 고른 글자의 끝 위치
+  const inX = (a: number, b: number) => (center ? box.x <= (a + b) / 2 && (a + b) / 2 <= box.x + box.w : a < box.x + box.w && b > box.x);
+  const inY = (a: number, b: number) => (center ? box.y <= (a + b) / 2 && (a + b) / 2 <= box.y + box.h : a < box.y + box.h && b > box.y);
   for (const it of items) {
-    if (!(it.y < box.y + box.h && it.y + it.h > box.y)) continue;
+    if (!inY(it.y, it.y + it.h)) continue;
     for (const [pos, x0, x1] of charXs(it, text)) {
-      if (!(x0 < box.x + box.w && x1 > box.x)) continue;
+      if (!inX(x0, x1)) continue;
       const end = pos + [...text.slice(pos, pos + 2)][0].length;
       // 앞에서 고른 글자와 사이에 줄바꿈 없는 공백만 있으면 이어 붙인다
       if (last >= 0 && /^[^\S\n]*$/.test(text.slice(last, pos))) runs[runs.length - 1][1] = end;
@@ -541,20 +657,30 @@ export function pageMasks(masks: readonly Mask[], pageTexts: readonly string[]):
   );
 }
 
-/** 직접 가리기 되돌리기 기록 한 칸: 그때 새로 넣은 마스킹 id들, 또는 스캔 쪽에 그린 상자 하나 */
-export type ManualEdit = { maskIds: string[] } | { file: File; pageNo: number; box: Rect };
+/** 스캔 쪽에 그린 상자. maskIds = 상자 아래 OCR 낱말로 그때 새로 넣은 마스킹 — 상자를 지우면 같이 지운다 */
+export type DrawnBox = Rect & { maskIds?: string[] };
 
-/** 기록 한 칸을 되돌린다 — 그 마스킹을 빼거나 그 상자를 지운다(이미 ×로 지웠으면 그대로) */
+/** 상자를 보일지: 연결된 마스킹이 모두 꺼졌으면 숨긴다(다시 켜면 보인다). 마스킹 없이 그린 상자는 늘 보인다 */
+export function boxShown(box: DrawnBox, masks: readonly Mask[]): boolean {
+  const ids = box.maskIds ?? [];
+  return !ids.length || !ids.every((id) => masks.find((m) => m.id === id)?.enabled === false);
+}
+
+/** 직접 가리기 되돌리기 기록 한 칸: 그때 새로 넣은 마스킹 id들, 또는 스캔 쪽에 그린 상자 하나 */
+export type ManualEdit = { maskIds: string[] } | { file: File; pageNo: number; box: DrawnBox };
+
+/** 기록 한 칸을 되돌린다 — 그 마스킹을 빼거나 그 상자(와 상자로 생긴 마스킹)를 지운다(이미 ×로 지웠으면 그대로). ×로 지울 때도 쓴다 */
 export function undoEdit(
   edit: ManualEdit,
   masks: Mask[],
-  boxes: Map<File, Record<number, Rect[]>>,
-): { masks: Mask[]; boxes: Map<File, Record<number, Rect[]>> } {
+  boxes: Map<File, Record<number, DrawnBox[]>>,
+): { masks: Mask[]; boxes: Map<File, Record<number, DrawnBox[]>> } {
   if ("maskIds" in edit) return { masks: masks.filter((m) => !edit.maskIds.includes(m.id)), boxes };
   const pages = boxes.get(edit.file);
   const next = new Map(boxes);
   next.set(edit.file, { ...pages, [edit.pageNo]: (pages?.[edit.pageNo] ?? []).filter((b) => b !== edit.box) });
-  return { masks, boxes: next };
+  const ids = edit.box.maskIds ?? [];
+  return { masks: ids.length ? masks.filter((m) => !ids.includes(m.id)) : masks, boxes: next };
 }
 
 export function escapeRe(s: string): string {
@@ -578,13 +704,14 @@ export function maskPattern(m: Pick<Mask, "original" | "source">, flags = "g"): 
 /**
  * 자료를 다시 올렸을 때(예: 빠뜨린 파일 추가) 사용자가 비식별 화면에서 정한 것을 이어받는다.
  * - 자동 탐지 항목: 같은 값을 사용자가 해제했으면 해제된 채로 둔다.
- * - 직접 추가 항목: 새 텍스트에서 다시 세어, 여전히 있으면 남긴다.
+ * - 직접 추가 항목(입력 칸, 문서 전체): 새 텍스트에서 다시 세어, 여전히 있으면 남긴다.
+ * - 위치 마스킹(nth — 미리보기에서 고른 자리·스캔 상자로 생긴 것)은 버린다: 파일이 바뀌면 몇 번째 등장인지가 달라진다.
  */
 export function carryOverMasks(detected: readonly Mask[], prev: readonly Mask[], text: string): Mask[] {
   const off = new Set(prev.filter((m) => m.source === "auto" && !m.enabled).map((m) => m.id));
   const auto = detected.map((m) => (off.has(m.id) ? { ...m, enabled: false } : m));
   const manual = prev
-    .filter((m) => m.source === "manual")
+    .filter((m) => m.source === "manual" && m.nth === undefined)
     .map((m) => ({ ...m, count: maskSpans(text, m).length }))
     .filter((m) => m.count > 0);
   return [...auto, ...manual];
@@ -835,8 +962,13 @@ export function joinTextItemsWithSpans(items: readonly PdfTextItem[]): { text: s
 export interface ReadResult {
   supported: boolean;
   text: string;
-  /** 글자가 거의 없는 PDF(스캔본). text는 비어 있고 분석에서 빠진다 */
+  /** 글자가 거의 없는 PDF(스캔본)·사진. OCR로 글자를 읽지 못했으면 text는 비어 있고 분석에서 빠진다 */
   scan?: boolean;
+  /**
+   * OCR로 읽은 쪽들 — 미리보기가 다시 읽지 않고 그대로 쓴다. 스캔본·사진은 모든 쪽,
+   * 글자 PDF에 이미지 쪽이 섞였으면 그 쪽만(글자 쪽은 null). text는 쪽 순서대로 쪽 글자를 빈 줄로 이은 것
+   */
+  pages?: FileOcr;
   reason?: string;
 }
 
@@ -868,9 +1000,27 @@ function isPdf(file: File): boolean {
   );
 }
 
+/** OCR한 쪽들 → 읽기 결과. 글자가 거의 없으면 지금처럼 '직접 가리는 스캔'으로 */
+function ocrResult(pages: OcrPage[]): ReadResult {
+  // readPdfText와 같은 모양: 글자 있는 쪽마다 뒤에 빈 줄
+  const text = pages.map((p) => p.text).filter(Boolean).map((t) => t + "\n\n").join("");
+  if (isTextTooSparse(text, pages.length)) return { supported: true, scan: true, text: "" };
+  return { supported: true, scan: true, text, pages };
+}
+
+/** OCR용 쪽 이미지 폭(px) — A4 약 240dpi. 더 크면 느리고 메모리만 든다 */
+const OCR_WIDTH = 2000;
+
+/** 스캔 OCR 진행: ocr = 업로드 묶음이 함께 쓰는 OCR(없으면 OCR 없이 스캔으로), onPage = n/m쪽째 읽는 중 */
+export interface OcrOptions {
+  ocr?: Ocr;
+  onPage?: (n: number, m: number) => void;
+}
+
 async function readPdfText(
   file: File,
   onProgress?: (pct: number) => void,
+  { ocr, onPage }: OcrOptions = {},
 ): Promise<ReadResult> {
   try {
     const pdfjs = await import("pdfjs-dist");
@@ -882,21 +1032,64 @@ async function readPdfText(
 
     const data = await file.arrayBuffer();
     const doc = await pdfjs.getDocument({ data }).promise;
-    let out = "";
+    // 쪽마다 글자 — 글자 층이 거의 없는 쪽(이미지 쪽)을 쪽 단위로 가려내려고 따로 둔다
+    const lines: string[] = [];
     for (let p = 1; p <= doc.numPages; p++) {
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
       onProgress?.(Math.round((p / doc.numPages) * 100));
-      const line = joinTextItems(content.items)
-        .replace(/[ \t]+/g, " ")
-        .trim();
-      if (line) out += line + "\n\n";
+      lines.push(joinTextItems(content.items).replace(/[ \t]+/g, " ").trim());
     }
+    const out = lines.filter(Boolean).map((l) => l + "\n\n").join("");
     const numPages = doc.numPages;
-    await doc.destroy();
-
-    if (isTextTooSparse(out, numPages)) return { supported: true, scan: true, text: "" };
-    return { supported: true, text: out };
+    const sparse = isTextTooSparse(out, numPages);
+    const chars = (s: string) => s.replace(/\s/g, "").length;
+    // 글자 PDF 안에 섞인 이미지 쪽 (쪽 번호)
+    const scanPages = sparse ? [] : lines.flatMap((l, i) => (chars(l) < MIN_CHARS_PER_PAGE ? [i + 1] : []));
+    if (!ocr || (!sparse && !scanPages.length)) {
+      await doc.destroy();
+      return sparse ? { supported: true, scan: true, text: "" } : { supported: true, text: out };
+    }
+    const read = async (p: number) => {
+      const page = await doc.getPage(p);
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: OCR_WIDTH / base.width });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("canvas 2d 없음");
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const res = await ocr.read(canvas);
+      canvas.width = canvas.height = 0; // 쪽 이미지 메모리를 바로 놓는다
+      return res;
+    };
+    try {
+      if (sparse) {
+        const pages: OcrPage[] = [];
+        for (let p = 1; p <= numPages; p++) {
+          onPage?.(p, numPages);
+          pages.push(await read(p));
+        }
+        return ocrResult(pages);
+      }
+      // 섞인 PDF: 이미지 쪽만 OCR. pages[i] = 그 쪽 OCR, null = pdf.js 글자 쪽. OCR이 글자 층보다 적게 읽으면 글자 층을 그대로 쓴다
+      const pages: (OcrPage | null)[] = lines.map(() => null);
+      for (const [k, p] of scanPages.entries()) {
+        onPage?.(k + 1, scanPages.length);
+        const op = await read(p);
+        if (chars(op.text) > chars(lines[p - 1])) pages[p - 1] = op;
+      }
+      if (!pages.some(Boolean)) return { supported: true, text: out };
+      const text = lines.map((l, i) => pages[i]?.text ?? l).filter(Boolean).map((t) => t + "\n\n").join("");
+      return { supported: true, text, pages };
+    } catch (err) {
+      // OCR이 안 되면 지금처럼: 전체 스캔은 직접 가리는 스캔으로, 섞인 PDF는 글자 층만 (내용은 남기지 않음)
+      console.warn("[readPdfText] OCR 실패:", err);
+      return sparse ? { supported: true, scan: true, text: "" } : { supported: true, text: out };
+    } finally {
+      await doc.destroy();
+    }
   } catch (err) {
     // 원인 파악용: 실제 오류를 브라우저 콘솔에 남긴다 (파일 이름·내용은 남기지 않음 — 개인정보가 있을 수 있음)
     console.warn("[readPdfText] PDF 읽기 실패:", err);
@@ -928,18 +1121,39 @@ async function readDocText(file: File, ext: "docx" | "hwpx" | "hwp"): Promise<Re
   return { supported: false, text: "", reason: DOC_UNREADABLE };
 }
 
+/** jpg·png 사진 — 1쪽짜리 스캔으로 다룬다 */
+export function isOcrImage(file: File): boolean {
+  return /^image\/(jpeg|png)$/.test(file.type) || /\.(jpe?g|png)$/i.test(file.name);
+}
+
+async function readImageText(file: File, { ocr, onPage }: OcrOptions): Promise<ReadResult> {
+  if (!ocr) return { supported: true, scan: true, text: "" };
+  try {
+    onPage?.(1, 1);
+    const canvas = await imageCanvas(file);
+    const page = await ocr.read(canvas);
+    canvas.width = canvas.height = 0;
+    return ocrResult([page]);
+  } catch (err) {
+    console.warn("[readImageText] OCR 실패:", err);
+    return { supported: true, scan: true, text: "" };
+  }
+}
+
 export async function readFileText(
   file: File,
   onProgress?: (pct: number) => void,
+  ocrOpts: OcrOptions = {},
 ): Promise<ReadResult> {
-  if (isPdf(file)) return readPdfText(file, onProgress);
+  if (isPdf(file)) return readPdfText(file, onProgress, ocrOpts);
   const ext = (file.name.split(".").pop() ?? "").toLowerCase();
   if (ext === "docx" || ext === "hwpx" || ext === "hwp") return readDocText(file, ext);
-  // 사진·스캔 이미지는 OCR 없이는 글자를 읽을 수 없다
+  if (isOcrImage(file)) return readImageText(file, ocrOpts);
+  // 그 밖의 사진(HEIC 등)은 브라우저가 열지 못한다
   if (file.type.startsWith("image/")) return { supported: false, text: "", reason: SCAN_REASON };
   return {
     supported: false,
     text: "",
-    reason: "지금은 PDF·HWP·HWPX·DOCX 파일만 받아요. 이 형식 중 하나로 저장해 올려 주세요.",
+    reason: "지금은 PDF·HWP·HWPX·DOCX·JPG·PNG 파일만 받아요. 이 형식 중 하나로 저장해 올려 주세요.",
   };
 }

@@ -1,0 +1,9 @@
+OCR 구성 요소 고지 (브라우저 안에서만 실행, 외부로 보내지 않음)
+
+- lang/kor.traineddata.gz, lang/eng.traineddata.gz
+  출처: https://github.com/tesseract-ocr/tessdata_fast (gzip으로만 압축, 내용 변경 없음)
+  라이선스: Apache License 2.0 — lang/LICENSE
+
+- worker.min.js (tesseract.js 7.0.0), core/*.wasm.js (tesseract.js-core 7.0.0)
+  npm 패키지에서 scripts/copy-ocr.mjs가 복사한다(저장소에 커밋하지 않음).
+  라이선스: Apache License 2.0 — 복사 시 core/LICENSE, worker.min.js.LICENSE.txt를 함께 둔다.

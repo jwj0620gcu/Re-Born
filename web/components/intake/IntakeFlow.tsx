@@ -6,6 +6,7 @@ import { StepNavContext, type StepKey } from "./StepShell";
 import UploadStep, { type UploadItem } from "./UploadStep";
 import DeidStep from "./DeidStep";
 import type { ScanBoxes } from "./PdfMaskPreview";
+import type { FileOcr } from "@/lib/ocr";
 import AnalyzeStep from "./AnalyzeStep";
 import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
 import ConfirmStep from "./ConfirmStep";
@@ -28,8 +29,10 @@ export default function IntakeFlow() {
   const [rawText, setRawText] = useState("");
   const [, setFileName] = useState("");
   const [pdfFiles, setPdfFiles] = useState<File[]>([]);
-  /** 스캔본(글자 없는 PDF)과 사용자가 쪽 이미지에 그린 가림 상자 — 브라우저 메모리에만 둔다 */
+  /** 스캔본(글자 없는 PDF·사진)과 사용자가 쪽 이미지에 그린 가림 상자 — 브라우저 메모리에만 둔다 */
   const [scanFiles, setScanFiles] = useState<File[]>([]);
+  /** 업로드 때 OCR로 한 번 읽은 스캔본 쪽 글자·낱말 상자 (pdfFiles에도 들어 있다) */
+  const [ocrPages, setOcrPages] = useState<Map<File, FileOcr>>(new Map());
   const [scanBoxes, setScanBoxes] = useState<ScanBoxes>(new Map());
   /** 업로드 화면의 파일 목록 — 이전 단계로 돌아와도 남아 있어, 빠뜨린 파일만 더 올릴 수 있다 */
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
@@ -71,7 +74,7 @@ export default function IntakeFlow() {
           <UploadStep
             items={uploadItems}
             setItems={setUploadItems}
-            onText={(text, name, files, scans) => {
+            onText={(text, name, files, scans, ocr) => {
               setFileName(name);
               if (sameFiles([...pdfFiles, ...scanFiles], [...files, ...scans])) {
                 // 파일을 바꾸지 않고 돌아온 것뿐 → 비식별 설정과 이후 단계를 그대로 둔다
@@ -81,8 +84,16 @@ export default function IntakeFlow() {
               // 자료가 바뀜(파일 추가·삭제) → 비식별 설정은 이어받고, 분석 이후는 새로 시작
               setPdfFiles(files);
               setScanFiles(scans);
-              // 남아 있는 스캔본에 그린 상자만 이어받는다
-              setScanBoxes((prev) => new Map([...prev].filter(([f]) => scans.includes(f))));
+              setOcrPages(ocr);
+              // 남아 있는 스캔본에 그린 상자만 이어받는다 — 마스킹이 연결된 상자는 그 위치 마스킹을 버리므로(carryOverMasks) 같이 버린다
+              setScanBoxes(
+                (prev) =>
+                  new Map(
+                    [...prev]
+                      .filter(([f]) => scans.includes(f) || ocr.has(f))
+                      .map(([f, pages]) => [f, Object.fromEntries(Object.entries(pages).map(([p, bs]) => [p, bs.filter((b) => !b.maskIds?.length)]))]),
+                  ),
+              );
               setRawText(text);
               setMasks(carryOverMasks(detectMasks(text), masks, text));
               clearDownstream();
@@ -94,6 +105,7 @@ export default function IntakeFlow() {
               setRawText("");
               setPdfFiles([]);
               setScanFiles([]);
+              setOcrPages(new Map());
               setScanBoxes(new Map());
               setMasks([]);
               clearDownstream();
@@ -109,6 +121,7 @@ export default function IntakeFlow() {
             rawText={rawText}
             pdfFiles={pdfFiles}
             scanFiles={scanFiles}
+            ocrPages={ocrPages}
             scanBoxes={scanBoxes}
             setScanBoxes={setScanBoxes}
             masks={masks}
@@ -116,7 +129,7 @@ export default function IntakeFlow() {
             onConfirm={(masked) => {
               setMaskedText(masked);
               if (!rawText) {
-                // 스캔본만 → 분석할 글자가 없으니 분석을 건너뛰고 인터뷰로 (extracted = null)
+                // 글자 없는 스캔본만 → 분석할 글자가 없으니 분석을 건너뛰고 인터뷰로 (extracted = null)
                 advance("interview");
                 return;
               }

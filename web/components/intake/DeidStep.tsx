@@ -5,14 +5,17 @@ import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
 import { SOFT_BTN } from "@/components/ui/outlineButton";
 import ScanMaskPreview from "./ScanMaskPreview";
-import PdfMaskPreview, { type ScanBoxes } from "./PdfMaskPreview";
+import PdfMaskPreview, { type ScanBox, type ScanBoxes } from "./PdfMaskPreview";
 import { applyMasks, makeManualMasks, makeSpotMask, undoEdit, type ManualEdit, type Mask } from "@/lib/deid";
+import type { FileOcr } from "@/lib/ocr";
 
 interface DeidStepProps {
   rawText: string;
   pdfFiles?: File[];
-  /** 스캔본 — 분석하지 않고, 쪽 이미지에서 끌어서 가린다 */
+  /** 스캔본·사진 — 쪽 이미지에서 끌어서 가린다. OCR로 읽은 것은 pdfFiles에도 있다 */
   scanFiles?: File[];
+  /** 업로드 때 OCR로 읽은 스캔본 쪽들 */
+  ocrPages?: Map<File, FileOcr>;
   scanBoxes?: ScanBoxes;
   setScanBoxes?: (boxes: ScanBoxes) => void;
   masks: Mask[];
@@ -23,11 +26,13 @@ interface DeidStepProps {
 
 /** ② 브라우저 내 비식별화 확인. 전송 전 사용자가 결과를 보고 추가로 가릴 수 있다. */
 const NO_FILES: File[] = [];
+const NO_OCR = new Map<File, FileOcr>();
 
 export default function DeidStep({
   rawText,
   pdfFiles = NO_FILES,
   scanFiles = NO_FILES,
+  ocrPages = NO_OCR,
   scanBoxes,
   setScanBoxes,
   masks,
@@ -40,8 +45,12 @@ export default function DeidStep({
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   /** 직접 가린 것 되돌리기(Ctrl/Cmd+Z) 기록 — 이 화면을 떠나면 사라진다 */
   const [history, setHistory] = useState<ManualEdit[]>([]);
-  // 미리보기는 글자 PDF + 스캔본을 한 뷰어에서 넘겨 본다 (배열을 고정해야 다시 불러오지 않는다)
-  const previewFiles = useMemo(() => [...pdfFiles, ...scanFiles], [pdfFiles, scanFiles]);
+  // 미리보기는 글자 문서 + 스캔본을 한 뷰어에서 넘겨 본다 (배열을 고정해야 다시 불러오지 않는다).
+  // 글자가 있는 문서(OCR한 스캔본 포함)를 rawText 순서대로 먼저 — 그래야 쪽 글자의 등장 순서가 rawText와 맞는다
+  const previewFiles = useMemo(() => [...pdfFiles, ...scanFiles.filter((f) => !pdfFiles.includes(f))], [pdfFiles, scanFiles]);
+  // 스캔본·사진, 또는 글자 PDF에 섞인 이미지 쪽을 OCR로 읽음
+  const ocrScan = ocrPages.size > 0;
+  const plainScan = scanFiles.some((f) => !ocrPages.has(f));
   const hasPdf = previewFiles.length > 0;
   const scanOnly = scanFiles.length > 0 && !rawText;
   const masked = useMemo(() => applyMasks(rawText, masks), [rawText, masks]);
@@ -73,9 +82,11 @@ export default function DeidStep({
     addMasks(found);
     setTerm("");
   }
+  /** 새로 넣을 마스킹만 (이미 있거나 겹치는 id는 빼고) */
+  const newMasks = (found: Mask[]) => found.filter((m, i) => !masks.some((x) => x.id === m.id) && found.findIndex((f) => f.id === m.id) === i);
   /** 직접 가린 것을 목록에 넣고 되돌리기 기록에 남긴다 (입력 칸·미리보기에서 고른 자리 공용) */
   function addMasks(found: Mask[]) {
-    const added = found.filter((m, i) => !masks.some((x) => x.id === m.id) && found.findIndex((f) => f.id === m.id) === i);
+    const added = newMasks(found);
     if (added.length) {
       setMasks([...masks, ...added]);
       setHistory((h) => [...h, { maskIds: added.map((m) => m.id) }]);
@@ -83,6 +94,25 @@ export default function DeidStep({
     // 직접 추가한 항목은 바로 체크 표시
     setRevealed((prev) => new Set([...prev, ...found.map((m) => m.id)]));
     setNotFound(null);
+  }
+  const spotMasks = (spots: { term: string; nth: number }[]) => spots.flatMap((p) => makeSpotMask(p.term, p.nth, rawText) ?? []);
+  /** 스캔 쪽에 그린 상자: 상자를 남기고, 상자 아래 OCR 낱말은 그 자리 한 곳만 가린다. 되돌리기·×는 상자와 그 마스킹을 같이 지운다 */
+  function addBox(file: File, pageNo: number, rect: ScanBox, spots: { term: string; nth: number }[]) {
+    const found = spotMasks(spots);
+    const added = newMasks(found);
+    const box: ScanBox = added.length ? { ...rect, maskIds: added.map((m) => m.id) } : rect;
+    const boxes = new Map(scanBoxes);
+    const pages = boxes.get(file);
+    boxes.set(file, { ...pages, [pageNo]: [...(pages?.[pageNo] ?? []), box] });
+    setScanBoxes?.(boxes);
+    if (added.length) setMasks([...masks, ...added]);
+    setRevealed((prev) => new Set([...prev, ...found.map((m) => m.id)]));
+    setHistory((h) => [...h, { file, pageNo, box }]);
+  }
+  function removeBox(file: File, pageNo: number, box: ScanBox) {
+    const out = undoEdit({ file, pageNo, box }, masks, scanBoxes ?? new Map());
+    if (out.masks !== masks) setMasks(out.masks);
+    setScanBoxes?.(out.boxes);
   }
 
   // Ctrl/Cmd+Z: 직접 가린 것을 하나씩 되돌린다. 입력 칸에 커서가 있으면 브라우저 기본 되돌리기에 맡긴다
@@ -126,7 +156,12 @@ export default function DeidStep({
       <div className="grid gap-12 md:grid-cols-[320px_1fr]">
         {/* 왼쪽: 마스킹 항목 */}
         <div className="flex flex-col gap-3">
-          {scanFiles.length > 0 && (
+          {ocrScan && (
+            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800">
+              스캔 문서·사진은 글자를 자동으로 읽었어요. 읽기가 틀리면 개인정보가 가려지지 않을 수 있으니, 쪽 이미지를 보며 빠진 곳을 끌어서 가려 주세요.
+            </p>
+          )}
+          {plainScan && (
             <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800">
               글자를 읽을 수 없는 스캔 문서예요. 쪽 이미지에서 개인정보를 끌어서 가려 주세요. 스캔 문서 내용은 분석되지 않으니, 다음 인터뷰에서 질문에 답하며 알려 주세요.
               {!scanOnly && " 함께 올린 글자 문서(PDF·HWP·HWPX·DOCX)만 분석해요."}
@@ -235,15 +270,16 @@ export default function DeidStep({
             <PdfMaskPreview
               files={previewFiles}
               scanFiles={scanFiles}
+              ocrPages={ocrPages}
               boxes={scanBoxes}
-              onBoxesChange={setScanBoxes}
               masks={masks}
               onRunStart={onRunStart}
               onReveal={onReveal}
               onDone={onDone}
               // 미리보기에서 고른 자리는 그 한 곳만 — rawText에서 못 찾으면 조용히 무시
-              onPickSpots={(spots) => addMasks(spots.flatMap((p) => makeSpotMask(p.term, p.nth, rawText) ?? []))}
-              onBoxAdd={(file, pageNo, box) => setHistory((h) => [...h, { file, pageNo, box }])}
+              onPickSpots={(spots) => addMasks(spotMasks(spots))}
+              onBoxAdd={addBox}
+              onBoxRemove={removeBox}
             />
           ) : (
             <ScanMaskPreview rawText={rawText} masks={masks} onRunStart={onRunStart} onDone={onDone} />
