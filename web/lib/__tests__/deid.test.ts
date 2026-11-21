@@ -536,3 +536,31 @@ describe("한·영 병기 결정통지서 서식", () => {
     expect(all().some((s) => /가상국|파키스탄/.test(s))).toBe(false);
   });
 });
+
+describe("실제 서식 OCR 꼴 (#85)", () => {
+  // 실제 스캔에서 본 꼴을 가짜 값으로 — 이름은 GAJJA HONG·가나다라 등 지어낸 것
+  const TITLE = "NOTICE ON NON-RECOGNITION OF REFUGEE STATUS";
+  it("결정통지서 제목 다음 줄 대문자 이름: OCR이 귀하를 다른 글자로 읽어도 (Name in Full) 줄 앞이면 가린다", () => {
+    const ocr = [TITLE, "GAJJA | HONGGIL! DONG aaa", "1. M9 (Name in Full)", "3. #9 (Nationality) PAKISTAN"].join("\n");
+    expect(originals(ocr, "이름")).toEqual(["GAJJA | HONGGIL! DONG"]);
+    const out = applyMasks(ocr, detectMasks(ocr));
+    expect(out).toContain("[이름1] aaa\n");
+    expect(out).toContain("(Nationality) PAKISTAN");
+    // 낱말 사이 "|"로 끊겨도 귀하 앞 이름 전체를 가리고, 귀하는 남긴다
+    const glued = [TITLE, "GAJJA| HONG GILDONG 귀하", "2. 생년월일 (Date of Birth)"].join("\n");
+    expect(applyMasks(glued, detectMasks(glued))).toMatch(/\n\[이름\d\] 귀하\n/);
+  });
+  it("제목 다음 대문자 줄이라도 이름 라벨·귀하가 없거나, 제목이 없으면 가리지 않는다", () => {
+    expect(originals([TITLE, "REPUBLIC OF KOREA MINISTRY", "1. 사유(Reasons)"].join("\n"), "이름")).toEqual([]);
+    expect(detectMasks(["UNITED NATIONS HIGH COMMISSIONER", "1. M9 (Name in Full)"].join("\n"))).toEqual([]);
+  });
+  it("'원고 ○○(이하 '원고'라 합니다)' 정의 괄호 앞 1~2낱말 이름", () => {
+    expect(originals("원고 가나다라(이하 '원고'라 합니다)은 2099. 1. 1. 입국하였다.", "이름")).toEqual(["가나다라"]);
+    const two = "원고 홍길 가나다(이하 ‘원고’라 합니다)는";
+    expect(applyMasks(two, detectMasks(two))).toBe("원고 [이름1](이하 ‘원고’라 합니다)는");
+  });
+  it("정의 괄호라도 이름이 아닌 말·피고 기관은 가리지 않는다", () => {
+    for (const s of ["신청인 및 그 가족(이하 '신청인'이라 한다)", "원고 본인(이하 '원고'라 한다)", "피고 가상출입국외국인청장(이하 '피고'라 한다)"])
+      expect(detectMasks(s), s).toEqual([]);
+  });
+});

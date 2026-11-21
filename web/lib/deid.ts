@@ -154,6 +154,22 @@ const FORM_NAME_RE = new RegExp(
   "g",
 );
 
+/**
+ * 난민 불인정 결정통지서: 제목 "NOTICE ON …" 바로 다음 줄의 대문자 2~5낱말이 받는 사람 영문 이름이다("… 귀하").
+ * OCR은 "귀하"를 "aaa"·"| aa"로 읽거나 낱말 사이에 "|"·"!"를 끼운다 — 그래서 귀하 대신
+ * 다음 줄이 "(Name in Full)" 라벨이거나 같은 줄에 귀하가 있을 때만, 줄 끝 꼬리(대문자·숫자 없는 6자 이내)는 남기고 가린다.
+ */
+const NOTICE_NAME_RE = new RegExp(
+  `(?:^|\\n)[^\\n]*NOTICE[ \\t]+ON\\b[^\\n]*\\n[ \\t]*([A-Z][A-Z'-]*(?:[ \\t|!\\[\\].,:;]+[A-Z][A-Z'-]*){1,4})` +
+    `(?=[^A-Z\\d\\n]{0,6}\\n[^\\n]*[(（][ \\t]*Name\\b|[ \\t]*귀하)`,
+  "g",
+);
+/** "원고 아무개 가나다(이하 '원고'라 합니다)": 정의 괄호 앞 1~2낱말은 이름 — 외국인 이름 음역은 성씨 목록·3글자 제한에 안 맞는다 */
+const ALIAS_NAME_RE = new RegExp(
+  `(?:원고|신청인|청구인)[ \\t]+(${EN_NAME}|[가-힣]{2,10}(?:[ \\t]+[가-힣]{2,10})?)(?=[ \\t]*[(（][ \\t]*이하[ \\t]*['‘"“][ \\t]*(?:원고|신청인|청구인))`,
+  "g",
+);
+
 /** 라벨 낱말 — 라벨 패턴과 표 머리글(tableHeaderValues)이 같이 쓴다 */
 const NAME_LABELS = ["이름", "성명", "의뢰인", "대표자", "대표", "Name", "NAME"];
 const ADDRESS_LABELS = ["주소", "거주지", "현주소", "본적", "사업장주소", "소재지"];
@@ -178,6 +194,8 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   { type: "이름", re: FORM_NAME_RE },
   // 대문자로 시작하는 영문 2~4낱말 바로 뒤 호칭("KIM GAJJA MD 귀하") — OCR은 "MD귀하"로 붙여 읽기도 한다
   { type: "이름", re: new RegExp(`(?<![A-Za-z])(${EN_NAME})(?=[ \\t]*(?:귀하|님|씨))`, "g") },
+  { type: "이름", re: NOTICE_NAME_RE },
+  { type: "이름", re: ALIAS_NAME_RE },
   {
     type: "주소",
     re: new RegExp(`(?:${labels(...ADDRESS_LABELS)})\\s*[:：)]\\s*([^\\n;]{2,70})`, "g"),
@@ -406,7 +424,7 @@ export function detectMasks(text: string): Mask[] {
   for (const { type, re } of LABEL_PATTERNS) {
     for (const m of text.matchAll(re)) {
       if (!m[1]) continue;
-      if ((re === NAME_RE || re === BARE_NAME_LABEL_RE || re === FORM_NAME_RE) && isNameStopword(m[1])) continue;
+      if ((re === NAME_RE || re === BARE_NAME_LABEL_RE || re === FORM_NAME_RE || re === ALIAS_NAME_RE) && isNameStopword(m[1])) continue;
       const valueEnd = m.index + m[0].length;
       const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
