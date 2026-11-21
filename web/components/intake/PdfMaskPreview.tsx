@@ -511,12 +511,17 @@ export default function PdfMaskPreview({
       `}</style>
 
       <div className="relative">
-      <SideArrow side="left" disabled={pageIdx === 0} onClick={() => setPageIdx((i) => Math.max(0, i - 1))} />
-      <SideArrow
-        side="right"
-        disabled={pageIdx >= pages.length - 1}
-        onClick={() => setPageIdx((i) => Math.min(pages.length - 1, i + 1))}
-      />
+      {/* 넘길 쪽이 없으면(1쪽뿐) 큰 화살표를 숨긴다 — 위 툴바의 작은 화살표는 그대로 */}
+      {pages.length > 1 && (
+        <>
+          <SideArrow side="left" disabled={pageIdx === 0} onClick={() => setPageIdx((i) => Math.max(0, i - 1))} />
+          <SideArrow
+            side="right"
+            disabled={pageIdx >= pages.length - 1}
+            onClick={() => setPageIdx((i) => Math.min(pages.length - 1, i + 1))}
+          />
+        </>
+      )}
       <div className="flex h-[calc(100dvh-320px)] min-h-[360px] w-full flex-col overflow-hidden rounded-xl bg-[#3b4048] ring-1 ring-black/10">
         {/* 뷰어 툴바 */}
         <div className="flex items-center justify-center gap-4 border-b border-black/25 bg-[#2c3036] px-4 py-2 text-[0.82rem] font-medium text-gray-300">
