@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import StepShell, { PrimaryButton } from "./StepShell";
 import ResearchStep from "./ResearchStep";
 import type { QA } from "./InterviewStep";
@@ -205,8 +205,14 @@ function NumBadge({ n }: { n: number }) {
 }
 
 function EditActions({ onCancel, onSave, disabled = false }: { onCancel: () => void; onSave: () => void; disabled?: boolean }) {
+  // 고치기를 열면 취소·저장이 하단 버튼 줄(sticky footer)에 가리지 않게 그 위까지 스크롤한다
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ref.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, []);
   return (
-    <div className="mt-3 flex justify-end gap-2">
+    <div ref={ref} className="mt-3 flex scroll-mb-36 justify-end gap-2">
       <button type="button" onClick={onCancel} className={QUIET_BTN}>
         취소
       </button>
