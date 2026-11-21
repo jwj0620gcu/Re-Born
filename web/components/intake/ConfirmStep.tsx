@@ -6,7 +6,8 @@ import ResearchStep from "./ResearchStep";
 import type { QA } from "./InterviewStep";
 import { maskOutbound, type Extracted, type Mask } from "@/lib/deid";
 import { displayAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
-import { buildCaseConditions, canStartResearch } from "@/lib/caseConditions";
+import { buildCaseConditions, canStartResearch, normalizePeriod } from "@/lib/caseConditions";
+import { PRIMARY_SM_BTN, QUIET_BTN } from "@/components/ui/outlineButton";
 
 interface ConfirmStepProps {
   extracted: Extracted | null;
@@ -24,6 +25,16 @@ interface Plan {
   risks: string[];
   issues: string[];
 }
+
+/** 사용자가 이 화면에서 직접 고친 값. 없는 키는 인터뷰에서 정리한 값을 그대로 쓴다 */
+interface Overrides {
+  country?: string | null;
+  region?: string | null;
+  period?: string | null;
+  issues?: string[];
+}
+
+type EditKey = "origin" | "time" | "issues";
 
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
 const UNKNOWN_LABEL = "아직 확인되지 않았어요";
@@ -52,22 +63,41 @@ function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
   return { origin, time, profile: c.profile ? [c.profile] : [], risks, issues: c.issues };
 }
 
-/** ⑥ 인터뷰에서 확인한 내용을 "이렇게 조사할게요"로 정리해 보여 주고, 맞으면 조사를 시작한다. */
+/**
+ * ⑥ 인터뷰에서 확인한 내용을 "이렇게 조사할게요"로 정리해 보여 주고, 맞으면 조사를 시작한다.
+ * 조사에 실제로 쓰이는 값(국가·지역, 시기, 쟁점)은 이 화면에서 바로 고칠 수 있다.
+ */
 export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmStepProps) {
   const [started, setStarted] = useState(false);
+  const [ov, setOv] = useState<Overrides>({});
+  const [editing, setEditing] = useState<EditKey | null>(null);
   const plan = useMemo(() => buildPlan(extracted, qa), [extracted, qa]);
-  // 화면에는 원문(plan.issues), 외부로 나가는 값(ZIP 등)에는 마스킹본
-  const exportIssues = useMemo(() => maskOutbound(plan.issues, masks), [plan.issues, masks]);
+  const base = useMemo(() => buildCaseConditions(extracted, qa), [extracted, qa]);
+
+  // 이 화면에서 고친 값이 있으면 그 값을, 없으면 인터뷰에서 정리한 값을 쓴다 (화면·조사 요청 모두)
+  const country = ov.country !== undefined ? ov.country : base.country;
+  const region = ov.region !== undefined ? ov.region : base.region;
+  const period = ov.period !== undefined ? ov.period : base.period;
+  const issues = useMemo(() => ov.issues ?? plan.issues, [ov.issues, plan.issues]);
+  const originEdited = ov.country !== undefined || ov.region !== undefined;
+  const originItems = originEdited ? uniq([country ?? "", region ?? ""]) : plan.origin;
+  const timeItems = ov.period !== undefined ? (period ? [`${period}년`] : []) : plan.time;
+
+  // 화면에는 원문(issues), 외부로 나가는 값(ZIP 등)에는 마스킹본 — 직접 고친 값도 같은 마스킹을 거친다
+  const exportIssues = useMemo(() => maskOutbound(issues, masks), [issues, masks]);
   // 조사 서버로 나가는 사건 조건도 마스킹본 (국가·도 단위 지역·연 단위 시기만)
   const conditions = useMemo(() => {
-    const c = buildCaseConditions(extracted, qa);
-    const [country, region] = maskOutbound([c.country ?? "", c.region ?? ""], masks);
-    return { country: country || null, region: region || null, period: c.period };
-  }, [extracted, qa, masks]);
+    const [c, r] = maskOutbound([country ?? "", region ?? ""], masks);
+    return { country: c || null, region: r || null, period };
+  }, [country, region, period, masks]);
 
   if (started) {
-    return <ResearchStep issues={plan.issues} exportIssues={exportIssues} conditions={conditions} onBack={() => setStarted(false)} />;
+    return <ResearchStep issues={issues} exportIssues={exportIssues} conditions={conditions} onBack={() => setStarted(false)} />;
   }
+
+  // 한 번에 한 항목만 고친다 — 고치는 중에는 다른 '고치기'와 조사 시작을 막는다
+  const editBtn = (k: EditKey) => (editing ? undefined : () => setEditing(k));
+  const close = () => setEditing(null);
 
   return (
     <StepShell
@@ -77,29 +107,52 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
           이렇게 <strong>조사할게요</strong>
         </>
       }
-      subtitle="인터뷰에서 확인한 내용을 정리했어요. 고칠 내용이 있으면 ‘이전 단계’에서 어시스턴트에게 더 알려 주세요."
+      subtitle="인터뷰에서 확인한 내용을 정리했어요. 고칠 내용이 있으면 항목의 ‘고치기’를 눌러 바로 고쳐 주세요."
       onBack={onBack}
       maxWidth={720}
       arrowFooter
       footer={
-        <PrimaryButton disabled={!canStartResearch(conditions)} onClick={() => setStarted(true)}>COI 조사 시작하기 →</PrimaryButton>
+        <PrimaryButton disabled={!canStartResearch(conditions) || editing !== null} onClick={() => setStarted(true)}>
+          COI 조사 시작하기 →
+        </PrimaryButton>
       }
     >
       <div className="flex flex-col gap-3">
-        <Section label="출신 국가·지역">
-          <Values items={plan.origin} empty={UNKNOWN_LABEL} />
-          {!canStartResearch(conditions) && (
-            <p className="mt-1.5 text-[0.82rem] text-gray-500">
-              국가를 알아야 관련 COI를 찾을 수 있어요. ‘이전 단계’에서 알려 주세요.
-            </p>
+        <Section label="출신 국가·지역" edited={originEdited} onEdit={editBtn("origin")}>
+          {editing === "origin" ? (
+            <OriginEditor
+              country={country ?? ""}
+              region={region ?? ""}
+              onCancel={close}
+              onSave={(c, r) => {
+                setOv((o) => ({ ...o, country: c || null, region: r || null }));
+                close();
+              }}
+            />
+          ) : (
+            <>
+              <Values items={originItems} empty={UNKNOWN_LABEL} />
+              {!canStartResearch(conditions) && (
+                <p className="mt-1.5 text-[0.82rem] text-gray-500">국가를 알아야 관련 COI를 찾을 수 있어요. ‘고치기’를 눌러 적어 주세요.</p>
+              )}
+            </>
           )}
         </Section>
 
-        {plan.time.length > 0 && (
-          <Section label="사건 시기">
-            <Values items={plan.time} />
-          </Section>
-        )}
+        <Section label="사건 시기" edited={ov.period !== undefined} onEdit={editBtn("time")}>
+          {editing === "time" ? (
+            <PeriodEditor
+              period={period ?? ""}
+              onCancel={close}
+              onSave={(p) => {
+                setOv((o) => ({ ...o, period: p }));
+                close();
+              }}
+            />
+          ) : (
+            <Values items={timeItems} empty={UNKNOWN_LABEL} />
+          )}
+        </Section>
 
         {plan.profile.length > 0 && (
           <Section label="신청인 특성">
@@ -111,14 +164,21 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
           <Values items={plan.risks} empty={UNKNOWN_LABEL} />
         </Section>
 
-        <Section label="조사할 쟁점" highlight>
-          {plan.issues.length > 0 ? (
+        <Section label="조사할 쟁점" highlight edited={ov.issues !== undefined} onEdit={editBtn("issues")}>
+          {editing === "issues" ? (
+            <IssuesEditor
+              issues={issues}
+              onCancel={close}
+              onSave={(list) => {
+                setOv((o) => ({ ...o, issues: list }));
+                close();
+              }}
+            />
+          ) : issues.length > 0 ? (
             <ol className="flex flex-col gap-2">
-              {plan.issues.map((it, i) => (
+              {issues.map((it, i) => (
                 <li key={i} className="flex gap-2.5 text-[0.95rem] leading-relaxed text-gray-800 [word-break:keep-all]">
-                  <span className="flex size-6 flex-none items-center justify-center rounded-full bg-brand-blue text-[0.75rem] font-bold text-white">
-                    {i + 1}
-                  </span>
+                  <NumBadge n={i + 1} />
                   {displayAnswer(it)}
                 </li>
               ))}
@@ -135,7 +195,134 @@ export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmSte
   );
 }
 
-function Section({ label, highlight = false, children }: { label: string; highlight?: boolean; children: ReactNode }) {
+const INPUT =
+  "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-[0.95rem] text-gray-800 placeholder:text-gray-400 focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20";
+
+function NumBadge({ n }: { n: number }) {
+  return (
+    <span className="flex size-6 flex-none items-center justify-center rounded-full bg-brand-blue text-[0.75rem] font-bold text-white">{n}</span>
+  );
+}
+
+function EditActions({ onCancel, onSave, disabled = false }: { onCancel: () => void; onSave: () => void; disabled?: boolean }) {
+  return (
+    <div className="mt-3 flex justify-end gap-2">
+      <button type="button" onClick={onCancel} className={QUIET_BTN}>
+        취소
+      </button>
+      <button type="button" onClick={onSave} disabled={disabled} className={PRIMARY_SM_BTN}>
+        저장
+      </button>
+    </div>
+  );
+}
+
+function OriginEditor({
+  country,
+  region,
+  onSave,
+  onCancel,
+}: {
+  country: string;
+  region: string;
+  onSave: (country: string, region: string) => void;
+  onCancel: () => void;
+}) {
+  const [c, setC] = useState(country);
+  const [r, setR] = useState(region);
+  return (
+    <div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-[0.8rem] font-medium text-gray-500">
+          출신 국가
+          <input autoFocus value={c} onChange={(e) => setC(e.target.value)} placeholder="예: 에티오피아" className={INPUT} />
+        </label>
+        <label className="flex flex-col gap-1 text-[0.8rem] font-medium text-gray-500">
+          지역 (도·주 단위까지만)
+          <input value={r} onChange={(e) => setR(e.target.value)} placeholder="예: 오로미아 주" className={INPUT} />
+        </label>
+      </div>
+      <EditActions onCancel={onCancel} onSave={() => onSave(c.trim(), r.trim())} />
+    </div>
+  );
+}
+
+function PeriodEditor({ period, onSave, onCancel }: { period: string; onSave: (period: string | null) => void; onCancel: () => void }) {
+  const [v, setV] = useState(period);
+  // 연 단위만 남긴다 — 월·일을 적어도 연도만 저장된다 (정확한 날짜가 밖으로 새지 않게)
+  const text = v.trim();
+  const normalized = text ? normalizePeriod([text]) : null;
+  const invalid = text !== "" && normalized === null;
+  return (
+    <div>
+      <label className="flex flex-col gap-1 text-[0.8rem] font-medium text-gray-500">
+        연도 (예: 2019 또는 2019~2021)
+        <input autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder="예: 2019" className={INPUT} />
+      </label>
+      {invalid && <p className="mt-1.5 text-[0.8rem] text-amber-700">연도를 찾지 못했어요. 숫자로 적어 주세요.</p>}
+      {normalized && normalized !== text && (
+        <p className="mt-1.5 text-[0.8rem] text-gray-500">연도만 남겨 ‘{normalized}년’으로 저장해요.</p>
+      )}
+      <EditActions onCancel={onCancel} onSave={() => onSave(normalized)} disabled={invalid} />
+    </div>
+  );
+}
+
+function IssuesEditor({ issues, onSave, onCancel }: { issues: string[]; onSave: (issues: string[]) => void; onCancel: () => void }) {
+  const [list, setList] = useState<string[]>(issues.length > 0 ? issues : [""]);
+  const set = (i: number, v: string) => setList((l) => l.map((x, j) => (j === i ? v : x)));
+  return (
+    <div>
+      <ol className="flex flex-col gap-2">
+        {list.map((it, i) => (
+          <li key={i} className="flex items-center gap-2.5">
+            <NumBadge n={i + 1} />
+            <input
+              autoFocus={i === 0}
+              value={it}
+              onChange={(e) => set(i, e.target.value)}
+              placeholder="예: 반정부 시위 참가자에 대한 처우"
+              aria-label={`${i + 1}번 쟁점`}
+              className={INPUT}
+            />
+            <button
+              type="button"
+              onClick={() => setList((l) => l.filter((_, j) => j !== i))}
+              aria-label={`${i + 1}번 쟁점 지우기`}
+              className="flex size-8 flex-none cursor-pointer items-center justify-center rounded-lg text-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-red-600"
+            >
+              ×
+            </button>
+          </li>
+        ))}
+      </ol>
+      <button
+        type="button"
+        onClick={() => setList((l) => [...l, ""])}
+        className="mt-2 cursor-pointer pl-8 text-[0.88rem] font-bold text-brand-blue hover:underline"
+      >
+        + 쟁점 추가
+      </button>
+      <EditActions onCancel={onCancel} onSave={() => onSave(uniq(list))} />
+    </div>
+  );
+}
+
+function Section({
+  label,
+  highlight = false,
+  edited = false,
+  onEdit,
+  children,
+}: {
+  label: string;
+  highlight?: boolean;
+  /** 이 화면에서 직접 고친 값이면 머리말에 표시 */
+  edited?: boolean;
+  /** 있으면 머리말 오른쪽에 '고치기' 버튼 */
+  onEdit?: () => void;
+  children: ReactNode;
+}) {
   return (
     <section
       className={[
@@ -143,7 +330,21 @@ function Section({ label, highlight = false, children }: { label: string; highli
         highlight ? "border-secondary-200 bg-secondary-50/60" : "border-gray-200 bg-white",
       ].join(" ")}
     >
-      <h2 className={["mb-2 text-[0.8rem] font-bold", highlight ? "text-brand-blue" : "text-gray-400"].join(" ")}>{label}</h2>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className={["text-[0.8rem] font-bold", highlight ? "text-brand-blue" : "text-gray-400"].join(" ")}>
+          {label}
+          {edited && <span className="ml-1.5 font-medium text-gray-400">· 직접 고침</span>}
+        </h2>
+        {onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="-my-1 cursor-pointer rounded-md px-2 py-1 text-[0.8rem] font-bold text-brand-blue transition-colors hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-brand-blue"
+          >
+            고치기
+          </button>
+        )}
+      </div>
       {children}
     </section>
   );
