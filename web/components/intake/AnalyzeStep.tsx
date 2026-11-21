@@ -15,6 +15,8 @@ interface AnalyzeStepProps {
 interface Line {
   running: string;
   done: string;
+  /** 처리는 끝났지만 문서에서 찾지 못해 사용자 확인이 필요함 — 체크 대신 느낌표 */
+  warn?: boolean;
 }
 
 /**
@@ -36,16 +38,19 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
     {
       running: "출신 국가 확인 중",
       done: extracted.country ? `출신 국가: ${extracted.country}${extracted.region ? ` · ${extracted.region}` : ""}` : "출신 국가: 확인 필요",
+      warn: !extracted.country,
     },
     {
       running: "사건 경위 정리 중",
       done: extracted.events.length ? `주요 사건 ${extracted.events.length}건 정리 완료` : "주요 사건: 확인 필요",
+      warn: !extracted.events.length,
     },
     {
       running: "조사 쟁점 정리 중",
       done: extracted.issues.length
         ? `COI 조사 쟁점 후보 ${extracted.issues.length}개 정리 완료`
         : need("위험") ?? "조사 쟁점 후보 정리 완료",
+      warn: !extracted.issues.length && need("위험") !== null,
     },
   ];
 
@@ -85,7 +90,13 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
               key={i}
               className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-4 py-3 text-[0.95rem] shadow-[0_1px_2px_rgb(15_23_42/0.03)] motion-safe:animate-[fadeIn_0.3s_ease]"
             >
-              {done ? (
+              {done && line.warn ? (
+                <svg className="size-5 flex-none text-amber-500 motion-safe:animate-[pop_0.25s_ease]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-label="확인 필요">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7.5v5.5" />
+                  <path d="M12 16.5h.01" />
+                </svg>
+              ) : done ? (
                 <svg className="size-5 flex-none text-brand-blue motion-safe:animate-[pop_0.25s_ease]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                   <path d="m20 6-11 11-5-5" />
                 </svg>
@@ -95,7 +106,7 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
                   <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                 </svg>
               )}
-              <span className={done ? "text-gray-800" : "text-gray-500"}>
+              <span className={done ? (line.warn ? "text-amber-700" : "text-gray-800") : "text-gray-500"}>
                 {done ? line.done : line.running}
               </span>
             </li>
