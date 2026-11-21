@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
   boxedRuns,
+  boxShown,
   charRangeX,
+  isOcrImage,
   itemMaskRanges,
   joinRuns,
   joinTextItemsWithSpans,
@@ -15,26 +17,24 @@ import {
   readFileText,
   spotNth,
   spotTerms,
+  type DrawnBox,
   type Mask,
 } from "@/lib/deid";
+import type { FileOcr } from "@/lib/ocr";
 import { Line, lineSegments } from "./ScanMaskPreview";
 
-/** 스캔 쪽 위에 사용자가 끌어서 그린 가림 상자 (쪽 크기 대비 %) */
-export interface ScanBox {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+/** 스캔 쪽 위에 사용자가 끌어서 그린 가림 상자 (쪽 크기 대비 %). maskIds = 상자 아래 OCR 낱말로 생긴 마스킹 */
+export type ScanBox = DrawnBox;
 /** 스캔본 File → 쪽 번호(1부터) → 상자. 브라우저 메모리에만 두고 서버로 보내지 않는다 */
 export type ScanBoxes = Map<File, Record<number, ScanBox[]>>;
 
 interface PdfMaskPreviewProps {
   files: File[];
-  /** files 중 스캔본 — 글자를 읽지 않고, 끌어서 가리기만 한다 */
+  /** files 중 스캔본·사진 — 쪽 이미지에서 끌어서 가린다 */
   scanFiles?: File[];
+  /** 업로드 때 OCR로 읽은 스캔본 쪽들 — 다시 읽지 않고 그대로 쪽 글자·낱말 상자로 쓴다 */
+  ocrPages?: Map<File, FileOcr>;
   boxes?: ScanBoxes;
-  onBoxesChange?: (boxes: ScanBoxes) => void;
   masks: Mask[];
   /** 스캔이 시작될 때(체크 초기화) */
   onRunStart?: () => void;
@@ -45,8 +45,10 @@ interface PdfMaskPreviewProps {
   /** 글자 PDF 쪽에서 끌어 그린 상자 속 글자, 글자 문서 쪽에서 마우스로 고른 글자 — 그 자리 한 곳만 가린다.
    * nth = 문서 전체(쪽들을 이은 글)에서 그 글자의 몇 번째(0부터) 등장인지 */
   onPickSpots?: (spots: { term: string; nth: number }[]) => void;
-  /** 스캔 쪽에 상자를 새로 그렸을 때 (되돌리기 기록용) */
-  onBoxAdd?: (file: File, pageNo: number, box: ScanBox) => void;
+  /** 스캔 쪽에 상자를 새로 그렸을 때 — spots = 상자 아래 OCR 낱말(그 자리 한 곳만 가린다, OCR 글자가 없으면 빈 배열) */
+  onBoxAdd?: (file: File, pageNo: number, box: ScanBox, spots: { term: string; nth: number }[]) => void;
+  /** 상자의 ×를 눌렀을 때 (상자와 상자로 생긴 마스킹을 같이 지운다) */
+  onBoxRemove?: (file: File, pageNo: number, box: ScanBox) => void;
 }
 
 /** 스캔 애니메이션이 자동으로 넘기는 최대 쪽 수. 그 뒤 쪽은 이전/다음으로 넘겨 본다 */
@@ -70,6 +72,8 @@ interface Page {
   scan: boolean;
   /** docx·hwpx — 쪽 이미지 없이 글자만 보여 주는 '글자 문서' 한 쪽 */
   textDoc?: boolean;
+  /** jpg·png 사진 한 쪽 — 쪽 이미지는 파일 그대로(object URL) */
+  image?: string;
   aspect: number; // height / width
   text: string; // joinTextItems로 이어 붙인 페이지 텍스트
   items: ItemBox[];
@@ -119,6 +123,14 @@ function SideArrow({ side, disabled, onClick }: { side: "left" | "right"; disabl
 
 const NO_FILES: File[] = [];
 const NO_BOXES: ScanBoxes = new Map();
+const NO_OCR = new Map<File, FileOcr>();
+/** EXIF 회전을 적용한 사진 세로/가로 비율 — <img>에 보이는 방향과 같다 */
+async function imageAspect(file: File): Promise<number> {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const aspect = bmp.height / bmp.width;
+  bmp.close();
+  return aspect;
+}
 const clampPct = (v: number) => Math.min(100, Math.max(0, v));
 
 type Draft = { sx: number; sy: number; x: number; y: number };
@@ -153,9 +165,10 @@ function DragLayer({ onBox, children }: { onBox: (b: ScanBox) => void; children:
         setDraft({ sx: x, sy: y, x, y });
       }}
       onPointerMove={(e) => draft && setDraft({ ...draft, ...pointPct(e) })}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
         if (!draft) return;
-        const b = draftBox(draft);
+        // 마지막 pointermove가 아직 그려지지 않았을 수 있다 — 손 뗀 위치로 끝점을 잡는다
+        const b = draftBox({ ...draft, ...pointPct(e) });
         setDraft(null);
         // 클릭만 한 것(아주 작은 상자)은 무시
         if (b.w > 0.5 && b.h > 0.5) onBox(b);
@@ -175,14 +188,15 @@ function DragLayer({ onBox, children }: { onBox: (b: ScanBox) => void; children:
 export default function PdfMaskPreview({
   files,
   scanFiles = NO_FILES,
+  ocrPages = NO_OCR,
   boxes = NO_BOXES,
-  onBoxesChange,
   masks,
   onRunStart,
   onReveal,
   onDone,
   onPickSpots,
   onBoxAdd,
+  onBoxRemove,
 }: PdfMaskPreviewProps) {
   const [pages, setPages] = useState<Page[]>([]);
   const docsRef = useRef<PDFDocumentProxy[]>([]);
@@ -200,6 +214,7 @@ export default function PdfMaskPreview({
     let cancelled = false;
     const docs: PDFDocumentProxy[] = [];
     docsRef.current = docs;
+    const urls: string[] = [];
     setLoading(true);
     setFailed(false);
     setPages([]);
@@ -215,6 +230,16 @@ export default function PdfMaskPreview({
 
         const out: Page[] = [];
         for (const [fi, file] of files.entries()) {
+          const ocr = ocrPages.get(file);
+          if (isOcrImage(file)) {
+            // 사진: 1쪽짜리 스캔. 글자·상자는 업로드 때 읽은 OCR 그대로
+            const aspect = ocr?.[0]?.aspect ?? (await imageAspect(file));
+            if (cancelled) return;
+            const url = URL.createObjectURL(file);
+            urls.push(url);
+            out.push({ file: fi, pageNo: 1, scan: true, image: url, aspect, text: ocr?.[0]?.text ?? "", items: ocr?.[0]?.items ?? [] });
+            continue;
+          }
           if (!isPdfFile(file)) {
             // docx·hwpx: 브라우저에서 글자만 다시 읽는다(서버로 보내지 않음)
             const res = await readFileText(file);
@@ -230,13 +255,16 @@ export default function PdfMaskPreview({
           }
           // files 인덱스에 맞춰 둔다 — 글자 문서 자리는 비어 있다
           docs[fi] = doc;
-          const scan = scanFiles.includes(file);
+          const scanFile = scanFiles.includes(file);
           for (let p = 1; p <= doc.numPages; p++) {
             const page = await doc.getPage(p);
             const viewport = page.getViewport({ scale: RENDER_SCALE });
+            // 스캔본은 모든 쪽, 글자 PDF는 OCR로 읽은 이미지 쪽만 스캔 쪽 — rawText의 쪽 글자와 같은 쪽 글자를 쓴다
+            const op = ocr?.[p - 1];
+            const scan = scanFile || !!op;
             const base = { file: fi, pageNo: p, scan, aspect: viewport.height / viewport.width };
             if (scan) {
-              out.push({ ...base, text: "", items: [] });
+              out.push({ ...base, text: op?.text ?? "", items: op?.items ?? [] });
               continue;
             }
             const tc = await page.getTextContent();
@@ -282,8 +310,9 @@ export default function PdfMaskPreview({
     return () => {
       cancelled = true;
       docs.forEach((d) => void d.destroy());
+      urls.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [files, scanFiles]);
+  }, [files, scanFiles, ocrPages]);
 
   // 스캔 재생 상태
   const [done, setDone] = useState(false);
@@ -293,6 +322,10 @@ export default function PdfMaskPreview({
   // 지금 보는 쪽만 이미지로 그린다 — 다른 쪽으로 넘기면 그 쪽을 새로 그린다
   useEffect(() => {
     const pg = pages[pageIdx];
+    if (pg?.image) {
+      setImg({ idx: pageIdx, src: pg.image });
+      return;
+    }
     const doc = pg && docsRef.current[pg.file];
     if (!doc) return;
     // 이전 쪽 이미지는 바로 버린다 — 새 쪽이 그려질 때까지 빈 쪽 + 로딩 표시
@@ -324,13 +357,6 @@ export default function PdfMaskPreview({
     };
   }, [pages, pageIdx]);
 
-  function setPageBoxes(pg: Page, next: ScanBox[]) {
-    const file = files[pg.file];
-    const m = new Map(boxes);
-    m.set(file, { ...m.get(file), [pg.pageNo]: next });
-    onBoxesChange?.(m);
-  }
-
   // 빔이 각 마스킹을 '지나는 순간'을 계산해, 그 타이밍에 맞춰 목록 체크를 켠다.
   useEffect(() => {
     if (loading || !pages.length) return;
@@ -338,8 +364,8 @@ export default function PdfMaskPreview({
     setPageIdx(0);
     timers.current.forEach(clearTimeout);
     timers.current = [];
-    // 스캔본만 → 자동으로 찾을 것이 없으니 애니메이션 없이 바로 끌어서 가리기
-    if (pages.every((pg) => pg.scan)) {
+    // 글자 없는 스캔본만 → 자동으로 찾을 것이 없으니 애니메이션 없이 바로 끌어서 가리기
+    if (pages.every((pg) => pg.scan && !pg.text)) {
       setDone(true);
       cbRef.current.onDone?.();
       return;
@@ -397,7 +423,11 @@ export default function PdfMaskPreview({
   // 쪽마다 쓸 마스킹 — 그 자리만 가린 것(nth)은 그 쪽에 있을 때만
   const localMasks = useMemo(() => pageMasks(masks, pageTexts), [masks, pageTexts]);
   // 항목마다 마스킹이 걸린 글자 범위 → 검은 칸(그 글자만, 한 항목에 여럿이면 여러 칸)
-  const pageRanges = useMemo(() => pages.map((pg, pi) => itemMaskRanges(pg.items, pg.text, localMasks[pi])), [pages, localMasks]);
+  // 스캔 쪽에는 상자로 만든 직접 마스킹을 칠하지 않는다 — 사용자가 그린 상자가 그 자리를 이미 덮고, 넘기는 글에서만 가리면 된다
+  const pageRanges = useMemo(
+    () => pages.map((pg, pi) => itemMaskRanges(pg.items, pg.text, pg.scan ? localMasks[pi].filter((m) => m.type !== "직접") : localMasks[pi])),
+    [pages, localMasks],
+  );
   const pageMaskIds = useMemo(() => pageRanges.map((p) => p.map((r) => r[0]?.id ?? null)), [pageRanges]);
   // "N곳" = 미리보기에서 가린 활성 마스킹 수(박스 조각 수가 아님) — 목록의 활성 항목 수와 맞춘다
   // 글자 문서 쪽까지 합쳐 전체 문서 기준으로 센다
@@ -411,12 +441,15 @@ export default function PdfMaskPreview({
     if (!pg?.textDoc) return [];
     return lineSegments(pg.text, maskRanges(pg.text, localMasks[pageIdx] ?? []));
   }, [pages, pageIdx, localMasks]);
-  /** 쪽 pi의 글자 범위들 → 그 자리 가리기 (문서 전체에서 몇 번째 등장인지 붙여서) */
-  const pickSpots = (pi: number, runs: [number, number][]) => {
-    const spots = spotTerms(pageTexts[pi], runs).flatMap(({ term, at }) => {
+  /** 쪽 pi의 글자 범위들 → 그 자리 낱말 (문서 전체에서 몇 번째 등장인지 붙여서) */
+  const spotsOf = (pi: number, runs: [number, number][]) =>
+    spotTerms(pageTexts[pi], runs).flatMap(({ term, at }) => {
       const nth = spotNth(term, pageTexts, pi, at);
       return nth === null ? [] : [{ term, nth }];
     });
+  /** 쪽 pi의 글자 범위들 → 그 자리 가리기 */
+  const pickSpots = (pi: number, runs: [number, number][]) => {
+    const spots = spotsOf(pi, runs);
     if (spots.length) onPickSpots?.(spots);
   };
 
@@ -449,7 +482,7 @@ export default function PdfMaskPreview({
                 <path d="m20 6-11 11-5-5" />
               </svg>
             </span>
-            {pages.some((pg) => !pg.scan) ? maskDoneText(maskCount) : "쪽 이미지에서 개인정보를 끌어서 가려 주세요."}
+            {pages.some((pg) => !pg.scan || pg.text) ? maskDoneText(maskCount) : "쪽 이미지에서 개인정보를 끌어서 가려 주세요."}
           </p>
         ) : (
           <p className="inline-flex items-center gap-2 text-[1.1rem] font-extrabold tracking-[-0.02em] text-[#415178]">
@@ -601,15 +634,13 @@ export default function PdfMaskPreview({
                 {/* 스캔 빔 (스캔 중에만) */}
                 {!done && <span aria-hidden className="scan-beam pointer-events-none absolute inset-x-0" />}
 
-                {/* 스캔 쪽: 끌어서 가림 상자를 그린다. 상자의 ×로 지운다 */}
+                {/* 스캔 쪽: 끌어서 가림 상자를 그린다(상자 아래 OCR 낱말은 넘기는 글에서도 그 자리만 가린다). 상자의 ×로 지운다 */}
                 {pg.scan && done && (() => {
-                  const own = boxes.get(files[pg.file])?.[pg.pageNo] ?? [];
+                  // 연결된 마스킹을 목록에서 해제한 상자는 숨긴다
+                  const own = (boxes.get(files[pg.file])?.[pg.pageNo] ?? []).filter((b) => boxShown(b, masks));
                   return (
                     <DragLayer
-                      onBox={(b) => {
-                        setPageBoxes(pg, [...own, b]);
-                        onBoxAdd?.(files[pg.file], pg.pageNo, b);
-                      }}
+                      onBox={(b) => onBoxAdd?.(files[pg.file], pg.pageNo, b, pg.items.length ? spotsOf(pageIdx, boxedRuns(pg.items, pg.text, b, true)) : [])}
                     >
                       {(draft) => [...own, ...(draft ? [draft] : [])].map((b, bi) => (
                         <span
@@ -623,7 +654,7 @@ export default function PdfMaskPreview({
                               type="button"
                               aria-label="가림 지우기"
                               onPointerDown={(e) => e.stopPropagation()}
-                              onClick={() => setPageBoxes(pg, own.filter((_, i) => i !== bi))}
+                              onClick={() => onBoxRemove?.(files[pg.file], pg.pageNo, b)}
                               className="absolute -right-2 -top-2 flex size-5 cursor-pointer items-center justify-center rounded-full bg-white text-[0.8rem] leading-none text-gray-600 shadow ring-1 ring-black/10 hover:text-red-600"
                             >
                               ×

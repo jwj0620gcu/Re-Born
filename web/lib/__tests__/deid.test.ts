@@ -215,6 +215,64 @@ describe("표 머리글 기준 가리기 (#79)", () => {
     expect(originals("성명 | 비고\n이가짜 | 가\n김가상 | 나 | 다\n최가상 | 라", "이름")).toEqual(["이가짜"]);
     expect(originals("성명 | 비고\n\n이가짜 | 가", "이름")).toEqual([]);
   });
+  describe("한·영 병기 가족 표 (표준 신청서 꼴, 가짜 값)", () => {
+    const FAMILY = [
+      "관계 Relationship | 성 명 Full name | | | 생년월일 Date of birth | | 국적 Nationality | | 거주 도시 City of Residence |",
+      "아버지 | 김가짜 | | | 1950. 1. 1. | | | 가상국 | | 가상시 |", // 합친 칸으로 칸 수가 하나 많다
+      "| | | | | | | | | |",
+      "(22쪽 중 제5쪽) | | | |",
+      "어머니 | 박가상 | | | 1952. 2. 2. | | 가상국 | | 가상시 |",
+    ].join("\n");
+
+    it("한·영 병기 머리글, 쪽 표시·빈 칸 줄 너머, 칸 수가 다른 줄에서도 이름·생년월일을 가린다", () => {
+      expect(originals(FAMILY, "이름")).toEqual(["김가짜", "박가상"]);
+      expect(originals(FAMILY, "생년월일")).toEqual(["1950. 1. 1.", "1952. 2. 2."]);
+    });
+    it("쪽 표시 앞에 빈 줄이 하나 껴도 표를 잇는다 (빈 줄만이면 끊는다)", () => {
+      const text = "관계 | 성 명 Full name | 국적 Nationality\n형 | 이가짜 | 가상국\n\n(22쪽 중 제6쪽) | |\n누나 | 최가상 | 가상국";
+      expect(originals(text, "이름")).toEqual(["이가짜", "최가상"]);
+      expect(originals("관계 | 성명\n형 | 이가짜\n\n누나 | 최가상", "이름")).toEqual(["이가짜"]);
+    });
+    it("값이 든 서식 칸('생년월일 Date of birth (…) 날짜')은 머리글이 아니다 — 다음 줄 국적을 가리지 않는다", () => {
+      const text = "1.3 생년월일 Date of birth (yyyy/mm/dd) 1990. 1. 1. | 1.4 성별 Sex\n1.5 국적 Nationality 가상국 | 1.6 종교 Religion";
+      expect(applyMasks(text, detectMasks(text))).toContain("1.5 국적 Nationality 가상국");
+    });
+    it("두 줄 머리글(학력 표 꼴)은 열을 확신할 수 없어 학교·도시를 가리지 않는다", () => {
+      const text = [
+        "학교 이름 Name of School | | 소재지 Location (city) |",
+        "입학년월 From (yyyy/mm) | 졸업년월 To (yyyy/mm) | |",
+        "2000. | 2005. | 가상학교 | 가상시 |",
+      ].join("\n");
+      expect(detectMasks(text)).toEqual([]);
+    });
+    it("관계·국적·도시는 가리지 않는다", () => {
+      const out = applyMasks(FAMILY, detectMasks(FAMILY));
+      for (const v of ["아버지", "어머니", "가상국", "가상시"]) expect(out).toContain(v);
+      expect(out.match(/가상국/g)).toHaveLength(2);
+    });
+    it("영어 라벨만 있는 머리글도 알아본다 (뒤에 말이 붙은 'Name of school'은 아니다)", () => {
+      expect(originals("Relationship | Full name | Address (village, town)\n형 | 이가짜 | 가상시 가상로 1", "이름")).toEqual(["이가짜"]);
+      expect(originals("Relationship | Full name | Address (village, town)\n형 | 이가짜 | 가상시 가상로 1", "주소")).toEqual(["가상시 가상로 1"]);
+      expect(originals("상세 주소 Address (village, …) | 비고\n가상시 가상로 2 | 가", "주소")).toEqual(["가상시 가상로 2"]);
+      expect(detectMasks("학교 Name of school | 기간\n가상학교 | 2000-2005")).toEqual([]);
+    });
+    it("채운 칸 수도 머리글과 다르면 어느 열인지 모르니 가리지 않고 표를 끝낸다", () => {
+      const text = "관계 | 성명 | 생년월일 | 국적\n형 | | 이가짜 | | 1990. 1. 1. | 가상국 | 가\n누나 | 최가상 | 1992. 2. 2. | 가상국";
+      expect(originals(text, "이름")).toEqual([]);
+    });
+    it("표 사이 문장 줄·새 머리글에서 끊긴다", () => {
+      expect(originals("관계 | 성명\n형 | 이가짜\n아래는 다른 내용이다.\n동생 | 최가상", "이름")).toEqual(["이가짜"]);
+      // 새 머리글(라벨 있는 줄)부터는 그 머리글로 — 둘째 열은 이제 주소
+      const two = "관계 | 성명\n형 | 이가짜\n관계 | 주소\n형 | 가상시 가상로 1";
+      expect(originals(two, "이름")).toEqual(["이가짜"]);
+      expect(originals(two, "주소")).toEqual(["가상시 가상로 1"]);
+    });
+  });
+  it("머리글 열의 긴 칸(안내 문단)은 값으로 보지 않는다", () => {
+    const guide = "이 칸에는 신청인 본인의 이름을 여권에 적힌 그대로 적고, 이름이 바뀐 적이 있으면 모두 적습니다.";
+    expect(guide.length).toBeGreaterThan(40);
+    expect(originals(`성명 | 비고\n${guide} | 가\n이가짜 | 나`, "이름")).toEqual(["이가짜"]);
+  });
   it("끝 칸이 비어 '|'로 끝나도 칸 수를 맞추고, 가린 뒤에는 남은 후보가 없다", () => {
     const text = "성 명 | 주소(현재) | 비고\n이가짜 | 인천광역시 가상구 표안로 56 |";
     expect(originals(text, "이름")).toEqual(["이가짜"]);
@@ -397,5 +455,84 @@ describe("고른 자리 한 곳만 가리기 (#81)", () => {
       [{ t: "가나 ", mask: false, at: 0 }, { t: "[가림1]", mask: true, w: 3 }],
       [{ t: "[가림1]", mask: true, w: 3 }],
     ]);
+  });
+});
+
+describe("한·영 병기 결정통지서 서식", () => {
+  // 가짜 서식 — 번호 항목, 라벨 뒤 영어 괄호, 콜론 없음, 다음 줄 값
+  const FORM = [
+    "불인정번호 No. 2099-999",
+    "KIM GAJJA MD 귀하",
+    "1. 성명(Name in Full) 홍길동",
+    "2. 생년월일(Date of Birth) 1990.01.01",
+    "3. 국적(Nationality) 가상국",
+    "4. 대한민국 내 주소(Address in Korea)",
+    "   인천광역시 가상구 가상로 12, B01호 (가상동, 가상빌라)",
+    "5. 국적(Nationality) 파키스탄",
+    "6. 신청일(Date of Application) 2099 년(Year) 12 월(Month) 30 일(Day)",
+    "접수번호 No. 2099-12345",
+  ].join("\n");
+  const all = () => detectMasks(FORM).map((m) => `${m.type}:${m.original}`);
+
+  it("라벨 뒤 영어 괄호를 건너뛰고 같은 줄·다음 줄 값을 가린다", () => {
+    expect(originals(FORM, "이름")).toContain("홍길동");
+    expect(originals(FORM, "생년월일")).toEqual(["1990.01.01"]);
+    expect(originals(FORM, "주소")).toEqual(["인천광역시 가상구 가상로 12, B01호 (가상동, 가상빌라)"]);
+    expect(originals("1. 성명(Name in Full)\nHONG GILDONG\n2. 생년월일(Date of Birth)", "이름")).toEqual(["HONG GILDONG"]);
+  });
+  it("영문 이름 + 귀하·님·씨", () => {
+    expect(originals(FORM, "이름")).toContain("KIM GAJJA MD");
+    expect(originals("Hong Gildong 귀하", "이름")).toEqual(["Hong Gildong"]);
+    expect(originals("Hong Gildong님께", "이름")).toEqual(["Hong Gildong"]);
+    expect(all().filter((s) => s.startsWith("이름:"))).toHaveLength(2);
+  });
+  it("번호 라벨 + No. 값은 사건번호", () => {
+    expect(originals(FORM, "사건번호")).toEqual(["2099-999", "2099-12345"]);
+  });
+  it("신청일·입국일·생년월일 뒤 한·영 병기 날짜만 가린다", () => {
+    expect(originals(FORM, "기타")).toEqual(["2099 년(Year) 12 월(Month) 30 일(Day)"]);
+    expect(originals("입국일 2099 년(Year) 1 월(Month) 2 일(Day)", "기타")).toEqual(["2099 년(Year) 1 월(Month) 2 일(Day)"]);
+    expect(originals("생년월일(Date of Birth)\n1990 년(Year) 01 월(Month) 01 일(Day)", "생년월일")).toEqual(["1990 년(Year) 01 월(Month) 01 일(Day)"]);
+    expect(detectMasks("결정일 2099 년(Year) 12 월(Month) 31 일(Day)")).toEqual([]);
+    // 표준 신청서 꼴: 대괄호 영어 라벨 안 형식 괄호, 괄호 없는 영어 라벨 + 형식 괄호
+    expect(originals("생년월일[Date of Birth(YY-MM-DD)] : 1990-1-2", "생년월일")).toEqual(["1990-1-2"]);
+    expect(originals("1.3 생년월일 Date of birth (yyyy/mm/dd) 1990. 1. 2. | 1.4 성별", "생년월일")).toEqual(["1990. 1. 2"]);
+  });
+  it("OCR이 한글 라벨·No.·년월일을 망가뜨려도 영어 괄호로 찾는다", () => {
+    // 실제 스캔 OCR에서 본 망가짐 꼴을 가짜 값으로
+    const ocr = [
+      "불인정번호40. 2099-999",
+      "1, M9 (Name in Ful!) 홍, 길동",
+      "3. #9 (Nationality) PAKISTAN",
+      "4, 대한민국 내 A (Address in Korea)",
+      "인 천 광역시 가상구 가상로 12, B01호 (가상동, 가 상 빌라)",
+      "6, 가 가 (2ate of Application for Recognition of Refugee status)",
+      "2099 “(Year) 12 B (Month) 30 일 (123)",
+    ].join("\n");
+    const ms = detectMasks(ocr).map((m) => `${m.type}:${m.original}`);
+    expect(ms).toEqual(
+      expect.arrayContaining([
+        "사건번호:2099-999",
+        "이름:홍, 길동",
+        "주소:인 천 광역시 가상구 가상로 12, B01호 (가상동, 가 상 빌라)",
+        "기타:2099 “(Year) 12 B (Month) 30 일 (123)",
+      ]),
+    );
+    expect(applyMasks(ocr, detectMasks(ocr))).toContain("(Nationality) PAKISTAN");
+    expect(detectMasks("등록번호 : 123-45-67890").map((m) => m.type)).toEqual(["사업자번호"]);
+  });
+  it("외국 고소·접수 번호(숫자/숫자)는 사건번호", () => {
+    expect(originals("고소번호 1234/2099 접수", "사건번호")).toEqual(["1234/2099"]);
+    expect(originals("접수번호: 12/99", "사건번호")).toEqual(["12/99"]);
+  });
+  it("넓힌 규칙이 일반 문장은 가리지 않는다", () => {
+    for (const s of ["번호 12. 다음 항목", "등록 번호 순서대로", "(Name of the organization)는 기관 이름이다", "주소를 옮겼다", "여권을 잃어버렸다", "번호 3/4쪽 참고"])
+      expect(detectMasks(s), s).toEqual([]);
+  });
+  it("국적 값은 가리지 않는다", () => {
+    const out = applyMasks(FORM, detectMasks(FORM));
+    expect(out).toContain("3. 국적(Nationality) 가상국");
+    expect(out).toContain("5. 국적(Nationality) 파키스탄");
+    expect(all().some((s) => /가상국|파키스탄/.test(s))).toBe(false);
   });
 });

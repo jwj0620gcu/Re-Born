@@ -35,3 +35,8 @@ web/node_modules/
 web/.next/
 web/out/
 *.tsbuildinfo
+
+# OCR worker·코어 (scripts/copy-ocr.mjs가 node_modules에서 복사)
+web/public/ocr/worker.min.js
+web/public/ocr/worker.min.js.LICENSE.txt
+web/public/ocr/core/
