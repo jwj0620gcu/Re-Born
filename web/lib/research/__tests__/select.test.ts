@@ -47,6 +47,24 @@ describe("카드 게이트 (⑪)", () => {
     expect(cards[0].paraIds).toEqual([3, 4]);
   });
 
+  it("핵심 문장은 선택한 문단의 실제 원문·번역에서 표시 범위만 찾는다", () => {
+    const text = "The report covers the province.[17] Detainees were held without charge.";
+    const doc = { ...DOC, paragraphs: DOC.paragraphs.map(p => p.paraId === 4 ? { ...p, text } : p) };
+    const translated = "보고서는 해당 주를 다루었다.[17] 피구금자는 기소 없이 구금되었다.";
+    const selection = sel({ para_ids: [4, 3], translation: [translated, "번역3"] });
+    const build = (highlight: typeof selection.highlight) =>
+      buildCards(doc, [3, 4, 5], { meta: doc.meta, selections: [{ ...selection, highlight }] }, ["1"], ctx).cards[0];
+    const card = build({ para_id: 4, original_sentence: 2, translation_sentence: 2 });
+    const mark = card.highlight!;
+    expect(mark.paraId).toBe(4);
+    expect(card.original[1].text).toBe(text);
+    expect(card.translation[1]).toBe(translated);
+    expect(text.slice(mark.original.start, mark.original.end)).toBe("Detainees were held without charge.");
+    expect(translated.slice(mark.translation.start, mark.translation.end)).toBe("피구금자는 기소 없이 구금되었다.");
+    expect(build({ para_id: 5, original_sentence: 1, translation_sentence: 1 }).highlight).toBeUndefined();
+    expect(build({ para_id: 4, original_sentence: 2, translation_sentence: 3 }).highlight).toBeUndefined();
+  });
+
   it("원문과 같은 숫자 각주는 보존하고 자리표시자와 다른 문단 각주는 거른다", () => {
     const doc = { ...DOC, paragraphs: DOC.paragraphs.map((p) =>
       p.paraId === 3 ? { ...p, text: p.text + " [193]" } : p) };

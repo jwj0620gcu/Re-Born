@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
-import type { EvidenceCard as Card } from "@/lib/research/types";
+import type { EvidenceCard as Card, TextRange } from "@/lib/research/types";
 
 export type Judgment = "equivalent" | "partial" | "irrelevant";
 export const JUDGMENT_LABEL: Record<Judgment, string> = { equivalent: "동등", partial: "부분", irrelevant: "무관" };
@@ -28,6 +28,19 @@ const READING_MODES = [
   { id: "original", label: "원문만" },
   { id: "translated", label: "번역만" },
 ] as const;
+
+function markSentence(text: string, range: TextRange | undefined) {
+  if (!range) return text;
+  const { start, end } = range;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > text.length) return text;
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark className="box-decoration-clone rounded-[2px] bg-yellow-200 font-semibold text-inherit">{text.slice(start, end)}</mark>
+      {text.slice(end)}
+    </>
+  );
+}
 
 export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
   card: Card;
@@ -80,6 +93,7 @@ export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
           {card.original.map((original, index) => {
             const showLabel = index === 0 || mode === "paired";
             const labelClass = `mb-2 text-xs font-bold text-gray-700${index > 0 ? " @min-[38rem]:hidden" : ""}`;
+            const highlight = card.highlight?.paraId === original.paraId ? card.highlight : undefined;
             return (
               <li key={original.paraId}>
                 {original.fragment && (
@@ -88,11 +102,11 @@ export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
                 <div className={mode === "paired" ? "grid @min-[38rem]:grid-cols-2 @min-[38rem]:divide-x @min-[38rem]:divide-gray-200" : ""}>
                   {mode !== "translated" && <div className="min-w-0 px-4 py-3 sm:px-5">
                     {showLabel && <p className={labelClass}>원문</p>}
-                    <p className="text-base leading-[1.8] text-gray-900 [overflow-wrap:anywhere]">{original.text}</p>
+                    <p className="text-base leading-[1.8] text-gray-900 [overflow-wrap:anywhere]">{markSentence(original.text, highlight?.original)}</p>
                   </div>}
                   {mode !== "original" && <div className="min-w-0 bg-secondary-50/35 px-4 py-3 sm:px-5">
                     {showLabel && <p className={labelClass}>국문 번역 · 초벌</p>}
-                    <p lang="ko" className="break-keep text-base leading-[1.8] text-gray-900 [overflow-wrap:anywhere]">{card.translation[index]}</p>
+                    <p lang="ko" className="break-keep text-base leading-[1.8] text-gray-900 [overflow-wrap:anywhere]">{markSentence(card.translation[index], highlight?.translation)}</p>
                   </div>}
                 </div>
               </li>
