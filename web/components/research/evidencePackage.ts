@@ -14,7 +14,7 @@ export interface PackageItem {
   card: EvidenceCard;
   /** 화면에 보이는 쟁점 번호·문장 (마스킹본) */
   issueLabel: string;
-  judgment: Judgment | null;
+  judgment?: Judgment | null;
 }
 
 function block({ card: c, issueLabel, judgment }: PackageItem, no: number | string) {
@@ -31,7 +31,7 @@ function block({ card: c, issueLabel, judgment }: PackageItem, no: number | stri
     `확인 수준: ${c.readLevel}`,
     `쟁점 타당성(추정): ${c.pct}% (${c.parts.map((p) => `${p.label} ${p.points}/${p.max}`).join(", ")})`,
     `근거 방향: ${c.assessment.stance === "limits" ? "불리·한정" : "지지"}`,
-    `변호사 판정: ${judgment ? JUDGMENT_LABEL[judgment] : "미판정"}`,
+    ...(judgment === undefined ? [] : [`변호사 판정: ${judgment ? JUDGMENT_LABEL[judgment] : "미판정"}`]),
     "",
     "원문 발췌 (원본에서 도구가 추출)",
     ...c.original.map((o) => `#${o.paraId}${o.page ? ` p.${o.page}` : ""}\n${o.text}`),
