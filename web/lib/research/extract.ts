@@ -4,7 +4,7 @@
  * HTML: 블록 태그 경계로 나눈다(coi.py v2 _BlockText와 같은 방식). 내비·머리·꼬리·스크립트는 버린다.
  * PDF : pdf.js 글자 조각을 줄 → 문단으로 묶는다.
  *   - 쪽 위·아래 7% 여백의 짧은 줄(머리말·꼬리말·쪽 번호)은 버린다 (coi.py와 같은 기준)
- *   - 줄 간격이 본문 줄 간격보다 크게 벌어지면 문단을 나눈다
+ *   - 큰 줄 간격으로 문단을 나누고, 문장 경계에서는 좁은 문단 여백도 인식한다
  *   - 본문보다 작은 글자 블록은 각주로 표시한다
  *   - 문장이 끝나지 않은 채 쪽이 넘어가고 다음 쪽 첫 문단이 소문자로 시작하면 한 문단으로 잇는다(쪽 걸침)
  *   - 줄 끝 하이픈 분철(exam-\nple)은 붙인다
@@ -39,6 +39,8 @@ function skipByClass(tag: string, cls: string | undefined): boolean {
 }
 
 const SENTENCE_END = /[.!?:;)\]"”’»]$/;
+const FULL_SENTENCE_END = /[.!?](?:["”’»)]|\s*\[\d{1,4}\])*$/;
+const SENTENCE_START = /^["“‘«(]*\p{Lu}/u;
 // 소프트 하이픈·폭 없는 공백(U+200B~U+200D, BOM)은 지운다 — 보이지 않는 문자라 인용·검색을 방해한다
 const norm = (s: string) => s.replace(/[\u00ad\u200b-\u200d\ufeff]/g, "").replace(/\s+/g, " ").trim();
 
@@ -178,23 +180,25 @@ function linesOf(page: PdfPage): Line[] {
     }));
   // 위에서 아래(y 큰 것부터), 같은 줄은 왼쪽부터
   items.sort((a, b) => (Math.abs(b.y - a.y) > 2 ? b.y - a.y : a.x - b.x));
-  const lines: { y: number; x: number; sizes: number[]; parts: { x: number; w: number; s: string; size: number }[] }[] = [];
+  const lines: { y: number; x: number; parts: { x: number; y: number; w: number; s: string; size: number }[] }[] = [];
   for (const it of items) {
     const tol = Math.max(2, it.size * 0.4);
     const line = lines.find((l) => Math.abs(l.y - it.y) <= tol);
+    const part = { x: it.x, y: it.y, w: it.width, s: it.str, size: it.size };
     if (line) {
-      line.parts.push({ x: it.x, w: it.width, s: it.str, size: it.size });
-      line.sizes.push(it.size);
+      line.parts.push(part);
       line.x = Math.min(line.x, it.x);
     } else {
-      lines.push({ y: it.y, x: it.x, sizes: [it.size], parts: [{ x: it.x, w: it.width, s: it.str, size: it.size }] });
+      lines.push({ y: it.y, x: it.x, parts: [part] });
     }
   }
-  lines.sort((a, b) => b.y - a.y);
   return lines.map((l) => {
     l.parts.sort((a, b) => a.x - b.x);
     // 줄의 본문 글자 크기: 가장 긴 조각들의 크기 (위첨자 숫자에 끌려가지 않게 글자 수로 가중)
     const bodySize = median(l.parts.flatMap((p) => Array(Math.min(50, p.s.length)).fill(p.size)));
+    // 먼저 들어온 조각이 위첨자일 수 있으므로 문단 간격도 본문 글자의 기준선으로 잰다.
+    const baseline = median(l.parts.filter(p => p.size >= bodySize * 0.8)
+      .flatMap(p => Array(Math.min(50, p.s.length)).fill(p.y)));
     let text = "";
     let prevEnd: number | null = null;
     for (const p of l.parts) {
@@ -206,8 +210,8 @@ function linesOf(page: PdfPage): Line[] {
       text += (needsSpace ? " " : "") + piece;
       prevEnd = p.x + p.w;
     }
-    return { y: l.y, x: l.x, size: median(l.sizes), text: norm(text) };
-  });
+    return { y: baseline, x: l.x, size: bodySize, text: norm(text) };
+  }).sort((a, b) => b.y - a.y);
 }
 
 /** 줄을 문단으로 이을 때: 하이픈 분철은 붙이고, 아니면 띄어 쓴다 */
@@ -272,11 +276,13 @@ export function pdfParagraphs(pages: PdfPage[]): Paragraph[] {
       const gap = cur.lastY - l.y;
       const sizeJump = Math.abs(l.size - median(cur.sizes)) > Math.max(1, median(cur.sizes) * 0.15);
       const bigGap = gap > lineGap * 1.45;
+      // 촘촘한 편집의 문단 여백은 일반 줄 간격보다 조금만 크다. 문장이 끝나고 새 문장이 시작할 때만 적용한다.
+      const sentenceGap = gap > lineGap * 1.3 && FULL_SENTENCE_END.test(cur.text) && SENTENCE_START.test(l.text);
       // 들여쓰기로 시작하는 새 문단 (이전 줄이 문장으로 끝났고 이번 줄이 오른쪽으로 들어감)
       const indent = l.x - cur.lastX > (bodySize || 10) * 1.2 && SENTENCE_END.test(cur.text);
       // 글머리표 항목
       const bullet = /^([•●▪◦‣\-–]|\(?[0-9ivx]{1,4}[.)])\s/.test(l.text) && SENTENCE_END.test(cur.text);
-      if (bigGap || sizeJump || indent || bullet || gap < 0) {
+      if (bigGap || sentenceGap || sizeJump || indent || bullet || gap < 0) {
         push();
         cur = { text: l.text, sizes: [l.size], lastY: l.y, lastX: l.x };
       } else {
