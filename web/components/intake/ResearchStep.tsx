@@ -142,20 +142,18 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           <span aria-hidden="true" className="mr-2">←</span>쟁점 확정으로
         </button>
 
-        <header>
+        <header className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:gap-x-7">
           <h1 id="workspace-title" className="break-keep text-2xl font-bold leading-tight tracking-tight text-gray-900 sm:text-3xl">출신국정보 조사</h1>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm leading-relaxed text-gray-700">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
             {input.country.split(/\s*·\s*/).map((country, index) => {
               const code = countryFlagCode(country);
               return (
-                <span key={`${index}:${country}`} className="inline-flex items-center gap-2 font-semibold text-gray-800">
-                  {code && <span aria-hidden="true" className={`fi fi-${code} shrink-0 rounded-[2px] text-lg ring-1 ring-gray-200`} />}
-                  {country}
+                <span key={`${index}:${country}`} className="inline-flex min-w-0 items-center gap-2.5 text-xl font-bold leading-tight tracking-tight text-gray-900 sm:text-2xl">
+                  {code && <span aria-hidden="true" className={`fi fi-${code} shrink-0 rounded-sm text-2xl ring-1 ring-gray-200 sm:text-3xl`} />}
+                  <span className="break-keep [overflow-wrap:anywhere]">{country}</span>
                 </span>
               );
             })}
-            <span aria-hidden="true">·</span>
-            <span>{[input.region, input.period ? `${input.period}년` : null, `쟁점 ${input.issues.length}개`].filter(Boolean).join(" · ")}</span>
           </div>
         </header>
 

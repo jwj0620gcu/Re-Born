@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { extractParagraphs, htmlParagraphs, looksLikeErrorPage } from "../extract";
+import { extractParagraphs, htmlParagraphs, looksLikeErrorPage, pdfParagraphs } from "../extract";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(path.join(__dirname, "fixtures", name)));
 
@@ -93,6 +93,25 @@ describe("HTML 추출", () => {
 });
 
 describe("PDF 같은 쪽 끊김", () => {
+  it("좁은 문단 여백은 살리고 같은 간격의 문장 중간과 일반 줄바꿈은 잇는다", () => {
+    const lines = [
+      [740, "This is the first line of an extract from a public report."],
+      [726.6, "The same paragraph ends on this normally spaced line."],
+      [707.2, "The next paragraph begins after a small increase in spacing."],
+      [693.8, "It describes information collected by several organisations"],
+      [674.4, "Including interviews with observers throughout the region."],
+      [661, "These ordinary lines are kept in the same paragraph."],
+    ] as const;
+    const paragraphs = pdfParagraphs([{
+      number: 1, width: 595, height: 842,
+      items: lines.map(([y, str]) => ({ str, transform: [11, 0, 0, 11, 72, y], width: 300, height: 11 })),
+    }]);
+    expect(paragraphs.map(p => p.text)).toEqual([
+      lines.slice(0, 2).map(([, text]) => text).join(" "),
+      lines.slice(2).map(([, text]) => text).join(" "),
+    ]);
+  });
+
   it("문장 중간에 끊긴 블록은 잇고, 대문자로 시작하는 새 문단은 나눈다", async () => {
     const { paragraphs } = await extractParagraphs(fixture("split.pdf"), "pdf");
     expect(paragraphs.map((p) => p.text)).toEqual([
@@ -103,6 +122,26 @@ describe("PDF 같은 쪽 끊김", () => {
 });
 
 describe("PDF 위첨자 각주 번호", () => {
+  it("한 줄에 위첨자 각주가 여러 개 있어도 이어지는 본문을 나누지 않는다", () => {
+    const items = [
+      [72, 740, 11, "A number of people interviewed for the report had completed"],
+      [72, 726.6, 11, "a residence period."],
+      [181, 730.6, 7, "465"],
+      [201, 726.6, 11, "Some travelled elsewhere for work."],
+      [395, 730.6, 7, "466"],
+      [72, 707.2, 11, "The next paragraph describes an unrelated situation."],
+      [72, 693.8, 11, "It continues with additional context from the same report."],
+    ] as const;
+    const paragraphs = pdfParagraphs([{
+      number: 1, width: 595, height: 842,
+      items: items.map(([x, y, size, str]) => ({ str, transform: [size, 0, 0, size, x, y], width: str.length * 4, height: size })),
+    }]);
+    expect(paragraphs.map(p => p.text)).toEqual([
+      "A number of people interviewed for the report had completed a residence period.[465] Some travelled elsewhere for work.[466]",
+      "The next paragraph describes an unrelated situation. It continues with additional context from the same report.",
+    ]);
+  });
+
   it("단어에 붙지 않게 [번호]로 적는다", async () => {
     const { paragraphs } = await extractParagraphs(fixture("superscript.pdf"), "pdf");
     expect(paragraphs.map((p) => p.text)).toEqual(["Most converts meet in house-churches in Iran[830] including ethnic Armenian Christians."]);

@@ -78,6 +78,8 @@ export interface ScorePart {
   max: number;
 }
 
+export type TextRange = { start: number; end: number };
+
 /** ⑪ 근거 카드 — 게이트를 통과한 것만 만든다 */
 export interface EvidenceCard {
   id: string;
@@ -95,6 +97,8 @@ export interface EvidenceCard {
   original: { paraId: number; page: number | null; pageEnd: number | null; text: string; fragment: boolean }[];
   /** 문단별 국문 번역(기계 초벌). original과 길이가 같다 */
   translation: string[];
+  /** 표시 전용. 원문과 번역을 바꾸지 않고 문장 범위만 지정한다. */
+  highlight?: { paraId: number; original: TextRange; translation: TextRange };
   relevance: string;
   limits: string;
   assessment: Assessment;

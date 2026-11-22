@@ -24,8 +24,9 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
           const matches = documents.filter(row => row.issueIds.includes(issue.id));
           return (
             <section key={issue.id} aria-labelledby={`document-issue-${issue.id}`} className="px-4 py-3 sm:px-6">
-              <h3 id={`document-issue-${issue.id}`} className="break-keep text-sm font-bold leading-relaxed text-gray-900">
-                <span className="mr-2 text-secondary-800">쟁점 {issue.id}</span>{issue.text}
+              <h3 id={`document-issue-${issue.id}`} className="flex items-start gap-2.5 text-base font-bold leading-snug text-black">
+                <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary-50 px-2 py-0.5 text-xs leading-5 text-secondary-800">쟁점 {issue.id}</span>
+                <span className="min-w-0 break-keep [overflow-wrap:anywhere]">{issue.text}</span>
               </h3>
               {matches.length === 0 ? (
                 <p className="mt-2 text-sm text-gray-600">{running ? "자료를 찾으면 여기에 표시됩니다." : "이 쟁점에서 찾은 문서가 없습니다."}</p>

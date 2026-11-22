@@ -13,7 +13,7 @@ import { cosine, embed, structured, type LlmConfig } from "./openai";
 import { sourceLinks } from "./links";
 import { invalidAssessmentKeys, validity } from "./score";
 import { AGGREGATORS, coveredYearFromUrl, domainMatches, domainOf, periodYears, publisherForUrl, tierForUrl } from "./sources";
-import type { Assessment, CollectedDoc, DocMeta, EvidenceCard, Paragraph } from "./types";
+import type { Assessment, CollectedDoc, DocMeta, EvidenceCard, Paragraph, TextRange } from "./types";
 
 /** 의미검색 순위에 넣을 문단: 소제목·아주 짧은 조각은 빼되, 인용 후보 문맥으로는 보여 준다 */
 const MIN_RANK_CHARS = 60;
@@ -24,6 +24,17 @@ const MAX_SHOWN = 60;
 const HEAD_PARAS = 6;
 const CONTEXT_BATCH_LIMIT = HEAD_PARAS + CONTEXT_PER_ISSUE * 3;
 const MAX_PARAS_PER_CARD = 8;
+const ORIGINAL_SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
+const KOREAN_SENTENCES = new Intl.Segmenter("ko", { granularity: "sentence" });
+
+function sentenceRanges(text: string, segmenter: Intl.Segmenter): TextRange[] {
+  // [123] 각주를 문장 시작으로 오인하지 않도록 경계를 찾을 때만 같은 길이의 공백으로 본다.
+  const forSegmentation = text.replace(/\[\d{1,4}\]/g, marker => " ".repeat(marker.length));
+  return Array.from(segmenter.segment(forSegmentation), ({ segment, index }) => ({
+    start: index + segment.length - segment.trimStart().length,
+    end: index + segment.trimEnd().length,
+  })).filter(({ start, end }) => start < end);
+}
 
 /** 판정·임베딩에 넘기는 쟁점. 쟁점 원문(한국어 사건 문장)은 외부로 보내지 않으려고 영문 명제만 둔다. */
 export interface IssueQuery {
@@ -130,11 +141,21 @@ const SELECT_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["issue_id", "para_ids", "translation", "relevance", "limits", "protection_outcome", "assessment"],
+        required: ["issue_id", "para_ids", "translation", "highlight", "relevance", "limits", "protection_outcome", "assessment"],
         properties: {
           issue_id: { type: "string" },
           para_ids: { type: "array", items: { type: "integer" } },
           translation: { type: "array", items: { type: "string" } },
+          highlight: {
+            type: ["object", "null"],
+            additionalProperties: false,
+            required: ["para_id", "original_sentence", "translation_sentence"],
+            properties: {
+              para_id: { type: "integer" },
+              original_sentence: { type: "integer" },
+              translation_sentence: { type: "integer" },
+            },
+          },
           relevance: { type: "string" },
           limits: { type: "string" },
           protection_outcome: { type: "string", enum: PROTECTION_OUTCOMES },
@@ -159,8 +180,9 @@ const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국�
  - 위험을 줄이거나 진술과 충돌하는 문단도 고르고 stance=limits로 둔다.
  - 지역 한정 문단보다 전국 단위 양상 서술을 우선한다.
  - translation: 고른 문단마다 1:1 국문 번역(평어체 "~하였다", "~이다"). 고유명사는 첫 등장 시 로마자 병기, 예: 켐 소카(Kem Sokha). 문단 수와 번역 수가 같아야 한다. 요약·생략 금지.
- - relevance: 이 문단이 쟁점의 어떤 조건(시기·지역·집단·위험 유형)에 맞는지 한두 문장.
- - limits: 맞지 않거나 추가 확인이 필요한 조건(시기 차이, 지도부 사례만 있음, 지역 다름 등). 일치 항목을 반복하지 않는다. 없으면 "특이 한계 없음 — 원문 맥락 확인 필요"처럼 쓴다.
+ - highlight: 쟁점과 가장 직접적으로 관련된 문장 한 개를 고른다. para_id는 선택한 문단 번호, original_sentence는 그 문단의 [S숫자], translation_sentence는 같은 문단의 국문 번역에서 대응하는 문장 순서(1부터)다. 번역에 [S숫자] 표지를 옮기지 않는다. 문장이 잘렸거나 명확히 대응하지 않으면 null. 숫자만 지정한다.
+ - relevance: 이 자료에서 쟁점과 관련해 무엇을 확인할 수 있는지 해요체로 한두 문장. "자료를 제시해요" 대신 자료에 적힌 사실과 출처의 진술을 구분해 구체적으로 쓴다.
+ - limits: 인용 전에 확인할 점이나 적용 범위의 한계를 해요체로 쓴다. 일치 항목을 반복하지 않는다. 뚜렷한 한계가 없다면 "인용하기 전에 원문 맥락을 확인해 주세요."처럼 쓴다. relevance와 limits에만 해요체를 쓴다.
  - assessment는 범주만 고른다. 애매하면 낮은 쪽을 고른다. 높게 매겨 점수를 올리지 않는다.
    issue_fit: direct(쟁점 명제에 바로 답함) / partial(일부 요소만) / background(일반 정황) / none
    신고 뒤 실제 보호 여부가 쟁점일 때는 보호 조치 제공·거부, 피해자 안전이나 재피해 결과가 선택한 문단에 명시되어야 직접 근거다.
@@ -181,6 +203,7 @@ interface RawSelection {
   issue_id: string;
   para_ids: number[];
   translation: string[];
+  highlight?: { para_id: number; original_sentence: number; translation_sentence: number };
   relevance: string;
   limits: string;
   protection_outcome?: string;
@@ -196,6 +219,15 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 const strOrNull = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+const positiveInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+
+function parseHighlight(v: unknown): RawSelection["highlight"] {
+  if (!isRecord(v)) return;
+  const { para_id, original_sentence, translation_sentence } = v;
+  if (positiveInt(para_id) && positiveInt(original_sentence) && positiveInt(translation_sentence)) {
+    return { para_id, original_sentence, translation_sentence };
+  }
+}
 
 export function parseJudgement(v: unknown): RawJudgement | null {
   if (!isRecord(v) || !isRecord(v.meta) || !Array.isArray(v.selections)) return null;
@@ -207,6 +239,7 @@ export function parseJudgement(v: unknown): RawJudgement | null {
       issue_id: s.issue_id,
       para_ids: s.para_ids.filter((x): x is number => Number.isInteger(x)),
       translation: s.translation.filter((x): x is string => typeof x === "string"),
+      highlight: parseHighlight(s.highlight),
       relevance: typeof s.relevance === "string" ? s.relevance : "",
       limits: typeof s.limits === "string" ? s.limits : "",
       protection_outcome: typeof s.protection_outcome === "string" ? s.protection_outcome : undefined,
@@ -231,7 +264,10 @@ export async function judgeDocument(
     const p = byId.get(id)!;
     const where = p.page ? ` p.${p.page}${p.pageEnd && p.pageEnd !== p.page ? `-${p.pageEnd}` : ""}` : "";
     const tag = p.heading ? " [소제목]" : p.footnote ? " [각주]" : "";
-    return `#${id}${where}${tag}\n${p.text}`;
+    const ranges = sentenceRanges(p.text, ORIGINAL_SENTENCES);
+    const numbered = p.text.slice(0, ranges[0]?.start ?? p.text.length) + ranges
+      .map(({ start }, index) => `[S${index + 1}] ${p.text.slice(start, ranges[index + 1]?.start)}`).join("");
+    return `#${id}${where}${tag}\n${numbered}`;
   });
   const input = [
     `문서 URL: ${doc.finalUrl}`,
@@ -400,6 +436,7 @@ export function buildCards(
     // 원문 순서대로 정렬 (번역도 같은 순서로)
     const order = ids.map((id, i) => ({ id, t: s.translation[i] })).sort((a, b) => a.id - b.id);
     const paras = order.map((o) => byId.get(o.id)!) as Paragraph[];
+    const translations = order.map((o) => o.t.trim());
     if (paras.every((p) => p.heading)) return void rejected.push(`${label}: 소제목만 선택`);
     const a = s.assessment as unknown as Assessment;
     if (a.issue_fit === "none") return void rejected.push(`${label}: 쟁점과 무관(none)`);
@@ -424,6 +461,7 @@ export function buildCards(
     }
     const { pct, parts } = validity(assessment, shown.length, doc.paragraphs.length);
     const readPct = Math.round((shown.length * 100) / Math.max(1, doc.paragraphs.length));
+    const highlight = resolveHighlight(s.highlight, paras, translations);
     cards.push({
       id: `${doc.docId}:${s.issue_id}:${order.map((o) => o.id).join("-")}`,
       issueId: s.issue_id,
@@ -437,9 +475,10 @@ export function buildCards(
       meta: doc.meta,
       paraIds: order.map((o) => o.id),
       original: paras.map((p) => ({ paraId: p.paraId, page: p.page, pageEnd: p.pageEnd, text: p.text, fragment: p.fragment })),
-      translation: order.map((o) => o.t.trim()),
+      translation: translations,
+      ...(highlight && { highlight }),
       relevance: s.relevance.trim(),
-      limits: [s.limits.trim(), doc.publicCopy ? "원 발행처 대신 공식 아카이브 게재본을 수집함." : ""].filter(Boolean).join(" "),
+      limits: [s.limits.trim(), doc.publicCopy ? "원 발행처 대신 공식 아카이브에 실린 사본을 확인했어요." : ""].filter(Boolean).join(" "),
       assessment,
       pct,
       parts,
@@ -448,6 +487,21 @@ export function buildCards(
     });
   });
   return { cards, rejected };
+}
+
+function resolveHighlight(
+  choice: RawSelection["highlight"],
+  paragraphs: readonly Paragraph[],
+  translations: readonly string[],
+): EvidenceCard["highlight"] {
+  if (!choice) return;
+  const index = paragraphs.findIndex(p => p.paraId === choice.para_id);
+  const paragraph = paragraphs[index];
+  if (!paragraph || paragraph.heading || paragraph.footnote) return;
+  const original = sentenceRanges(paragraph.text, ORIGINAL_SENTENCES)[choice.original_sentence - 1];
+  const translation = sentenceRanges(translations[index], KOREAN_SENTENCES)[choice.translation_sentence - 1];
+  if (!original || !translation || (paragraph.fragment && original.end === paragraph.text.length)) return;
+  return { paraId: paragraph.paraId, original, translation };
 }
 
 /** 3.I4 쟁점 안에서 같은 원문을 다른 URL로 받은 카드(게재본 등)를 하나로: 원 발행처 쪽을 남긴다 */
