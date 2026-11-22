@@ -1,155 +1,139 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { orderForReview } from "@/lib/research/score";
-import type { EvidenceCard as Card, IssueSupport } from "@/lib/research/types";
-import EvidenceCard, { locationText, type Judgment } from "./EvidenceCard";
+import type { EvidenceCard as Card } from "@/lib/research/types";
+import EvidenceCard, { locationText } from "./EvidenceCard";
 
-const FILTERS = [
-  { id: "all", label: "모든 근거" },
-  { id: "direct", label: "직접 근거" },
-  { id: "limits", label: "불리·제한" },
-  { id: "unreviewed", label: "미판정" },
-  { id: "adopted", label: "채택한 근거" },
-] as const;
-type Filter = (typeof FILTERS)[number]["id"];
-type Sort = "review" | "pct" | "found";
-
-const SELECT = "rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-700 focus-visible:outline-2 focus-visible:outline-brand-blue";
-/** 한 번에 그리는 카드 수 — 원문·번역이 길어서 나눠 보여 준다 */
-const STEP = 10;
-
-/** 근거 문단 목록(예전 디자인): 필터 줄 아래로 카드를 차례로 쌓는다. 조사 중에는 맨 위에 "찾는 중" 자리를 둔다. */
 export default function EvidenceReview({
-  cards, issues, support, source, running, adopted, judgments, onClearSource, onToggle, onJudge,
+  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onExport,
 }: {
   cards: Card[];
   issues: { id: string; text: string }[];
-  support: IssueSupport[];
-  source: { docId: string; title: string } | null;
+  source: { docId: string; title: string; issueId: string } | null;
   running: boolean;
   adopted: ReadonlySet<string>;
-  judgments: Readonly<Partial<Record<string, Judgment>>>;
+  adoptedCount: number;
   onClearSource: () => void;
   onToggle: (id: string) => void;
-  onJudge: (id: string, judgment: Judgment | null) => void;
+  onExport: () => void;
 }) {
-  const [issue, setIssue] = useState("all");
-  const [filter, setFilter] = useState<Filter>("all");
-  const [sort, setSort] = useState<Sort>("review");
+  const adoptedCountId = useId();
+  const [issue, setIssue] = useState(source?.issueId ?? "all");
+  const [adoptedOnly, setAdoptedOnly] = useState(false);
   const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(STEP);
+  const [selection, setSelection] = useState<{ id: string; identity: string } | null>(null);
 
-  /** 찾은 순서 번호(1부터) — 정렬을 바꿔도 같은 카드는 같은 번호 */
-  const order = useMemo(() => new Map(cards.map((card, i) => [card.id, i + 1])), [cards]);
-
-  const scoped = useMemo(() => {
+  const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return cards.filter(card => {
+    return orderForReview(cards.filter(card => {
+      if (adoptedOnly && !adopted.has(card.id)) return false;
       if (source && card.docId !== source.docId) return false;
       if (issue !== "all" && card.issueId !== issue) return false;
       if (!term) return true;
       const fields = [card.meta.title, card.meta.publisher, locationText(card), ...card.original.map(p => p.text), ...card.translation];
       return fields.some(field => field?.toLowerCase().includes(term));
-    });
-  }, [cards, source, issue, query]);
-  const counts = useMemo(() => scoped.reduce((result, card) => {
-    result.all += 1;
-    if (card.assessment.issue_fit === "direct") result.direct += 1;
-    if (card.assessment.stance === "limits") result.limits += 1;
-    if (!judgments[card.id]) result.unreviewed += 1;
-    if (adopted.has(card.id)) result.adopted += 1;
-    return result;
-  }, { all: 0, direct: 0, limits: 0, unreviewed: 0, adopted: 0 }), [scoped, adopted, judgments]);
+    }));
+  }, [cards, source, issue, query, adoptedOnly, adopted]);
 
-  const visible = useMemo(() => {
-    const list = scoped.filter(card => {
-      switch (filter) {
-        case "direct": return card.assessment.issue_fit === "direct";
-        case "limits": return card.assessment.stance === "limits";
-        case "unreviewed": return !judgments[card.id];
-        case "adopted": return adopted.has(card.id);
-        default: return true;
-      }
-    });
-    if (sort === "review") return orderForReview(list);
-    return sort === "pct" ? list.sort((a, b) => b.pct - a.pct) : list.reverse();
-  }, [filter, scoped, adopted, judgments, sort]);
-  const summary = support.find(item => item.issueId === issue);
+  const exactIndex = visible.findIndex(card => card.id === selection?.id);
+  const equivalentIndex = exactIndex < 0 && selection ? visible.findIndex(card => evidenceIdentity(card) === selection.identity) : -1;
+  const index = Math.max(0, exactIndex, equivalentIndex);
+  const selected = visible[index];
+  // 새 카드가 들어오거나 최종 목록에서 게재본이 정리돼도 읽던 문단을 유지한다.
+  useEffect(() => {
+    if (selected && selected.id !== selection?.id) {
+      setSelection({ id: selected.id, identity: evidenceIdentity(selected) });
+    }
+  }, [selected, selection?.id]);
+  const issueDetail = issues.find(item => item.id === (selected?.issueId ?? issue));
 
-  function change(update: () => void) {
-    update();
-    setLimit(STEP);
+  function changeCard(next: number) {
+    const card = visible[next];
+    if (!card) return;
+    setSelection({ id: card.id, identity: evidenceIdentity(card) });
   }
   function resetFilters() {
-    change(() => {
-      setIssue("all");
-      setFilter("all");
-      setQuery("");
-      onClearSource();
-    });
+    setIssue("all");
+    setAdoptedOnly(false);
+    setQuery("");
+    onClearSource();
   }
 
+  const hasFilters = issue !== "all" || adoptedOnly || Boolean(query.trim()) || Boolean(source);
+
   return (
-    <section aria-labelledby="evidence-review-title" className="flex min-w-0 flex-col gap-3">
-      <div className="rounded-2xl border border-gray-200 bg-white">
-        <h2 id="evidence-review-title" className="sr-only">근거 카드</h2>
-        <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5">
-          <div role="group" aria-label="근거 종류" className="flex flex-wrap gap-1.5">
-            {FILTERS.map(item => (
-              <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => change(() => setFilter(item.id))}
-                className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue ${filter === item.id ? "border-brand-blue bg-brand-blue text-white" : "border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:text-gray-900"}`}>
-                {item.label} <span className="ml-1 tabular-nums opacity-80">{counts[item.id]}</span>
-              </button>
-            ))}
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto">
-            <select aria-label="쟁점" value={issue} onChange={event => change(() => setIssue(event.target.value))} className={SELECT}>
-              <option value="all">모든 쟁점</option>
-              {issues.map(item => <option key={item.id} value={item.id}>쟁점 {item.id}</option>)}
-            </select>
-            <select aria-label="정렬" value={sort} onChange={event => change(() => setSort(event.target.value as Sort))} className={SELECT}>
-              <option value="review">직접·제한 근거 먼저</option>
-              <option value="pct">일치도 높은 순</option>
-              <option value="found">최근에 찾은 순</option>
-            </select>
-            <input type="search" aria-label="근거 검색" placeholder="원문·번역·출처 검색" value={query}
-              onChange={event => change(() => setQuery(event.target.value))}
-              className="min-w-0 basis-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-500 focus-visible:outline-2 focus-visible:outline-brand-blue sm:w-48 sm:basis-auto" />
-          </div>
+    <section aria-labelledby="evidence-review-title" className="min-w-0">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-3">
+        <h2 id="evidence-review-title" className="text-lg font-bold tracking-tight text-gray-900 sm:text-xl">COI 검토</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          {selected && (
+            <div role="group" aria-label="근거 카드 이동" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white p-1 text-sm text-gray-700">
+              <button type="button" disabled={index === 0} onClick={() => changeCard(index - 1)}
+                className="grid size-8 place-items-center rounded-md text-base font-bold hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 disabled:hover:bg-transparent"
+                aria-label="이전 근거" title="이전 근거">←</button>
+              <span role="status" className="min-w-12 text-center font-semibold tabular-nums" aria-label={`근거 ${visible.length}개 중 ${index + 1}번째`}>
+                {index + 1} / {visible.length}
+              </span>
+              <button type="button" disabled={index + 1 >= visible.length} onClick={() => changeCard(index + 1)}
+                className="grid size-8 place-items-center rounded-md text-base font-bold hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 disabled:hover:bg-transparent"
+                aria-label="다음 근거" title="다음 근거">→</button>
+            </div>
+          )}
+          {cards.length > 0 && (
+            <button type="button" disabled={adoptedCount === 0} onClick={onExport} aria-label="채택 근거 내보내기" aria-describedby={adoptedCountId}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-600">
+              채택 근거 내보내기
+              <span id={adoptedCountId} className="rounded bg-white/20 px-1.5 text-xs tabular-nums"><span className="sr-only">채택 </span>{adoptedCount}<span className="sr-only">개</span></span>
+            </button>
+          )}
         </div>
-        {(source || summary) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-3 text-xs text-gray-700 sm:px-5">
-            {source && <p className="break-keep"><strong>출처</strong> {source.title} <button onClick={onClearSource} type="button" className="ml-2 cursor-pointer font-bold text-secondary-600 underline">출처 필터 해제</button></p>}
-            {summary && <p>쟁점 뒷받침 <strong>{summary.supportPct}%</strong> · 지지 발행처 {summary.publishers}곳(부분·배경 포함) · 불리·제한 {summary.counterCards}개</p>}
-          </div>
-        )}
-      </div>
+      </header>
 
-      {/* 다음 카드를 찾는 중 */}
-      {running && (
-        <div className="research-skeleton flex h-[132px] items-center justify-center rounded-2xl text-[0.85rem] font-medium text-gray-400">
-          {cards.length ? "다음 근거 문단을 찾는 중…" : "첫 근거 문단을 찾는 중…"}
+      {(cards.length > 0 || hasFilters) && (
+        <div className="mb-3 flex flex-wrap items-start gap-2">
+          <details className="min-w-0 max-w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-700">
+            <summary className="cursor-pointer rounded font-semibold focus-visible:outline-2 focus-visible:outline-secondary-700">
+              검색·필터{hasFilters && <span className="ml-2 text-xs font-semibold text-secondary-700">적용 중</span>}
+            </summary>
+            <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-3 pb-1.5">
+              <label className="flex min-w-0 flex-col gap-1.5">
+                근거 검색
+                <input type="search" placeholder="원문·번역·출처" value={query} onChange={event => setQuery(event.target.value)}
+                  className="min-w-0 rounded-lg border border-gray-300 px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-secondary-700" />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                쟁점
+                <select value={issue} onChange={event => setIssue(event.target.value)}
+                  className="rounded-lg border border-gray-300 bg-white px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-secondary-700">
+                  <option value="all">모든 쟁점</option>
+                  {issues.map(item => <option key={item.id} value={item.id}>쟁점 {item.id}</option>)}
+                </select>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 py-2">
+                <input type="checkbox" checked={adoptedOnly} onChange={event => setAdoptedOnly(event.target.checked)}
+                  className="size-4 accent-secondary-700" />
+                채택한 근거만
+              </label>
+            </div>
+          </details>
+          {source && (
+            <button onClick={onClearSource} type="button" title={source.title}
+              className="rounded-lg border border-secondary-100 bg-secondary-50 px-3 py-1.5 text-sm font-bold text-secondary-800 hover:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-secondary-700">
+              문서 필터 해제 <span aria-hidden="true" className="ml-1">×</span>
+            </button>
+          )}
         </div>
       )}
 
-      {visible.slice(0, limit).map(card => (
-        <EvidenceCard key={card.id} card={card} index={order.get(card.id) ?? 0} adopted={adopted.has(card.id)} judgment={judgments[card.id] ?? null}
-          onToggle={() => onToggle(card.id)} onJudge={value => onJudge(card.id, value)} />
-      ))}
-
-      {visible.length > limit && (
-        <button type="button" onClick={() => setLimit(value => value + STEP)}
-          className="cursor-pointer rounded-2xl border border-gray-200 bg-white py-3 text-sm font-bold text-brand-blue transition-colors hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-brand-blue">
-          근거 더 보기 · {visible.length - limit}개 남음
-        </button>
-      )}
-
-      {!running && visible.length === 0 && (
-        <div className="rounded-2xl border border-gray-200 bg-white p-7 break-keep">
-          <p className="font-bold text-gray-900">{cards.length ? "선택한 조건에 맞는 근거가 없어요." : "검토할 근거가 없어요."}</p>
-          <p className="mt-2 text-sm leading-relaxed text-gray-600">{cards.length ? "필터를 바꾸면 다른 근거를 볼 수 있어요." : "아래 \"문서별 처리 현황 자세히 보기\"에서 문서별 확인 수준과 처리하지 못한 이유를 볼 수 있어요."}</p>
-          {cards.length > 0 && <button type="button" onClick={resetFilters} className="mt-3 cursor-pointer font-bold text-secondary-600 underline">모든 근거 보기</button>}
+      {selected ? (
+        <EvidenceCard card={selected} issueText={issueDetail?.text} adopted={adopted.has(selected.id)}
+          onToggle={() => onToggle(selected.id)} />
+      ) : (
+        <div className="rounded-2xl border border-gray-200 bg-white p-6 break-keep">
+          <p className="font-bold text-gray-900">{cards.length ? "선택한 조건에 맞는 근거가 없어요." : running ? "근거를 찾으면 여기에 나타나요." : "검토할 근거가 없어요."}</p>
+          {hasFilters && <button type="button" onClick={resetFilters} className="mt-3 font-bold text-secondary-700 underline">모든 근거 보기</button>}
         </div>
       )}
     </section>
