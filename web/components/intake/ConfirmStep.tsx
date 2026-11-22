@@ -6,7 +6,7 @@ import ResearchStep from "./ResearchStep";
 import type { QA } from "./InterviewStep";
 import { maskOutbound, type Extracted, type Mask } from "@/lib/deid";
 import type { InterviewFacts } from "@/lib/interviewApi";
-import { displayAnswer, findCountry, isUnknownAnswer, mentionsRegion } from "@/lib/interviewCheck";
+import { displayAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
 import { buildCaseConditions, canStartResearch, normalizePeriod } from "@/lib/caseConditions";
 import { PRIMARY_SM_BTN, QUIET_BTN } from "@/components/ui/outlineButton";
 
@@ -52,22 +52,15 @@ function buildPlan(extracted: Extracted | null, qa: QA[], facts: InterviewFacts)
   const of = (...kinds: QA["kind"][]) => qa.filter((p) => kinds.includes(p.kind));
 
   // "모름" 답은 빼고 보여 준다 — 국가 질문에 모름이라 했다가 다른 답에서 밝힌 국가(c.country)를 가리지 않게
-  // 국가·지역 질문의 답 중 국가나 지역이 들어 있는 답만 (다른 말로 답한 것은 조건에 쓰이지 않으므로 보여 주지 않는다)
-  const origin = uniq(
-    of("country", "countryRegion", "region")
-      .filter((p) => !isUnknownAnswer(p.a) && (findCountry(p.a) !== null || mentionsRegion(p.a)))
-      .map((p) => p.a),
-  );
-  if (c.country && !origin.some((o) => o.includes(c.country!))) origin.unshift(c.country);
-  // 지역을 따로 묻지 않았지만 다른 답에서 말했으면(facts) 그 지역도 보여 준다
-  if (c.region && c.region === facts.region?.trim() && !origin.some((o) => o.includes(c.region!))) origin.push(c.region);
+  // 조사에 실제로 쓰는 국가·지역(조건)을 보여 준다 — 정정하기 전 답("투발루")이 정정한 값과 함께 보이지 않게
+  const origin = uniq([c.country ?? "", c.region ?? ""]);
 
   // 시기는 답변 원문 대신 conditions.period(답변 연도 → 없으면 문서 시기, 연 단위)만 보여 준다
   const time = c.period ? [`${c.period}년`] : of("time").length > 0 ? [UNKNOWN_LABEL] : [];
 
   const risks = uniq([
-    ...of("persecution").map((p) => answer(p.a)),
-    ...(facts.persecution && !isUnknownAnswer(facts.persecution) ? [facts.persecution] : []),
+    // AI가 대화 전체에서 정리한 박해(정정 반영)가 있으면 그것을, 없으면 박해 질문의 답 그대로
+    ...(facts.persecution && !isUnknownAnswer(facts.persecution) ? [facts.persecution] : of("persecution").map((p) => answer(p.a))),
     ...(extracted?.risks ?? []).map((r) => `${r.risk}${r.actor ? ` (${r.actor})` : ""}`),
   ]);
 

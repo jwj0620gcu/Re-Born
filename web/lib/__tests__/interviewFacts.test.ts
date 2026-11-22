@@ -72,8 +72,15 @@ describe("한 답에 여러 항목을 말했을 때", () => {
     expect(interviewProgress(null, qa).n).toBe(1);
   });
 
-  it("직접 물은 질문의 답이 facts보다 앞선다", () => {
-    const c = buildCaseConditions(null, [...qa, { kind: "time", a: "2018년" }], said);
+  it("정정이 반영된 facts가 질문 종류별 답보다 앞선다", () => {
+    const answered: ConditionAnswer[] = [{ kind: "country", a: "투발루" }, { kind: "open", a: "투발루가 아니라 키리바시예요" }];
+    expect(buildCaseConditions(null, answered, facts({ country: "키리바시" })).country).toBe("키리바시");
+    // AI를 못 써서 facts가 없으면 질문의 답 그대로
+    expect(buildCaseConditions(null, [{ kind: "country", a: "투발루" }]).country).toBe("투발루");
+  });
+
+  it("facts 시기가 없으면 시기 질문의 답을 쓴다", () => {
+    const c = buildCaseConditions(null, [...qa, { kind: "time", a: "2018년" }], facts({ country: "에티오피아" }));
     expect(c.period).toBe("2018");
   });
 

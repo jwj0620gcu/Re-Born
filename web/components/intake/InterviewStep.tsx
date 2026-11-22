@@ -80,6 +80,7 @@ interface InterviewStepProps {
 const EXTRA_Q = "추가로 알려 주신 내용";
 const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
 const UNKNOWN_A = "모르겠습니다";
+const EXTRA_DONE_TEXT = "덧붙여 주신 내용도 반영했어요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const DONE_TEXT = "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const UNKNOWN_DONE_TEXT =
   "모르는 항목은 건너뛰어도 괜찮아요. 여기까지만 정리할게요. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
@@ -226,14 +227,16 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
    * 서버로는 buildInterviewRequest(= maskOutbound)를 거친 qa·쟁점·조건만 보낸다.
    * messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
    */
-  async function produceNext(history: QA[], nextIdx: number, prevFacts: InterviewFacts) {
+  async function produceNext(history: QA[], nextIdx: number, prevFacts: InterviewFacts, afterDone = false) {
     let nextQ: Question | null = null;
     let nextRulePos = rulePos;
     let llmDone = false;
     let nextFacts = prevFacts;
     const underLimit = history.length < MAX_QUESTIONS;
 
-    if (llmFails.current < MAX_LLM_FAILS && underLimit) {
+    // 질문 상한을 넘었거나 질문을 마친 뒤에도 AI에는 보낸다 — 정정한 내용("투발루가 아니라 키리바시")을 facts에 반영하려고.
+    // 상한을 넘었으면 서버가 질문 없이 done으로 돌려준다
+    if (llmFails.current < MAX_LLM_FAILS) {
       const known = buildCaseConditions(extracted, history, prevFacts);
       const ctrl = new AbortController();
       abortRef.current = ctrl;
@@ -248,7 +251,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       else {
         llmFails.current = 0;
         nextFacts = mergeFacts(prevFacts, res.facts);
-        if (res.done) llmDone = true;
+        if (res.done || !underLimit) llmDone = true;
         // 이미 한 질문을 그대로 되풀이하면 이번 차례만 규칙 질문으로 대신한다
         else if (!questions.some((q) => isNearlySame(q.q, res.question)))
           nextQ = {
@@ -263,7 +266,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     const llmAsked = nextQ !== null;
 
     // 규칙 질문(예비): AI를 못 썼거나 AI 질문을 버렸을 때. 이미 채워진 항목의 질문은 건너뛴다
-    if (!nextQ && !llmDone && underLimit) {
+    // 질문을 마친 뒤 덧붙인 말에는 규칙 질문을 다시 꺼내지 않는다
+    if (!nextQ && !llmDone && underLimit && !afterDone) {
       const c = buildCaseConditions(extracted, history, nextFacts);
       const needIssue = c.issues.length === 0 && !history.some((p) => p.kind === "issue");
       // 직전 답변 2개가 모두 "모름"이면 더 묻지 않는다 — 쟁점은 아직 안 물었으면 한 번만 묻고 마친다
@@ -286,13 +290,15 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     setIdx(nextIdx);
     if (nextQ) {
       const q = nextQ;
+      setDone(false); // 마친 뒤 덧붙인 말에 AI가 더 물을 게 생기면 대화를 다시 이어 간다
       setQuestions((prev) => [...prev, q]);
       setRulePos(nextRulePos);
       setMessages((prev) => [...prev, { role: "ai", text: q.q, ctx: q.ctx }]);
     } else {
       setDone(true);
       const unknownStop = endsWithUnknowns(history);
-      setMessages((prev) => [...prev, { role: "ai", text: unknownStop ? UNKNOWN_DONE_TEXT : DONE_TEXT }]);
+      const text = afterDone ? EXTRA_DONE_TEXT : unknownStop ? UNKNOWN_DONE_TEXT : DONE_TEXT;
+      setMessages((prev) => [...prev, { role: "ai", text }]);
     }
   }
 
@@ -302,17 +308,21 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     if (!a || pending) return;
 
     // 질문을 다 마친 뒤에도 추가로 적을 수 있다
+    // 질문을 마친 뒤에도 덧붙이거나 정정할 수 있다 — AI에 보내 정리(facts)를 다시 하게 한다
     if (finished) {
-      const check = checkAnswer("open", a);
-      setMessages((prev) => [
-        ...prev,
-        { role: "user", text: a },
-        check.ok
-          ? { role: "ai", text: "추가 내용도 반영할게요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요." }
-          : { role: "ai", text: `답변을 이해하지 못했어요. ${check.hint ?? "다시 한 번 적어 주세요."}` },
-      ]);
-      if (check.ok) setQa((prev) => [...prev, { q: EXTRA_Q, a, kind: "open" }]);
       if (clear) setValue("");
+      if (isMeaningless(a)) {
+        setMessages((prev) => [
+          ...prev,
+          { role: "user", text: a },
+          { role: "ai", text: "답변을 이해하지 못했어요. 문장으로 다시 적어 주세요." },
+        ]);
+        return;
+      }
+      const history: QA[] = [...qa, { q: EXTRA_Q, a, kind: "open" }];
+      setQa(history);
+      setMessages((prev) => [...prev, { role: "user", text: a }]);
+      void produceNext(history, questions.length, facts, true);
       return;
     }
 
@@ -361,7 +371,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       arrowFooter
       backPosition="footer"
       footer={
-        finished ? (
+        // 덧붙인 말을 AI가 정리하는 동안에는 숨긴다 — 정정이 반영되기 전에 넘어가지 않게
+        finished && !pending ? (
           <ArrowButton direction="next" label="인터뷰 마치고 쟁점 정리" onClick={() => onFinish(qa, facts)} />
         ) : undefined
       }

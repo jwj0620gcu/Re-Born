@@ -3,7 +3,8 @@
  * 답변을 바꾸거나 지어내지 않는다 — 서술어·문장부호를 떼고 국가명만 뽑을 뿐, 모르는 값은 null(미상)로 둔다.
  * 시기(period)는 연 단위로만 남긴다: 월·일·문장 조각은 버린다(정확한 날짜가 밖으로 새지 않게).
  *
- * 값의 우선순위: 그 항목을 직접 물은 질문의 답 → AI가 대화에서 뽑은 facts(사용자가 말한 것만) → 자료 분석값.
+ * 값의 우선순위: AI가 대화 전체에서 뽑은 facts(사용자가 말한 것만, 나중의 정정 반영) → 그 항목을 직접 물은 질문의 답 → 자료 분석값.
+ * facts가 앞서는 이유: "투발루"라고 답한 뒤 "투발루가 아니라 키리바시"로 정정하면 정정이 이겨야 한다.
  */
 import type { Extracted } from "@/lib/deid";
 import type { InterviewFacts } from "@/lib/interviewApi";
@@ -123,7 +124,7 @@ export function buildCaseConditions(
   // 국가 질문 답 → 다른 답변에서 뒤늦게 밝힌 국가 → 자료에서 읽은 국가 순
   const factCountry = factOr(facts?.country);
   const country =
-    joinOrNull(countryAnswers) ?? (factCountry && (findCountry(factCountry) ?? factCountry)) ?? lateCountry(qa) ?? extracted?.country ?? null;
+    (factCountry && (findCountry(factCountry) ?? factCountry)) ?? joinOrNull(countryAnswers) ?? lateCountry(qa) ?? extracted?.country ?? null;
   // 국가+지역 답변("가나의 아샨티주")은 국가명을 뺀 나머지를 지역으로
   const regionOf = (a: string) => trimAnswer(withoutCountry(a).replace(/^[\s,·]*(의\s*)?/, ""));
   // 지역 질문에 지역이 아닌 말로 답했으면(되묻기 끝에 받은 답, "아까 말한 2019년" 등) 지역으로 쓰지 않는다
@@ -131,19 +132,19 @@ export function buildCaseConditions(
     ...answers("region").filter(mentionsRegion).map(trimAnswer),
     ...answers("countryRegion").filter(mentionsRegion).map(regionOf),
   ]);
-  const region = joinOrNull(regionAnswers) ?? factOr(facts?.region) ?? extracted?.region ?? null;
+  const region = factOr(facts?.region) ?? joinOrNull(regionAnswers) ?? extracted?.region ?? null;
 
   // 시기 답변에서 연도를 뽑으면 그 답변만 쓴다. 모두 "모름"이거나 연도가 없으면 문서 사건의 when(연·월)을 쓴다
   // — what(문장 조각)은 쓰지 않는다. ("모름"이 문서에서 읽은 시기를 지우지 않게)
   const timeAnswers = qa.filter((p) => p.kind === "time" && !isUnknownAnswer(p.a)).map((p) => p.a);
   const factPeriod = factOr(facts?.period);
   const period =
-    normalizePeriod(timeAnswers) ??
     (factPeriod ? normalizePeriod([factPeriod]) : null) ??
+    normalizePeriod(timeAnswers) ??
     normalizePeriod((extracted?.events ?? []).flatMap((e) => (e.when ? [e.when] : [])));
 
   // 길이는 여기서 자르지 않는다 — 밖으로 나갈 때 buildInterviewRequest가 known 규칙(MAX_KNOWN_TEXT)으로 자른다
-  const profile = joinOrNull(uniq(answers("profile").map(trimAnswer))) ?? factOr(facts?.profile);
+  const profile = factOr(facts?.profile) ?? joinOrNull(uniq(answers("profile").map(trimAnswer)));
 
   // AI가 대화 전체에서 정리한 쟁점이 있으면 그것을 쓴다 — 쟁점 질문에 다른 말로 답한 것("아까 말한 2019년")이
   // 쟁점으로 들어가지 않게. 없으면(AI를 못 썼으면) 답변 그대로 정리한다. 확정 화면에서 고칠 수 있다.

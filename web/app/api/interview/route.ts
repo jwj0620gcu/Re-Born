@@ -13,7 +13,6 @@ import {
   MAX_QUESTIONS,
   MAX_QUESTION_TEXT,
   NEXT_QUESTION_SCHEMA,
-  EMPTY_FACTS,
   byteLength,
   factTexts,
   parseInterviewRequest,
@@ -58,6 +57,7 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사와 대화하며 
 할 일 2 — facts: history 전체에서 사용자가 직접 말한 사실만 뽑는다.
 - country(출신 국가), region(도·주 단위 지역), period(연도 또는 연 단위 기간), profile(신청인 특성: 종교·민족·정치 활동·성별·직업 등 범주), persecution(무슨 일이 누구에 의해, 짧게), issues(사용자가 조사하고 싶다고 말한 쟁점과 confirm 질문에 "네"로 동의한 쟁점, 짧은 구로. 매번 대화 전체를 보고 다시 정리하며, 같은 쟁점은 한 번만).
 - 말하지 않은 것은 null(issues는 빈 배열). 추정·일반화해서 채우지 않는다. 사용자가 쓴 표현을 짧게 옮긴다.
+- 사용자가 앞서 말한 내용을 정정하면("A가 아니라 B예요", "잘못 말했어요") 나중에 말한 값으로 바꾼다. 질문 종류(kind)와 상관없이 대화 전체의 마지막 정정이 기준이다.
 - 시기는 연도까지만 남긴다(월·일 제외). 지역은 도·주 단위까지만(시·군·마을 이름은 넣지 않는다).
 
 금지:
@@ -174,15 +174,15 @@ export async function POST(request: Request): Promise<Response> {
     // 이중 방어: 자리표시자 밖에 개인정보 후보가 남아 있으면 OpenAI로 보내지 않는다
     if (outboundTexts(req).some(hasUnmaskedPii)) return fail(400, "unmasked_pii");
 
-    if (req.history.length >= MAX_QUESTIONS) {
-      const finished: NextQuestion = { question: "", kind: "open", ctx: "", done: true, facts: { ...EMPTY_FACTS, issues: [] } };
-      return Response.json(finished);
-    }
-
     if (rateLimited(clientKey(request), Date.now())) return fail(429, "rate_limited");
 
     const result = await askOpenAI(req, apiKey, model);
     if (!result.ok) return fail(502, result.code);
+    // 질문 상한을 넘었으면 더 묻지 않는다 — 덧붙이거나 정정한 내용은 facts로만 반영한다
+    if (req.history.length >= MAX_QUESTIONS) {
+      const finished: NextQuestion = { ...result.next, question: "", ctx: "", done: true };
+      return Response.json(finished);
+    }
     return Response.json(result.next);
   } catch {
     // 예상하지 못한 오류. 내용은 남기지 않는다.
