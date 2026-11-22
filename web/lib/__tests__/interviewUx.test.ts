@@ -15,8 +15,8 @@ import {
   isUnknownAnswer,
   mentionsRegion,
   QUICK_COUNTRIES,
+  isMeaningless,
   quickReplies,
-  screenLlmQuestion,
 } from "@/lib/interviewCheck";
 
 // 가짜 데이터만 쓴다
@@ -30,13 +30,15 @@ describe("연속 모름", () => {
   });
 });
 
-describe("쟁점 먼저", () => {
-  const history = [{ q: "출신 국가는?", kind: "country" as const }];
-  it("쟁점이 비어 있으면 open 질문을 쟁점 질문으로 바꾼다", () => {
-    expect(screenLlmQuestion({ question: "더 확인할 점이 있을까요?", kind: "open" }, history, true)).toBe("issue");
+describe("AI 질문 답변 검사", () => {
+  it("의미 없는 입력만 막는다", () => {
+    expect(isMeaningless("ㅋㅋㅋ")).toBe(true);
+    expect(isMeaningless("   ")).toBe(true);
+    expect(isMeaningless("asdf")).toBe(true);
   });
-  it("쟁점을 이미 받았으면 open을 그대로 쓴다", () => {
-    expect(screenLlmQuestion({ question: "더 확인할 점이 있을까요?", kind: "open" }, history, false)).toBe("use");
+  it("질문과 다른 내용이어도 문장이면 받는다 (되묻기는 AI가 한다)", () => {
+    expect(isMeaningless("아까 말했듯이 2019년이요")).toBe(false);
+    expect(isMeaningless("He was detained by police")).toBe(false);
   });
 });
 

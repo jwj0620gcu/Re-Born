@@ -10,15 +10,23 @@ import {
   checkAnswer,
   endsWithUnknowns,
   ISSUE_EXAMPLES,
+  isMeaningless,
+  isNearlySame,
   isUnknownAnswer,
   mentionsRegion,
   nextRuleIndex,
   quickReplies,
-  screenLlmQuestion,
   type QuestionKind,
 } from "@/lib/interviewCheck";
-import { MAX_QUESTIONS, buildInterviewRequest, fetchNextQuestion } from "@/lib/interviewApi";
-import { askMissing, buildCaseConditions, interviewProgress } from "@/lib/caseConditions";
+import {
+  EMPTY_FACTS,
+  MAX_QUESTIONS,
+  buildInterviewRequest,
+  fetchNextQuestion,
+  mergeFacts,
+  type InterviewFacts,
+} from "@/lib/interviewApi";
+import { askMissing, buildCaseConditions, interviewProgress, type CaseConditions } from "@/lib/caseConditions";
 
 interface Question {
   q: string;
@@ -54,6 +62,8 @@ export interface InterviewState {
   rulePos: number;
   /** 질문을 다 마쳤는지 */
   done: boolean;
+  /** AI가 대화에서 뽑은, 사용자가 직접 말한 사실 (답 하나에 여러 항목이 있어도 다시 묻지 않게) */
+  facts: InterviewFacts;
 }
 
 interface InterviewStepProps {
@@ -63,7 +73,7 @@ interface InterviewStepProps {
   /** 이전에 나눈 대화 (없으면 처음부터) */
   saved: InterviewState | null;
   onSave: (state: InterviewState) => void;
-  onFinish: (qa: QA[]) => void;
+  onFinish: (qa: QA[], facts: InterviewFacts) => void;
   onBack?: () => void;
 }
 
@@ -73,7 +83,7 @@ const UNKNOWN_A = "모르겠습니다";
 const DONE_TEXT = "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const UNKNOWN_DONE_TEXT =
   "모르는 항목은 건너뛰어도 괜찮아요. 여기까지만 정리할게요. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
-/** LLM이 쟁점을 묻지 않고 끝내려 할 때 한 번 내는 규칙 질문 */
+/** AI를 못 쓸 때(규칙 질문 모드) 쟁점이 비어 있으면 한 번 내는 질문 */
 const ISSUE_Q: Question = {
   q: `조사하고 싶은 쟁점은 무엇인가요? 하나만 적어 주세요. 예: ${ISSUE_EXAMPLES.join(", ")}`,
   // ‘없음’은 쟁점 답변 확인(checkAnswer)을 통과하지 못해 ‘모르겠습니다’로 안내한다
@@ -81,7 +91,27 @@ const ISSUE_Q: Question = {
   kind: "issue",
 };
 
-/** 업로드 자료의 빈틈·모호한 점을 확인하는 대화로 질문을 구성한다. 이미 확인된 기본 정보는 다시 묻지 않는다. */
+/** AI가 연달아 이만큼 실패하면 이 인터뷰는 규칙 질문으로만 이어 간다 (키가 없거나 서버가 계속 실패할 때) */
+const MAX_LLM_FAILS = 2;
+/** 규칙 질문 모드에서 답이 질문과 어긋나 보일 때 되묻는 횟수. 넘으면 그대로 받는다 (대화가 막히지 않게) */
+const MAX_REASKS = 1;
+
+/** 규칙 질문이 채우려는 조건이 이미 채워졌는지 (다른 답에서 말했으면 그 규칙 질문은 건너뛴다) */
+function ruleFilled(kind: QuestionKind, c: CaseConditions, facts: InterviewFacts): boolean {
+  if (kind === "country") return c.country !== null;
+  if (kind === "countryRegion") return c.country !== null && c.region !== null;
+  if (kind === "region") return c.region !== null;
+  if (kind === "time") return c.period !== null;
+  if (kind === "profile") return c.profile !== null;
+  if (kind === "persecution") return facts.persecution !== null;
+  if (kind === "issue") return c.issues.length > 0;
+  return false;
+}
+
+/**
+ * AI를 못 쓸 때의 예비 질문. 업로드 자료의 빈틈·모호한 점을 확인한다. 이미 확인된 기본 정보는 다시 묻지 않는다.
+ * AI를 쓸 수 있으면 첫 질문부터 AI가 대화 내용을 보고 만든다 (produceNext).
+ */
 function buildQuestions(ex: Extracted | null): Question[] {
   if (!ex) {
     return [
@@ -118,17 +148,19 @@ function buildQuestions(ex: Extracted | null): Question[] {
 
 /** ⑤ 파일 기반 인터뷰. AI 페르소나가 먼저 말을 걸고, 한 번에 하나씩 문서 맥락을 덧붙여 묻는다. */
 export default function InterviewStep({ extracted, masks, saved, onSave, onFinish, onBack }: InterviewStepProps) {
-  // 규칙 기반 질문: 첫 질문이자, LLM을 못 쓸 때의 폴백
+  // 규칙 기반 질문: AI를 못 쓸 때의 예비 질문
   const ruleQuestions = useMemo(() => buildQuestions(extracted), [extracted]);
-  const [questions, setQuestions] = useState<Question[]>(() => saved?.questions ?? ruleQuestions.slice(0, 1));
-  const [rulePos, setRulePos] = useState(() => saved?.rulePos ?? 1);
+  // 첫 질문도 AI가 만든다 — 처음엔 비어 있고, 화면이 뜨면 produceNext가 채운다
+  const [questions, setQuestions] = useState<Question[]>(() => saved?.questions ?? []);
+  const [rulePos, setRulePos] = useState(() => saved?.rulePos ?? 0);
+  const [facts, setFacts] = useState<InterviewFacts>(() => saved?.facts ?? EMPTY_FACTS);
   const [done, setDone] = useState(() => saved?.done ?? false);
   const [idx, setIdx] = useState(() => saved?.idx ?? 0);
   const [value, setValue] = useState("");
   const [qa, setQa] = useState<QA[]>(() => saved?.qa ?? []);
   const [pending, setPending] = useState(false); // 다음 질문을 서버에 묻는 중
   const [messages, setMessages] = useState<Msg[]>(() => {
-    if (!saved) return [{ role: "ai", text: ruleQuestions[0].q, ctx: ruleQuestions[0].ctx }];
+    if (!saved) return [];
     // 확정 화면에서 돌아왔다면 이어서 말을 건다
     if (saved.done)
       return [
@@ -142,12 +174,17 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   });
   const [startedAt] = useState(() => saved?.startedAt ?? new Date().toISOString());
 
-  /** LLM이 한 번 실패하면(키 없음 포함) 이 인터뷰는 규칙 기반 질문으로 이어 간다 */
-  const llmOff = useRef(false);
+  /** AI 연속 실패 횟수 — MAX_LLM_FAILS에 닿으면 이 인터뷰는 규칙 질문으로 이어 간다 (한 번 실패로는 끄지 않는다) */
+  const llmFails = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  /** 지금 질문에서 되물은 횟수 (규칙 질문 모드) */
+  const reasks = useRef(0);
+  /** 지금 질문이 AI가 만든 질문인지 — 그렇다면 답변 검사를 AI에 맡긴다 */
+  // 돌아온 대화는 어느 쪽 질문이었는지 모르므로 너그러운 쪽(AI 질문)으로 둔다
+  const [fromLlm, setFromLlm] = useState(true);
 
   const finished = done;
-  const started = messages.length > 1; // 첫 답변 전에는 히어로(오브) 화면
+  const started = messages.some((m) => m.role === "user"); // 첫 답변 전에는 히어로(오브) 화면
   // 국가를 이미 답했는데 LLM이 countryRegion으로 물으면 지역 질문으로 보고 검사한다
   const currentKind = questions[idx]?.kind;
   const countryAnswered = qa.some((p) => p.kind === "country" || p.kind === "countryRegion");
@@ -157,17 +194,23 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   // 추천 칩은 보정된 종류(checkKind) 기준 — 국가를 이미 답했으면 국가 칩을 내지 않는다
   const chips = quickReplies(checkKind);
   // 살펴본 항목 수 (박해 질문 포함, 새 상태 없이 qa에서 계산)
-  const progress = useMemo(() => interviewProgress(extracted, qa), [extracted, qa]);
+  const progress = useMemo(() => interviewProgress(extracted, qa, facts), [extracted, qa, facts]);
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
   // 단계를 오가도 대화가 남도록 상위에 저장. 다음 질문을 묻는 중인 상태는 저장하지 않는다
   // (그때 떠나면 마지막 답변만 다시 적으면 된다)
   useEffect(() => {
-    if (!pending) onSave({ idx, qa, messages, startedAt, questions, rulePos, done });
-  }, [pending, idx, qa, messages, startedAt, questions, rulePos, done, onSave]);
+    if (!pending) onSave({ idx, qa, messages, startedAt, questions, rulePos, done, facts });
+  }, [pending, idx, qa, messages, startedAt, questions, rulePos, done, facts, onSave]);
 
-  // 화면을 떠나면 진행 중인 요청을 끊는다
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // 첫 질문을 AI에 묻는다 (아직 물은 질문이 없을 때만 — 대화 중에 돌아왔으면 이어서).
+  // 화면을 떠나면 진행 중인 요청을 끊는다. 개발 모드(StrictMode)의 두 번 실행에도 끊고 다시 묻는다.
+  useEffect(() => {
+    if (questions.length === 0 && !done) void produceNext(qa, 0, facts);
+    return () => abortRef.current?.abort();
+    // 화면이 처음 뜰 때 한 번만 — 이후 질문은 send가 produceNext를 부른다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 채팅은 자기 영역 안에서만 스크롤된다. 새 말풍선이 오면 그 영역의 맨 아래로 내린다
   // (effect는 화면이 그려진 뒤 실행되므로 바로 이동한다)
@@ -178,42 +221,36 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   }, [messages, started, pending]);
 
   /**
-   * 다음 질문을 정한다: LLM(쓸 수 있으면) → 안 되면 규칙 기반 질문 → 둘 다 없거나 상한(MAX_QUESTIONS)이면 마침.
-   * 서버로는 buildInterviewRequest(= maskOutbound)를 거친 qa·쟁점만 보낸다.
+   * 다음 질문을 정한다: AI(쓸 수 있으면)가 지금까지의 대화를 보고 만든다 → 안 되면 규칙 질문 → 둘 다 없거나 상한(MAX_QUESTIONS)이면 마침.
+   * AI 응답의 facts(사용자가 말한 사실)로 조건을 갱신해, 이미 말한 항목은 다시 묻지 않는다.
+   * 서버로는 buildInterviewRequest(= maskOutbound)를 거친 qa·쟁점·조건만 보낸다.
    * messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
    */
-  async function produceNext(history: QA[], nextIdx: number) {
+  async function produceNext(history: QA[], nextIdx: number, prevFacts: InterviewFacts) {
     let nextQ: Question | null = null;
     let nextRulePos = rulePos;
     let llmDone = false;
-    const known = buildCaseConditions(extracted, history);
-    const missing = askMissing(known, history);
-    // 답하면 issue·confirm 답변이 생겨 missing에서 issues가 빠지므로 쟁점 질문은 한 번만 나간다
-    const needIssue = missing.includes("issues");
-    // 직전 답변 2개가 모두 "모름"이면 더 묻지 않는다 — 쟁점은 아직 안 물었으면 한 번만 묻고 마친다
-    const unknownStop = endsWithUnknowns(history);
-    if (unknownStop && needIssue && history.length < MAX_QUESTIONS) nextQ = ISSUE_Q;
+    let nextFacts = prevFacts;
+    const underLimit = history.length < MAX_QUESTIONS;
 
-    if (!unknownStop && !llmOff.current && history.length < MAX_QUESTIONS) {
+    if (llmFails.current < MAX_LLM_FAILS && underLimit) {
+      const known = buildCaseConditions(extracted, history, prevFacts);
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       setPending(true);
       const res = await fetchNextQuestion(
-        buildInterviewRequest(history, extracted?.issues ?? [], masks, known, missing),
+        buildInterviewRequest(history, extracted?.issues ?? [], masks, known, askMissing(known, history)),
         ctrl.signal,
       );
       if (ctrl.signal.aborted) return;
       setPending(false);
-      if (!res) llmOff.current = true;
-      // 쟁점을 한 번도 묻지 않고 끝내려 하면 규칙 쟁점 질문을 한 번 낸다
-      else if (res.done) {
-        if (needIssue) nextQ = ISSUE_Q;
-        else llmDone = true;
-      } else {
-        // 이미 물은 종류·선택지형·직전 반복이면 버리고 이번 차례만 규칙 질문으로 대신한다 (LLM은 계속 쓴다)
-        const verdict = screenLlmQuestion(res, history, needIssue);
-        if (verdict === "issue") nextQ = ISSUE_Q;
-        else if (verdict === "use")
+      if (!res) llmFails.current += 1;
+      else {
+        llmFails.current = 0;
+        nextFacts = mergeFacts(prevFacts, res.facts);
+        if (res.done) llmDone = true;
+        // 이미 한 질문을 그대로 되풀이하면 이번 차례만 규칙 질문으로 대신한다
+        else if (!questions.some((q) => isNearlySame(q.q, res.question)))
           nextQ = {
             q: res.question,
             ctx: res.ctx || undefined,
@@ -223,16 +260,29 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
           };
       }
     }
+    const llmAsked = nextQ !== null;
 
-    if (!nextQ && !llmDone && !unknownStop && history.length < MAX_QUESTIONS) {
-      const i = nextRuleIndex(ruleQuestions, rulePos, history);
-      // 쟁점이 비어 있으면 자유 보완(open)보다 쟁점을 먼저 묻는다 (open은 rulePos를 안 넘겨 다음 차례에 나간다)
-      if (i >= 0 && !(needIssue && ruleQuestions[i].kind === "open")) {
-        nextQ = ruleQuestions[i];
-        nextRulePos = i + 1;
-      } else if (needIssue) nextQ = ISSUE_Q; // 규칙 질문이 바닥나도 쟁점이 비어 있으면 한 번은 묻는다
+    // 규칙 질문(예비): AI를 못 썼거나 AI 질문을 버렸을 때. 이미 채워진 항목의 질문은 건너뛴다
+    if (!nextQ && !llmDone && underLimit) {
+      const c = buildCaseConditions(extracted, history, nextFacts);
+      const needIssue = c.issues.length === 0 && !history.some((p) => p.kind === "issue");
+      // 직전 답변 2개가 모두 "모름"이면 더 묻지 않는다 — 쟁점은 아직 안 물었으면 한 번만 묻고 마친다
+      if (endsWithUnknowns(history)) {
+        if (needIssue) nextQ = ISSUE_Q;
+      } else {
+        let i = nextRuleIndex(ruleQuestions, rulePos, history);
+        while (i >= 0 && ruleFilled(ruleQuestions[i].kind, c, nextFacts)) i = nextRuleIndex(ruleQuestions, i + 1, history);
+        // 쟁점이 비어 있으면 자유 보완(open)보다 쟁점을 먼저 묻는다 (open은 rulePos를 안 넘겨 다음 차례에 나간다)
+        if (i >= 0 && !(needIssue && ruleQuestions[i].kind === "open")) {
+          nextQ = ruleQuestions[i];
+          nextRulePos = i + 1;
+        } else if (needIssue) nextQ = ISSUE_Q; // 규칙 질문이 바닥나도 쟁점이 비어 있으면 한 번은 묻는다
+      }
     }
 
+    reasks.current = 0;
+    setFromLlm(llmAsked);
+    setFacts(nextFacts);
     setIdx(nextIdx);
     if (nextQ) {
       const q = nextQ;
@@ -241,6 +291,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       setMessages((prev) => [...prev, { role: "ai", text: q.q, ctx: q.ctx }]);
     } else {
       setDone(true);
+      const unknownStop = endsWithUnknowns(history);
       setMessages((prev) => [...prev, { role: "ai", text: unknownStop ? UNKNOWN_DONE_TEXT : DONE_TEXT }]);
     }
   }
@@ -266,10 +317,19 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     }
 
     const current = questions[idx];
+    if (!current) return; // 첫 질문을 아직 받지 못했다
 
-    // 동문서답이면 같은 질문을 다시 묻는다 (답변은 기록하지 않음)
-    const check = checkAnswer(checkKind, a);
+    // AI 질문: 의미 없는 입력만 막는다 — 답이 질문과 어긋나면 AI가 대화를 보고 되묻는다.
+    // 규칙 질문: 동문서답이면 되묻되 MAX_REASKS번까지만 (넘으면 그대로 받아 대화가 막히지 않게). 답변은 기록하지 않음
+    const check: { ok: boolean; hint?: string } = fromLlm
+      ? isMeaningless(a)
+        ? { ok: false, hint: "답변을 이해하지 못했어요. 문장으로 다시 적어 주세요." }
+        : { ok: true }
+      : reasks.current >= MAX_REASKS && !isMeaningless(a)
+        ? { ok: true }
+        : checkAnswer(checkKind, a);
     if (!check.ok) {
+      reasks.current += 1;
       setMessages((prev) => [
         ...prev,
         { role: "user", text: a },
@@ -289,7 +349,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     setQa(history);
     setMessages((prev) => [...prev, { role: "user", text: a }]);
     if (clear) setValue("");
-    void produceNext(history, idx + 1);
+    void produceNext(history, idx + 1, facts);
   }
 
   return (
@@ -302,7 +362,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       backPosition="footer"
       footer={
         finished ? (
-          <ArrowButton direction="next" label="인터뷰 마치고 쟁점 정리" onClick={() => onFinish(qa)} />
+          <ArrowButton direction="next" label="인터뷰 마치고 쟁점 정리" onClick={() => onFinish(qa, facts)} />
         ) : undefined
       }
       // 입력창은 화면 아래에 고정 — 대화가 길어져도 움직이지 않는다.
@@ -364,10 +424,20 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
               </h2>
               <p className="mt-3 text-[0.8rem] text-gray-400 [word-break:keep-all]">{NO_PII_NOTICE}</p>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
-              <div className="msg-in mt-7 flex w-full flex-col items-start text-left">
+              {/* 첫 질문을 AI가 만드는 동안에는 "준비 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
+              <div
+                key={messages[0]?.text ?? "pending"}
+                className="msg-in mt-7 flex w-full flex-col items-start text-left"
+                role={messages[0] ? undefined : "status"}
+              >
                 {messages[0]?.ctx && <span className="mb-1 pl-1 text-[0.76rem] text-gray-400">{messages[0].ctx}</span>}
-                <div className="max-w-[42ch] rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.98rem] leading-relaxed text-gray-800 [word-break:keep-all]">
-                  {messages[0]?.text}
+                <div
+                  className={[
+                    "max-w-[42ch] rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.98rem] leading-relaxed [word-break:keep-all]",
+                    messages[0] ? "text-gray-800" : "text-gray-500",
+                  ].join(" ")}
+                >
+                  {messages[0]?.text ?? "첫 질문을 준비하고 있어요…"}
                 </div>
               </div>
               <style jsx>{`

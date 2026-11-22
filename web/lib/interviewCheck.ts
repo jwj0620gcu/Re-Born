@@ -6,6 +6,7 @@
 
 /** 질문 종류 — 서버(api/interview)·클라이언트·LLM 응답 스키마가 함께 쓰는 단일 출처 */
 export const QUESTION_KINDS = [
+  "story", // 사건 개요 (무슨 일이 있었는지 자유롭게)
   "country", // 출신 국가
   "countryRegion", // 출신 국가 + 지역
   "region", // 출신 지역(도·주 단위)
@@ -169,6 +170,14 @@ export function isNothingAnswer(a: string) {
   return /^(없|없음|없어|없습니다|딱히|특별히\s*없|no\b|none|nothing)/i.test(a.trim());
 }
 
+/**
+ * 답으로 볼 수 없는 입력(빈칸·자모만·기호만·웃음·자판 두드림).
+ * AI 인터뷰에서는 이것만 막는다 — 답이 질문에 맞는지는 AI가 대화를 보고 판단해 되묻는다.
+ */
+export function isMeaningless(answer: string): boolean {
+  return !answer.trim() || isGibberish(answer);
+}
+
 export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
   const a = answer.trim();
   if (!a) return { ok: false };
@@ -176,6 +185,8 @@ export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
   if (UNKNOWN.test(a)) return { ok: true }; // 모르면 모른다고 답할 수 있다
 
   switch (kind) {
+    case "story":
+      return { ok: true };
     case "country":
     case "countryRegion":
       // 국가+지역 질문에 국가만 답해도 받는다 — 지역은 다음 질문에서 따로 묻는다(InterviewStep이 country로 기록)
@@ -215,6 +226,7 @@ export function checkAnswer(kind: QuestionKind, answer: string): CheckResult {
 
 /** 한 번 답하면 다시 묻지 않는 질문 종류 → 묶음. country·countryRegion은 같은 묶음 */
 const ONCE_GROUP: Partial<Record<QuestionKind, string>> = {
+  story: "story",
   country: "country",
   countryRegion: "country",
   region: "region",
@@ -224,7 +236,7 @@ const ONCE_GROUP: Partial<Record<QuestionKind, string>> = {
   issue: "issue", // 쟁점 질문은 한 번만 (모름이어도 다시 묻지 않는다)
 };
 
-/** 이미 history에 같은 묶음의 답변이 있는 종류인지 (LLM이 되묻는 질문을 버릴 때 쓴다) */
+/** 이미 history에 같은 묶음의 답변이 있는 종류인지 (AI를 못 쓸 때 다음 규칙 질문을 고르는 데 쓴다) */
 export function isAnsweredKind(kind: QuestionKind, history: readonly { kind: QuestionKind }[]): boolean {
   const g = ONCE_GROUP[kind];
   return g !== undefined && history.some((h) => ONCE_GROUP[h.kind] === g);
@@ -234,16 +246,6 @@ export function isAnsweredKind(kind: QuestionKind, history: readonly { kind: Que
 export function nextRuleIndex(rules: readonly { kind: QuestionKind }[], pos: number, history: readonly { kind: QuestionKind }[]): number {
   for (let i = pos; i < rules.length; i++) if (!isAnsweredKind(rules[i].kind, history)) return i;
   return -1;
-}
-
-/**
- * 선택지를 나열해 고르게 하는 질문 ("A, B, 또는 C 중 선택", "A 또는 B 중 어느 것").
- * shortcut: 표현 목록 기반이라 다른 말투의 선택지형은 놓친다. 새 표현이 보이면 여기에만 더한다.
- */
-const CHOICE_QUESTION = /중(에서)?\s*(하나|선택|골라|고르)|(,|또는|혹은)[^?]*\s중(에서)?\s*(어느|무엇|뭐|택)|또는[^?]*\s중(에서)?\s*[?.]?\s*$/;
-
-export function isChoiceQuestion(q: string): boolean {
-  return CHOICE_QUESTION.test(q);
 }
 
 function bigrams(s: string): string[] {
@@ -266,25 +268,4 @@ export function isNearlySame(a: string, b: string): boolean {
     }
   }
   return (2 * common) / (x.length + y.length) >= 0.8;
-}
-
-/**
- * LLM이 만든 다음 질문을 그대로 쓸지 정한다.
- * - "use": 그대로 쓴다
- * - "issue": 규칙 쟁점 질문(ISSUE_Q)으로 바꾼다 — 쟁점이 비어 있을 때 쟁점·자유 보완 질문은 LLM 문장 대신 규칙 쟁점 문장으로
- * - "rule": 버리고 다음 규칙 질문으로 넘어간다 — 이미 물은 종류, 선택지형, 직전 질문 반복
- * needIssue: missing에 issues가 남아 있는지 (issue·confirm 답변이 생기면 false)
- */
-export function screenLlmQuestion(
-  next: { question: string; kind: QuestionKind },
-  history: readonly { q: string; kind: QuestionKind }[],
-  needIssue: boolean,
-): "use" | "issue" | "rule" {
-  if (isAnsweredKind(next.kind, history)) return "rule";
-  // 쟁점이 비어 있으면 쟁점을 자유 보완(open)보다 먼저 묻는다
-  if ((next.kind === "issue" || next.kind === "open") && needIssue) return "issue";
-  if (isChoiceQuestion(next.question)) return "rule";
-  const last = history[history.length - 1];
-  if (last && (last.kind === next.kind || isNearlySame(last.q, next.question))) return "rule";
-  return "use";
 }

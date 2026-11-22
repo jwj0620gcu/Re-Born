@@ -5,13 +5,16 @@ import StepShell, { PrimaryButton } from "./StepShell";
 import ResearchStep from "./ResearchStep";
 import type { QA } from "./InterviewStep";
 import { maskOutbound, type Extracted, type Mask } from "@/lib/deid";
-import { displayAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
+import type { InterviewFacts } from "@/lib/interviewApi";
+import { displayAnswer, findCountry, isUnknownAnswer, mentionsRegion } from "@/lib/interviewCheck";
 import { buildCaseConditions, canStartResearch, normalizePeriod } from "@/lib/caseConditions";
 import { PRIMARY_SM_BTN, QUIET_BTN } from "@/components/ui/outlineButton";
 
 interface ConfirmStepProps {
   extracted: Extracted | null;
   qa: QA[];
+  /** 인터뷰에서 AI가 뽑은, 사용자가 말한 사실 (한 답에 여러 항목을 말했을 때 그 항목을 채운다) */
+  facts: InterviewFacts;
   /** 비식별 화면에서 확정한 마스킹 (외부로 나가는 값 만들 때 재사용) */
   masks: Mask[];
   onBack: () => void;
@@ -44,19 +47,27 @@ const answer = (a: string) => (isUnknownAnswer(a) ? UNKNOWN_LABEL : a);
  * 인터뷰 답변(+자료 분석값)을 항목별로 정리한다. 답변을 바꾸거나 지어내지 않고 그대로 옮긴다.
  * 사용자가 직접 답한 값은 답변 그대로 보여 주고, 시기만 연 단위(conditions.period)로 보여 준다.
  */
-function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
-  const c = buildCaseConditions(extracted, qa);
+function buildPlan(extracted: Extracted | null, qa: QA[], facts: InterviewFacts): Plan {
+  const c = buildCaseConditions(extracted, qa, facts);
   const of = (...kinds: QA["kind"][]) => qa.filter((p) => kinds.includes(p.kind));
 
   // "모름" 답은 빼고 보여 준다 — 국가 질문에 모름이라 했다가 다른 답에서 밝힌 국가(c.country)를 가리지 않게
-  const origin = uniq(of("country", "countryRegion", "region").filter((p) => !isUnknownAnswer(p.a)).map((p) => p.a));
+  // 국가·지역 질문의 답 중 국가나 지역이 들어 있는 답만 (다른 말로 답한 것은 조건에 쓰이지 않으므로 보여 주지 않는다)
+  const origin = uniq(
+    of("country", "countryRegion", "region")
+      .filter((p) => !isUnknownAnswer(p.a) && (findCountry(p.a) !== null || mentionsRegion(p.a)))
+      .map((p) => p.a),
+  );
   if (c.country && !origin.some((o) => o.includes(c.country!))) origin.unshift(c.country);
+  // 지역을 따로 묻지 않았지만 다른 답에서 말했으면(facts) 그 지역도 보여 준다
+  if (c.region && c.region === facts.region?.trim() && !origin.some((o) => o.includes(c.region!))) origin.push(c.region);
 
   // 시기는 답변 원문 대신 conditions.period(답변 연도 → 없으면 문서 시기, 연 단위)만 보여 준다
   const time = c.period ? [`${c.period}년`] : of("time").length > 0 ? [UNKNOWN_LABEL] : [];
 
   const risks = uniq([
     ...of("persecution").map((p) => answer(p.a)),
+    ...(facts.persecution && !isUnknownAnswer(facts.persecution) ? [facts.persecution] : []),
     ...(extracted?.risks ?? []).map((r) => `${r.risk}${r.actor ? ` (${r.actor})` : ""}`),
   ]);
 
@@ -67,12 +78,12 @@ function buildPlan(extracted: Extracted | null, qa: QA[]): Plan {
  * ⑥ 인터뷰에서 확인한 내용을 "이렇게 조사할게요"로 정리해 보여 주고, 맞으면 조사를 시작한다.
  * 조사에 실제로 쓰이는 값(국가·지역, 시기, 쟁점)은 이 화면에서 바로 고칠 수 있다.
  */
-export default function ConfirmStep({ extracted, qa, masks, onBack }: ConfirmStepProps) {
+export default function ConfirmStep({ extracted, qa, facts, masks, onBack }: ConfirmStepProps) {
   const [started, setStarted] = useState(false);
   const [ov, setOv] = useState<Overrides>({});
   const [editing, setEditing] = useState<EditKey | null>(null);
-  const plan = useMemo(() => buildPlan(extracted, qa), [extracted, qa]);
-  const base = useMemo(() => buildCaseConditions(extracted, qa), [extracted, qa]);
+  const plan = useMemo(() => buildPlan(extracted, qa, facts), [extracted, qa, facts]);
+  const base = useMemo(() => buildCaseConditions(extracted, qa, facts), [extracted, qa, facts]);
 
   // 이 화면에서 고친 값이 있으면 그 값을, 없으면 인터뷰에서 정리한 값을 쓴다 (화면·조사 요청 모두)
   const country = ov.country !== undefined ? ov.country : base.country;
