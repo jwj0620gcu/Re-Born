@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import FilePill from "./FilePill";
 
 export interface ComposerProps {
@@ -11,12 +11,18 @@ export interface ComposerProps {
   accept?: string;
 }
 
+/** 입력칸이 늘어날 수 있는 최대 높이(px) — 6줄쯤(줄 높이 24px × 6 + 위아래 여백 16px). 넘으면 칸 안에서 스크롤 */
+const MAX_INPUT_PX = 160;
+
 interface Attached {
   id: number;
   name: string;
 }
 
-/** 답변 입력 + 파일 첨부(클릭·드래그&드롭). 들어온 파일은 '비식별 대기'로만 표시하고 업로드하지 않는다. */
+/**
+ * 답변 입력 + 파일 첨부(클릭·드래그&드롭). 들어온 파일은 '비식별 대기'로만 표시하고 업로드하지 않는다.
+ * 입력칸은 여러 줄: Enter = 보내기, Shift+Enter = 줄바꿈. 글이 길어지면 아래로 늘어나고(최대 MAX_INPUT_PX) 그 뒤로는 칸 안에서 스크롤.
+ */
 export default function Composer({
   value,
   onChange,
@@ -27,7 +33,17 @@ export default function Composer({
   const [files, setFiles] = useState<Attached[]>([]);
   const [drag, setDrag] = useState(false);
   const pickRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const nextId = useRef(0);
+
+  // 내용에 맞춰 입력칸 높이를 맞춘다 (붙여 넣기·보낸 뒤 비우기 포함). 그리기 전에 재야 깜빡이지 않는다
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_PX)}px`;
+    el.style.overflowY = el.scrollHeight > MAX_INPUT_PX ? "auto" : "hidden";
+  }, [value]);
 
   function addFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
@@ -36,8 +52,9 @@ export default function Composer({
   }
 
   const composerClass = [
-    // 높이 50px = 위아래 여백 4px×2 + 내용 40px + 테두리 1px×2 (단계 이동 버튼과 같은 높이)
-    "relative flex h-[50px] items-center gap-2 rounded-[14px] border py-1 pl-[1.1rem] pr-1 transition-[border-color,box-shadow,background] duration-150",
+    // 한 줄일 때 높이 50px = 위아래 여백 4px×2 + 내용 40px + 테두리 1px×2 (단계 이동 버튼과 같은 높이).
+    // 여러 줄이면 늘어나고, 첨부·보내기 버튼은 아래 줄에 붙어 있다(items-end)
+    "relative flex min-h-[50px] items-end gap-2 rounded-[14px] border py-1 pl-[1.1rem] pr-1 transition-[border-color,box-shadow,background] duration-150",
     "focus-within:border-brand-blue focus-within:shadow-[0_0_0_3px_rgb(37_99_235/0.12)]",
     drag
       ? "border-dashed border-brand-blue bg-secondary-50"
@@ -66,16 +83,19 @@ export default function Composer({
           addFiles(e.dataTransfer.files);
         }}
       >
-        <input
-          className="min-w-0 flex-1 border-0 bg-transparent py-2 text-[1rem] text-gray-700 placeholder:text-gray-500 focus:outline-none"
-          type="text"
+        <textarea
+          ref={inputRef}
+          rows={1}
+          className="block min-w-0 flex-1 resize-none self-center border-0 bg-transparent py-2 text-[1rem] leading-6 text-gray-700 placeholder:text-gray-500 focus:outline-none [scrollbar-width:thin]"
           value={value}
           placeholder={placeholder}
           aria-label="답변 입력"
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            // 한글 등 IME 조합 중의 Enter는 전송하지 않는다 (조각 전송 방지)
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) onSend(value);
+            // Enter = 보내기, Shift+Enter = 줄바꿈(기본 동작). 한글 등 IME 조합 중의 Enter는 보내지 않는다 (조각 전송 방지)
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            onSend(value);
           }}
         />
         <button

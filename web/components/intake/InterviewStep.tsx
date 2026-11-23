@@ -503,7 +503,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                 }
                 return (
                   <div key={i} className={["flex justify-end", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
-                    <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-brand-blue px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
+                    {/* 여러 줄로 쓴 답변은 줄바꿈 그대로 보여 준다(whitespace-pre-wrap) */}
+                    <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-brand-blue px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
                       {m.text}
                     </div>
                   </div>
