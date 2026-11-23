@@ -22,6 +22,8 @@ import {
 } from "@/lib/interviewApi";
 
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
+/** 질문 위 회색 글씨(ctx)의 권장 최대 길이 — 넘으면 화면에서 보여 주지 않는다(InterviewStep) */
+const MAX_CTX_TEXT = 20;
 const OPENAI_TIMEOUT_MS = 15_000;
 /** 추론 모델은 추론 토큰도 이 한도에 포함된다 — 작으면 답이 잘린다(llm_truncated) */
 const MAX_COMPLETION_TOKENS = 2500;
@@ -51,7 +53,8 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사와 대화하며 
 - 사건의 윤곽(국가, 무슨 일이 누구에 의해, 쟁점)이 잡히고 더 물어도 조사 방향이 달라지지 않으면 done=true, question은 빈 문자열.
 - 질문은 쉬운 존댓말 한 문장의 열린 질문. 선택지를 나열해 고르게 하지 않는다.
 - 누구나 아는 일상어만 쓴다. 법률·지리·학술 용어는 쓰지 않거나 풀어 쓴다(예: "박해의 주체" 대신 "누가", "환초"·"행정구역" 대신 "어느 섬"·"어느 지역"). 그 나라 지명은 써도 되지만 낯선 일반명사는 쓰지 않는다.
-- question은 ${MAX_QUESTION_TEXT}자 이내, ctx는 왜 묻는지 짧게(직전 답변을 짚어 주면 좋다, 없으면 빈 문자열).
+- question은 ${MAX_QUESTION_TEXT}자 이내.
+- ctx(질문 위에 작은 회색 글씨로 붙는 말)는 대부분 빈 문자열로 둔다. 질문만으로 왜 묻는지 알기 어려울 때만 ${MAX_CTX_TEXT}자 이내 한 구절로 쓴다(예: "지역마다 상황이 달라서요"). 사용자의 답을 되풀이하거나 요약하지 않는다("~라고 말씀해 주셨습니다" 금지).
 - kind는 질문이 주로 묻는 것: story(사건 개요) country(국가) countryRegion(국가+지역) region(지역) time(시기) persecution(무슨 일·누가) profile(신청인 특성) issue(쟁점) confirm(자료에서 본 쟁점을 우선 조사할지 예/아니오, ctx에 그 쟁점 문구만) open(마지막 자유 보완).
 
 할 일 2 — facts: history 전체에서 사용자가 직접 말한 사실만 뽑는다.

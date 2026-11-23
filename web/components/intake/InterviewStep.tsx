@@ -80,6 +80,8 @@ interface InterviewStepProps {
 }
 
 const EXTRA_Q = "추가로 알려 주신 내용";
+/** AI 질문 위 회색 글씨(ctx)를 보여 줄 최대 길이 — 서버 프롬프트는 20자 이내로 쓰라고 한다 */
+const MAX_CTX_SHOWN = 30;
 /** 대화 영역 맨 위 24px은 투명 → 불투명 (위로 올라간 말풍선이 위 끝에서 잘린 선 없이 자연스럽게 사라진다) */
 const LIST_TOP_FADE = "linear-gradient(to bottom, transparent, #000 24px)";
 const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
@@ -271,7 +273,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
         else if (!questions.some((q) => isNearlySame(q.q, res.question)))
           nextQ = {
             q: res.question,
-            ctx: res.ctx || undefined,
+            // 질문 위 회색 글씨는 짧을 때만 — 길면 말이 많아 보여 뺀다(confirm은 쟁점 문구라 그대로)
+            ctx: res.ctx && (res.kind === "confirm" || res.ctx.length <= MAX_CTX_SHOWN) ? res.ctx : undefined,
             kind: res.kind,
             // confirm이면 서버가 ctx에 확인할 쟁점을 담는다 (확정 화면의 쟁점 정리에 쓴다)
             issue: res.kind === "confirm" ? res.ctx || res.question : undefined,
