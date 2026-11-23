@@ -20,6 +20,7 @@ POLICY = json.loads((Path(__file__).resolve().parent.parent / "policy.json").rea
 AUTOMATIC = set(POLICY["automatic"])
 REGISTERED = AUTOMATIC | set(POLICY["robotsRequired"])
 DISCOVERY_ONLY = set(POLICY["discoveryOnly"])
+SOURCE_APPROVALS = POLICY["sourceApprovals"]
 DNS_NAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?")
 NATIVE_V6 = ip_network("2000::/3")
 SIX_TO_FOUR = ip_network("2002::/16")
@@ -34,7 +35,17 @@ REQUEST_TIMEOUT_SECONDS = 8
 REDIRECTS = {301, 302, 303, 307, 308}
 
 
-def allowed_origin(url):
+def has_source_approval(url):
+    if re.search(r"%(?:25|2e|2f|5c)|(?:^|/)\.{1,2}(?:/|$)", url.path, flags=re.IGNORECASE):
+        return False
+    return any(url.hostname == grant["hostname"] and (
+        url.path in grant["exactPaths"] or any(
+            prefix.endswith("/") and url.path.startswith(prefix) for prefix in grant["pathPrefixes"]
+        )
+    ) for grant in SOURCE_APPROVALS)
+
+
+def allowed_origin(url, robots_for=None):
     if re.search(r"[\x00-\x20\x7f\\]", url) or "#" in url:
         return False
     u = urlsplit(url)
@@ -44,7 +55,10 @@ def allowed_origin(url):
     if len(host) > 253 or not DNS_NAME.fullmatch(host):
         return False
     if any(host == domain or host.endswith("." + domain) for domain in DISCOVERY_ONLY):
-        return False
+        # robots.txt 조회는 승인된 문서를 수집할 때만 내부적으로 허용한다.
+        scope = robots_for if u.path == "/robots.txt" and robots_for and robots_for.hostname == host else u
+        if not has_source_approval(scope):
+            return False
     return host in REGISTERED or not u.query
 
 
@@ -130,6 +144,8 @@ def collect(url):
             return "source_policy"
         if u.hostname not in robots_cache:
             robots_url = f"https://{u.hostname}/robots.txt"
+            if not allowed_origin(robots_url, robots_for=u):
+                return "source_policy"
             result = request(robots_url, MAX_ROBOTS_BYTES)
             if isinstance(result, str):
                 return "robots_" + result
@@ -138,7 +154,8 @@ def collect(url):
                 return "robots_challenge"
             if status == 200 and "text/plain" in headers.get("content-type", "") and len(body) <= MAX_ROBOTS_BYTES:
                 robot = Protego.parse(body.decode("utf-8", "replace"))
-            elif status in {404, 410} and (u.hostname in AUTOMATIC or u.hostname not in REGISTERED):
+            elif status in {404, 410} and (u.hostname in AUTOMATIC or
+                    (u.hostname not in REGISTERED and not has_source_approval(u))):
                 robot = Protego.parse("")
             else:
                 return "robots_invalid" if status == 200 else "robots_http_" + str(status)

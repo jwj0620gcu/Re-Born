@@ -6,6 +6,7 @@ import { isBlocked } from "./sources";
 const automatic = new Set(policy.automatic);
 const allowed = new Set([...policy.automatic, ...policy.robotsRequired]);
 const copies = new Map(Object.entries(policy.publicCopies));
+const sourceApprovals: readonly { hostname: string; exactPaths: string[]; pathPrefixes: string[] }[] = policy.sourceApprovals;
 
 function hostname(url: string): string | null {
   if (urlProblem(url)) return null;
@@ -13,9 +14,13 @@ function hostname(url: string): string | null {
   return parsed.protocol === "https:" ? parsed.hostname : null;
 }
 
-function canCheckPublicHost(host: string) {
+function canCheckPublicHost(url: URL) {
+  const host = url.hostname;
+  const approvalPath = !/%(?:25|2e|2f|5c)/i.test(url.pathname);
+  const approved = approvalPath && sourceApprovals.some(grant => host === grant.hostname &&
+    (grant.exactPaths.includes(url.pathname) || grant.pathPrefixes.some(prefix => prefix.endsWith("/") && url.pathname.startsWith(prefix))));
   return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host) &&
-    !policy.discoveryOnly.some(domain => host === domain || host.endsWith(`.${domain}`));
+    (approved || !policy.discoveryOnly.some(domain => host === domain || host.endsWith(`.${domain}`)));
 }
 
 function collectionRoute(url: string, verified: boolean) {
@@ -25,7 +30,7 @@ function collectionRoute(url: string, verified: boolean) {
   const target = verified && registered ? url.split("#", 1)[0] : clean;
   const copy = host ? copies.get(target) ?? copies.get(clean) : undefined;
   const targets: string[] = [];
-  if (registered || (verified && host && canCheckPublicHost(host) && !isBlocked(clean))) targets.push(target);
+  if (registered || (verified && host && canCheckPublicHost(new URL(clean)) && !isBlocked(clean))) targets.push(target);
   if (copy && allowed.has(hostname(copy) ?? "")) targets.push(copy);
   return { target, targets };
 }

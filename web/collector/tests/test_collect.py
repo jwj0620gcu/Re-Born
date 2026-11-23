@@ -58,3 +58,20 @@ class PublicCollectionTests(unittest.TestCase):
                 patch.object(collect.time, "sleep"):
             self.assertEqual(collect.collect(self.url), "redirect_origin")
         self.assertEqual(request.call_count, 2)
+
+    def test_amnesty_public_approval_applies_to_exact_host_and_still_respects_robots(self):
+        document = "https://www.amnesty.org/en/documents/pol10/0320/2026/en/"
+        self.assertTrue(collect.allowed_origin(document))
+        self.assertFalse(collect.allowed_origin("https://other.amnesty.org/en/documents/public.pdf"))
+        responses = [(200, {"content-type": "text/plain"}, b"User-agent: *\nDisallow: /en/documents/")]
+        with patch.object(collect, "resolve_public", return_value=self.endpoint), \
+                patch.object(collect, "get_public", side_effect=responses) as request:
+            self.assertEqual(collect.collect(document), "robots_denied")
+        request.assert_called_once_with("https://www.amnesty.org/robots.txt", self.endpoint, collect.MAX_ROBOTS_BYTES)
+
+    def test_amnesty_cannot_collect_without_confirmed_robot_rules(self):
+        document = "https://www.amnesty.org/en/documents/public.pdf"
+        with patch.object(collect, "resolve_public", return_value=self.endpoint), \
+                patch.object(collect, "get_public", return_value=(404, {}, b"")) as request:
+            self.assertEqual(collect.collect(document), "robots_http_404")
+        request.assert_called_once()

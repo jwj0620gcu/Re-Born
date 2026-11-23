@@ -123,8 +123,21 @@ it("새 수집 경로에서도 발견 전용 출처에 요청하지 않는다", 
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
   const collect = researchCollector(undefined, endpoint, "test-token");
-  for (const host of ["www.ecoi.net", "www.amnesty.org", "refworld.org", "reliefweb.int"]) {
+  for (const host of ["www.ecoi.net", "amnesty.org", "other.amnesty.org", "refworld.org", "reliefweb.int"]) {
     expect(await collect(`https://${host}/public-document`, true)).toMatchObject({ ok: false });
   }
   expect(request).not.toHaveBeenCalled();
+});
+
+it("허락받은 Amnesty 공개 호스트는 확인된 문서만 요청한다", async () => {
+  const document = "https://www.amnesty.org/en/documents/pol10/0320/2026/en/";
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(pdf(document));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  expect(await collect(document, false)).toMatchObject({ ok: false });
+  expect(await collect(document + "?tracking=1", true)).toMatchObject({
+    ok: true, finalUrl: document, collectionMethod: "public_http",
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][1]?.body).toBe(JSON.stringify({ url: document }));
 });
