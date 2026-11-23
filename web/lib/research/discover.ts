@@ -63,8 +63,9 @@ For each numbered query, search the web and list up to 3 documents that best mat
 Rules:
 - Return the direct URL of the document itself (the report page or PDF), not a search page, index or listing page.
 - For an annual report query that names a year, return only that year's edition, for the named country. Never substitute a different year.
-- For a topical query with a coverage period, prefer reports that discuss that period, even if published later. If the institute has an earlier name, search under it too.
+- For a topical query, prioritize sources about the named population and harm over country-wide summaries, even when the summaries come from well-known institutions. For a coverage period, prefer reports that discuss that period, even if published later. If the institute has an earlier name, search under it too.
 - For USCIRF, use the named country's annual report chapter instead of the full annual report when a chapter is available. For EUAA/EASO, prefer the official report PDF over its publication listing.
+- For queries naming a specific COI institution, search for its own reports or verified reprints. Leave that query empty if you cannot find its publication.
 - Prefer the original publisher's URL. Use ecoi.net or refworld.org copies only when the original is not available.
 - Only return URLs you actually saw in search results. If nothing fits, return nothing for that query.
 - title: the document title as shown by the publisher. query_no: the query number.`;
@@ -144,10 +145,11 @@ export function planQueries(plan: ResearchPlan): Query[] {
       const series = sourceById.get(e.seriesId);
       return series && series.caseTypes !== "all" && seriesAppliesTo(series, issue.caseTypes);
     }).map(e => ({ text: e.query, issueIds: [issue.issueId], seriesId: e.seriesId, covers: e.covers }));
-    const specialtyTopics = own.filter(q => q.seriesId !== null && sourceById.get(q.seriesId)?.caseTypes !== "all");
+    const coreTopics = ["uk_cpin", "irb_rir", "euaa"].flatMap(id => own.filter(q => q.seriesId === id).slice(0, 1));
+    const specialtyTopics = own.filter(q => q.seriesId !== null && !coreTopics.includes(q) && sourceById.get(q.seriesId)?.caseTypes !== "all");
     return {
-      focused: [...specialtyTopics.slice(0, 2), ...specialtyEditions, ...specialtyTopics.slice(2)],
-      other: own.filter(q => !specialtyTopics.includes(q)),
+      focused: [...coreTopics, ...specialtyTopics.slice(0, 2), ...specialtyEditions, ...specialtyTopics.slice(2)],
+      other: own.filter(q => !coreTopics.includes(q) && !specialtyTopics.includes(q)),
     };
   });
   const addInTurns = (lists: Query[][]) => {
@@ -234,6 +236,21 @@ export interface PriorityContext {
   /** 쟁점별 핵심어 — 후보 제목과 겹치면 가점 */
   issueKeywords?: ReadonlyMap<string, readonly string[]>;
   now?: Date;
+  canCollect?: (url: string, verified: boolean) => boolean;
+  limitedHost?: (url: string, verified: boolean) => string | null;
+}
+
+function matchedIssueTerms(candidate: Candidate, issueId: string, ctx: PriorityContext): number {
+  const keywords = ctx.issueKeywords?.get(issueId) ?? [];
+  if (!keywords.length) return 0;
+  let path = URL.canParse(candidate.url) ? new URL(candidate.url).pathname : "";
+  try { path = decodeURIComponent(path); } catch { /* 잘못 인코딩된 검색 결과는 경로를 그대로 비교한다. */ }
+  const words = `${candidate.title} ${path}`.toLowerCase().split(/[^a-z]+/);
+  return keywords.filter(keyword => words.some(word => word.startsWith(keyword))).length;
+}
+
+function collectionPublisher(candidate: Candidate): string {
+  return seriesForUrl(candidate.url)?.publisher ?? domainOf(candidate.url).replace(/^www\./, "");
 }
 
 /**
@@ -241,7 +258,7 @@ export interface PriorityContext {
  * - 핵심 시리즈 +25, 그중 사건 유형 전용 시리즈 +15, 주제별 COI 질의응답·지침(IRB·CPIN·UNHCR·EUAA 등) +10
  * - 연례 보고서: 요청한 연도판 +30, ±1년 +15, 그 밖의 연도 -30 (판본 불일치(B) 방지)
  * - 출처 등급: 정부·국제기구·심판소 +15, 주요 NGO +12, 국제 언론 +8, 게재본 +5
- * - 제목이 쟁점 핵심어와 겹칠수록 +4씩(최대 +20) — 쟁점에 정확히 맞는 주제 보고서·판례를 놓치지 않게
+ * - 제목·문서 경로가 쟁점 핵심어와 겹칠수록 +6씩(최대 +30) — 쟁점에 정확히 맞는 주제 보고서·판례를 놓치지 않게
  * - 검색 출처에서 확인되지 않은 URL -20, 여러 쟁점에 걸친 문서 +5씩(최대 +10)
  */
 export function prioritize(c: Candidate, ctx: PriorityContext): number {
@@ -267,15 +284,8 @@ export function prioritize(c: Candidate, ctx: PriorityContext): number {
   else if (tier === "ngo_major") p += 12;
   else if (tier === "news_international") p += 8;
   if (AGGREGATORS.some((d) => domainMatches(domainOf(c.url), d))) p += 5;
-  if (ctx.issueKeywords) {
-    const title = `${c.title} ${decodeURIComponent(c.url.split("?")[0])}`.toLowerCase();
-    let best = 0;
-    for (const id of c.issueIds) {
-      const kws = ctx.issueKeywords.get(id) ?? [];
-      best = Math.max(best, kws.filter((k) => title.includes(k)).length);
-    }
-    p += Math.min(20, best * 4);
-  }
+  const bestTermMatch = Math.max(0, ...c.issueIds.map(id => matchedIssueTerms(c, id, ctx)));
+  p += Math.min(30, bestTermMatch * 6);
   if (!c.verified) p -= 20;
   p += Math.min(10, (c.issueIds.length - 1) * 5);
   return p;
@@ -331,7 +341,8 @@ export function chooseForCollection(
       : 0;
     return [{ ...candidate, priority: prioritize(candidate, opts) + (historicalChapter ? 15 : 0) + topicalPriority }];
   });
-  scored.sort((a, b) => b.priority - a.priority);
+  const collectable = (c: Candidate) => opts.canCollect?.(c.url, c.verified) ?? true;
+  scored.sort((a, b) => Number(collectable(b)) - Number(collectable(a)) || b.priority - a.priority);
   const editionKey = (c: Candidate) => {
     const covered = coveredYearFromUrl(c.url, c.title);
     return c.seriesId && covered !== null ? `${c.seriesId}:${covered}` : null;
@@ -343,32 +354,56 @@ export function chooseForCollection(
     if (!k) continue;
     const prev = bestByEdition.get(k);
     const countryEdition = (x: Candidate) => hasCountry(x.url) || hasCountry(x.title);
-    if (!prev || (!countryEdition(prev) && countryEdition(c))) bestByEdition.set(k, c);
+    if (!prev || (collectable(prev) === collectable(c) && !countryEdition(prev) && countryEdition(c))) bestByEdition.set(k, c);
   }
   const pool = scored.filter((c) => {
     const k = editionKey(c);
     return !k || bestByEdition.get(k) === c;
   });
   const issueIds = [...new Set(pool.flatMap((c) => c.issueIds))];
+  const chosen = new Set<Candidate>();
+  const usedHosts = new Set<string>();
+  const hostKey = (c: Candidate) => opts.limitedHost?.(c.url, c.verified);
+  const hasFreeHost = (c: Candidate) => !usedHosts.has(hostKey(c) ?? "");
+  const select = (c: Candidate) => {
+    chosen.add(c);
+    const host = hostKey(c);
+    if (host) usedHosts.add(host);
+  };
+
   // 공통 보고서만으로 쟁점별 수집 기회가 채워지지 않도록 전용 후보를 먼저 시도한다.
-  const initial = opts.perIssueMin > 0 && opts.max >= issueIds.length ? issueIds.flatMap(id => {
-    const candidate = pool.find(doc => doc.verified && doc.issueIds.length === 1 && doc.issueIds[0] === id);
-    return candidate ? [candidate] : [];
-  }).slice(0, opts.max) : [];
-  const chosen = new Set(initial);
-  for (const id of issueIds) {
-    let remaining = opts.perIssueMin - [...chosen].filter(doc => doc.issueIds.includes(id)).length;
-    for (const candidate of pool) {
-      if (remaining <= 0 || chosen.size >= opts.max) break;
-      if (!candidate.issueIds.includes(id) || chosen.has(candidate)) continue;
-      chosen.add(candidate);
-      remaining -= 1;
+  if (opts.perIssueMin > 0 && opts.max >= issueIds.length) {
+    for (const id of issueIds) {
+      const candidate = pool.find(c => collectable(c) && hasFreeHost(c) && c.verified &&
+        c.issueIds.length === 1 && c.issueIds[0] === id);
+      if (candidate) select(candidate);
     }
+  }
+  // 쟁점마다 번갈아 한 건을 더 배정한다. 비슷한 관련성이면 이미 배정한 기관을 반복하지 않는다.
+  for (let round = 0; round < opts.perIssueMin && chosen.size < opts.max; round++) {
+    for (const id of issueIds) {
+      if (chosen.size >= opts.max) break;
+      const selected = [...chosen].filter(c => c.issueIds.includes(id));
+      if (selected.length >= opts.perIssueMin) continue;
+      const available = pool.filter(c => collectable(c) && hasFreeHost(c) && c.issueIds.includes(id) && !chosen.has(c));
+      const best = available[0];
+      if (!best) continue;
+      const publishers = new Set(selected.map(collectionPublisher));
+      const bestMatch = matchedIssueTerms(best, id, opts);
+      const differentPublisher = available.find(c => c.verified && !publishers.has(collectionPublisher(c)) &&
+        c.priority >= best.priority - 20 &&
+        matchedIssueTerms(c, id, opts) >= Math.max(1, bestMatch - 1));
+      select(differentPublisher ?? best);
+    }
+  }
+  // 등록된 경로가 있고 이번 조사에서 요청할 수 있는 문서를 먼저 채운다.
+  for (const c of pool) {
+    if (chosen.size >= opts.max) break;
+    if (collectable(c) && hasFreeHost(c) && !chosen.has(c)) select(c);
   }
   for (const c of pool) {
     if (chosen.size >= opts.max) break;
     chosen.add(c);
   }
-  const started = new Set(initial);
-  return [...initial, ...pool.filter(candidate => chosen.has(candidate) && !started.has(candidate))];
+  return [...chosen];
 }

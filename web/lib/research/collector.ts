@@ -12,6 +12,29 @@ function hostname(url: string): string | null {
   return parsed.protocol === "https:" ? parsed.hostname : null;
 }
 
+function collectionRoute(url: string, verified: boolean) {
+  const target = verified ? url.split("#", 1)[0] : stripQuery(url);
+  const host = hostname(target);
+  const copy = host ? copies.get(target) ?? copies.get(stripQuery(target)) : undefined;
+  // 발견 전용 출처는 등록된 공식 대체본이 있더라도 원래 URL에 요청하지 않는다.
+  const targets = [target, copy].filter((candidate): candidate is string =>
+    !!candidate && allowed.has(hostname(candidate) ?? ""));
+  return { target, targets };
+}
+
+/** 현재 수집 정책에 원문 또는 등록된 대체본 경로가 있는지 확인한다. */
+export function hasCollectorRoute(url: string, verified: boolean): boolean {
+  return collectionRoute(url, verified).targets.length > 0;
+}
+
+/** 같은 조사에서 첫 시도만 허용되는 호스트의 키. */
+export function limitedCollectorHost(url: string, verified: boolean): string | null {
+  const first = collectionRoute(url, verified).targets[0];
+  if (!first) return null;
+  const host = new URL(first).hostname;
+  return automatic.has(host) ? null : host.replace(/^www\./, "");
+}
+
 async function collectRemote(endpoint: string, token: string, target: string, signal?: AbortSignal): Promise<FetchResult> {
   const failed = (reason: string): FetchResult => ({ ok: false, url: target, reason });
   try {
@@ -56,12 +79,7 @@ export function researchCollector(
   if (!endpoint && !token) return (url, verified) => fetchDocument(url, { verified });
   const attempted = new Set<string>();
   return async (url, verified) => {
-    const target = verified ? url.split("#", 1)[0] : stripQuery(url);
-    const host = hostname(target);
-    const copy = host ? copies.get(target) ?? copies.get(stripQuery(target)) : undefined;
-    // 발견 전용 출처는 등록된 공식 대체본이 있더라도 원래 URL에 요청하지 않는다.
-    const targets = [target, copy].filter((candidate): candidate is string =>
-      !!candidate && allowed.has(hostname(candidate) ?? ""));
+    const { target, targets } = collectionRoute(url, verified);
     if (!targets.length) {
       return { ok: false, url, reason: "자동 수집 대상 외 출처 · 원문 수동 확인" };
     }
