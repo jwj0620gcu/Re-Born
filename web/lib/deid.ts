@@ -10,6 +10,7 @@
 
 import { docxText, HwpLockedError, hwpText, hwpxText } from "./docText";
 import { imageCanvas, type FileOcr, type Ocr, type OcrPage } from "./ocr";
+import { findCountries, findCountry } from "./interviewCheck";
 
 export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "생년월일", "여권번호", "사업자번호", "사건번호", "주소", "기타", "직접"] as const;
 
@@ -862,14 +863,37 @@ export interface Extracted {
   needsConfirm: string[];
 }
 
-/** COI 조사에서 자주 등장하는 국가 (한국어 표기). 매칭은 '맥락 유지' 대상. */
-const COUNTRIES = [
-  "가나", "카메룬", "방글라데시", "나이지리아", "에티오피아", "이집트", "우간다",
-  "콩고", "수단", "소말리아", "파키스탄", "아프가니스탄", "이란", "이라크", "시리아",
-  "예멘", "미얀마", "네팔", "스리랑카", "인도", "중국", "러시아", "우즈베키스탄",
-  "카자흐스탄", "튀르키예", "터키", "라이베리아", "시에라리온", "코트디부아르",
-  "기니", "말리", "짐바브웨", "르완다", "부룬디", "앙골라",
-];
+/** 신청인이 지금 머무는 나라 — 자료에 나와도 출신국으로 보지 않는다 */
+const HOST_COUNTRIES = new Set(["한국", "대한민국"]);
+/** 출신을 밝히는 말 — 이런 문장에 나온 나라를 먼저 본다 */
+const ORIGIN_CUE = /출신|국적|태어|고향|본국|에서\s*왔|에서\s*온/;
+
+/**
+ * 자료에서 신청인의 출신국을 고른다 (자료 내용 기준, 추정하지 않음).
+ * 1) "국적:"·"출신국:" 같은 라벨에 적힌 나라
+ * 2) 출신을 밝히는 문장("~에서 태어난", "~ 출신")에 나온 나라가 하나뿐이면 그 나라
+ * 3) 여러 문장에 나온 나라 중 가장 많이 나온 나라 — 같은 수로 겹치면 어느 쪽인지 알 수 없어 미상(null)
+ * 예전에는 정해진 목록 순서대로 처음 걸리는 나라를 골라, 미얀마 사건 자료에 방글라데시가 한 번만 나와도 방글라데시가 됐다.
+ */
+export function pickOriginCountry(text: string): string | null {
+  const label = firstLabel(text, ["출신국", "국적", "출신 국가"]);
+  if (label) {
+    const c = findCountry(label);
+    if (!c) return label;
+    if (!HOST_COUNTRIES.has(c)) return c;
+  }
+  const sentences = text.split(/[\n.。!?]+/);
+  const origins = (ss: string[]) => ss.map((t) => findCountries(t).filter((c) => !HOST_COUNTRIES.has(c)));
+  const cued = [...new Set(origins(sentences.filter((t) => ORIGIN_CUE.test(t))).flat())];
+  if (cued.length === 1) return cued[0];
+  // 나라마다 나온 문장 수
+  const count = new Map<string, number>();
+  for (const cs of origins(sentences)) for (const c of new Set(cs)) count.set(c, (count.get(c) ?? 0) + 1);
+  const ranked = [...count].sort((x, y) => y[1] - x[1]);
+  if (!ranked.length) return null;
+  if (ranked.length > 1 && ranked[0][1] === ranked[1][1]) return null;
+  return ranked[0][0];
+}
 
 const RISK_KEYWORDS: { risk: string; words: string[] }[] = [
   { risk: "체포·구금", words: ["체포", "구금", "연행", "구속", "수감", "억류"] },
@@ -893,9 +917,7 @@ function firstLabel(text: string, labels: string[]): string | null {
 }
 
 export function extract(text: string): Extracted {
-  const country =
-    COUNTRIES.find((c) => text.includes(c)) ??
-    firstLabel(text, ["출신국", "국적", "출신 국가"]);
+  const country = pickOriginCountry(text);
   const region = firstLabel(text, ["출신지", "출신 지역", "거주 지역", "지역"]);
 
   // 사건·시기: 연도(2019년 / 2019.3 / 2019-03)가 든 문장 조각.
