@@ -115,7 +115,7 @@ export default function UploadStep({ items, setItems, onText, onSkip }: UploadSt
           <strong>파일을 보내주세요!</strong>
         </>
       }
-      subtitle="사건 경위서, 상담 기록, 기존 서면 등을 올려 주세요. 개인정보는 먼저 가린 뒤에 정리하고, 부족한 내용은 질문으로 이어서 채워요."
+      subtitle="사건 경위서, 상담 기록, 기존 서면 등 관련 자료를 올려주시면 내용을 정리하고, 조사에 필요한 질문을 이어갈게요."
     >
       <div className="mx-auto flex w-full max-w-[540px] flex-col gap-4 text-left">
         {/* 드롭존 */}
