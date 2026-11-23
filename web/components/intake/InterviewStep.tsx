@@ -78,8 +78,6 @@ interface InterviewStepProps {
 }
 
 const EXTRA_Q = "추가로 알려 주신 내용";
-/** 대화 영역 아래 가장자리를 흐리게 — 72px에 걸쳐 불투명 → 투명 */
-const BOTTOM_FADE = "linear-gradient(to bottom, #000 calc(100% - 72px), transparent)";
 const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
 const UNKNOWN_A = "모르겠습니다";
 const EXTRA_DONE_TEXT = "덧붙여 주신 내용도 반영했어요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
@@ -370,6 +368,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       title={null}
       maxWidth={760}
       fillViewport
+      dockOverlay
       arrowFooter
       backPosition="footer"
       footer={
@@ -426,7 +425,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     >
       {!started ? (
         // 히어로는 스크롤 영역 밖에 둔다 → 구슬의 빛·움직임이 잘리지 않는다
-        <div className="flex min-h-0 flex-1 flex-col overflow-visible pt-4">
+        // 입력창 줄이 떠 있으니 그 높이만큼 아래를 비워, 첫 화면 내용이 입력창에 가리지 않게
+        <div className="flex min-h-0 flex-1 flex-col overflow-visible pb-[var(--dock-h,0px)] pt-4">
           {/* 히어로: AI 페르소나 오브가 먼저 말을 건다 */}
             <div className="flex flex-1 flex-col items-center justify-center text-center">
               <PersonaOrb size={132} />
@@ -483,12 +483,12 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
           {/* 스크롤 영역을 좌우로 64px씩 넓히고(-mx-16) 같은 만큼 안쪽 여백(px-16)을 줘서, 말풍선 위치는 그대로 두고
               아바타 구슬의 빛(아래 22px·흐림 55px)과 떠다니는 움직임(최대 11px)이 영역 안에 들어오게 한다 */}
           {/* 스크롤바는 숨긴다(메신저처럼) — 휠·터치·키보드 스크롤은 그대로. 새 말풍선이 오면 맨 아래로 내려간다 */}
-          {/* 아래 가장자리 72px은 점점 투명하게(메신저 앱처럼) — 위로 올려 볼 때 아래에서 잘리는 말풍선이 흐리게 사라진다.
-              맨 아래에서는 마지막 말풍선이 아래 여백(pb-20 = 80px) 위에 있어 흐려지지 않는다 */}
+          {/* 대화 영역은 화면 맨 아래까지 이어지고, 입력창 줄(dockOverlay)이 그 위에 떠 있다 — 위로 올려 볼 때 말풍선이
+              입력창 뒤로 흘러가며 반투명·흐림 너머로 비친다(메신저 앱처럼). 아래 여백 = 입력창 줄 높이(--dock-h) + 24px라서
+              맨 아래에서는 마지막 말풍선이 입력창에 가리지 않는다 */}
           <div
             ref={listRef}
-            className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-20 pt-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            style={{ maskImage: BOTTOM_FADE, WebkitMaskImage: BOTTOM_FADE }}
+            className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-[calc(var(--dock-h,0px)+1.5rem)] pt-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
