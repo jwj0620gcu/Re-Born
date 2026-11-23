@@ -104,6 +104,14 @@ describe("카드 게이트 (⑪)", () => {
     expect(fit("actual_outcome")).toBe("direct");
   });
 
+  it("입증취지는 서면 문체일 때만 카드에 싣는다", () => {
+    const build = (purpose?: string) => buildCards(DOC, [1, 2, 3, 4, 5], { meta: DOC.meta, selections: [sel({ purpose })] }, ["1"], ctx).cards[0];
+    expect(build("당국이 시위 참가자를 구금한 사실.").purpose).toBe("당국이 시위 참가자를 구금한 사실");
+    expect(build("당국이 구금했다고 보고해요.").purpose).toBeUndefined();
+    expect(build("당국이 구금하였다고 보고합니다").purpose).toBeUndefined();
+    expect(build().purpose).toBeUndefined();
+  });
+
   it("열람하지 않은 문단은 인용할 수 없다", () => {
     const { cards, rejected } = buildCards(DOC, [1, 2, 3], { meta: DOC.meta, selections: [sel()] }, ["1"], ctx);
     expect(cards).toHaveLength(0);
@@ -268,6 +276,19 @@ describe("게재본 중복 제거", () => {
     const { cards } = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel()] }, ["1"], ctx);
     const copy = { ...cards[0], id: "copy", finalUrl: "https://www.ecoi.net/en/document/1.html", pct: 99 };
     expect(dedupeAcrossDocs([copy, cards[0]]).map((c) => c.id)).toEqual([cards[0].id]);
+  });
+
+  it("같은 쟁점에서 더 긴 카드에 통째로 들어 있는 카드는 뺀다", () => {
+    const { cards } = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel()] }, ["1"], ctx);
+    const long = "Authorities detained members of the opposition after the protest and held them for several weeks without charge, according to monitors.";
+    const wide = { ...cards[0], id: "wide", docId: "pdf", original: [{ ...cards[0].original[0], text: `Earlier context. ${long}` }, { ...cards[0].original[1], text: "Later context." }] };
+    const part = { ...cards[0], id: "part", docId: "web", original: [{ ...cards[0].original[0], text: long.replace("protest and", "protest  and") }] };
+    expect(dedupeAcrossDocs([part, wide]).map((c) => c.id)).toEqual(["wide"]);
+    // 다른 쟁점이면 각각 남긴다
+    expect(dedupeAcrossDocs([{ ...part, issueId: "2" }, wide]).map((c) => c.id).sort()).toEqual(["part", "wide"]);
+    // 짧은 문단은 우연히 겹칠 수 있어 지우지 않는다
+    const short = { ...part, id: "short", original: [{ ...part.original[0], text: "Earlier context." }] };
+    expect(dedupeAcrossDocs([short, wide]).map((c) => c.id).sort()).toEqual(["short", "wide"]);
   });
 });
 
