@@ -64,3 +64,17 @@ it("Refworld의 영문 경로 유무와 상관없이 같은 지침을 한 번만
     different,
   ]);
 });
+
+it("명시된 지침은 UNHCR 본사이트와 합본 PDF가 함께 검색돼도 한 번 처리한다", async () => {
+  const { mergeCandidates } = await import("../discover");
+  const found = {
+    url: "https://www.unhcr.org/sites/default/files/legacy-pdf/40d8427a4.pdf",
+    query: "religion-based claims", title: "UNHCR Guidelines on International Protection No. 6",
+    issueIds: ["1"], seriesId: "unhcr", targetCovers: null, verified: true, priority: 0,
+  };
+  const archive = { ...found, url: "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf" };
+  const named = { ...found, url: "https://www.refworld.org/policy/legalguidance/unhcr/2004/en/32412",
+    issueIds: ["2"], namedGuideline: true };
+  expect(mergeCandidates([found, archive, named])).toEqual([{ ...named, issueIds: ["1", "2"] }]);
+  expect(mergeCandidates([found, archive])).toEqual([found, archive]);
+});

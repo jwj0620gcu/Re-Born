@@ -6,7 +6,7 @@
 import { canonUrl } from "./fetchDoc";
 import { structured, type LlmConfig } from "./openai";
 import type { ResearchPlan } from "./plan";
-import { namedUnhcrGuidelines, relatedUnReportFor, scopedOfficialCopyFor } from "./officialCopies";
+import { handbookCopyForTitle, namedUnhcrGuidelines, relatedUnReportFor, scopedOfficialCopyFor } from "./officialCopies";
 import { ecoiIrbNumber, findIrbOriginals, type IrbOriginal } from "./irbOriginal";
 import {
   AGGREGATORS,
@@ -221,6 +221,10 @@ export async function discover(
 
 /** 같은 문서(canon URL)는 하나로 합치고 쟁점 목록을 모은다. 근거로 쓰지 않는 도메인은 뺀다. */
 export function mergeCandidates(list: readonly Candidate[]): Candidate[] {
+  const namedCopies = new Set(list.flatMap(c => {
+    const copy = c.namedGuideline && URL.canParse(c.url) && scopedOfficialCopyFor(new URL(c.url));
+    return copy ? [copy.id] : [];
+  }));
   const map = new Map<string, Candidate>();
   for (const c of list) {
     if (isBlocked(c.url)) continue;
@@ -231,8 +235,9 @@ export function mergeCandidates(list: readonly Candidate[]): Candidate[] {
       continue;
     }
     if (u.protocol !== "https:" && u.protocol !== "http:") continue;
-    const refworldCopy = u.hostname.replace(/^www\./, "") === "refworld.org" ? scopedOfficialCopyFor(u) : undefined;
-    const key = refworldCopy?.id ?? canonUrl(c.url);
+    const refworld = u.hostname.replace(/^www\./, "") === "refworld.org";
+    const copy = scopedOfficialCopyFor(u) ?? handbookCopyForTitle(c.url, c.title);
+    const key = copy && (refworld || namedCopies.has(copy.id)) ? copy.id : canonUrl(c.url);
     const prev = map.get(key);
     if (prev) {
       prev.issueIds = [...new Set([...prev.issueIds, ...c.issueIds])];
@@ -243,7 +248,15 @@ export function mergeCandidates(list: readonly Candidate[]): Candidate[] {
         prev.title = c.title || prev.title;
       }
       prev.verified = prev.verified || c.verified;
-      if (c.namedGuideline) prev.namedGuideline = true;
+      if (c.namedGuideline) {
+        // 명시된 지침의 별칭은 등록된 공식 대체 경로로 통일한다.
+        if (copy && refworld && new URL(prev.url).hostname.replace(/^www\./, "") !== "refworld.org") {
+          prev.url = c.url;
+          prev.title = c.title;
+          prev.seriesId = c.seriesId;
+        }
+        prev.namedGuideline = true;
+      }
       prev.targetCovers = prev.targetCovers ?? c.targetCovers;
       if (!prev.title && c.title) prev.title = c.title;
     } else {
