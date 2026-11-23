@@ -6,7 +6,7 @@
 import { canonUrl } from "./fetchDoc";
 import { structured, type LlmConfig } from "./openai";
 import type { ResearchPlan } from "./plan";
-import { relatedUnReportFor } from "./officialCopies";
+import { namedUnhcrGuidelines, relatedUnReportFor } from "./officialCopies";
 import { ecoiIrbNumber, findIrbOriginals, type IrbOriginal } from "./irbOriginal";
 import {
   AGGREGATORS,
@@ -35,6 +35,7 @@ export interface Candidate {
   verified: boolean;
   priority: number;
   irbOriginal?: IrbOriginal;
+  namedGuideline?: boolean;
 }
 
 interface Query {
@@ -211,7 +212,11 @@ export async function discover(
     const report = candidate.verified && relatedUnReportFor(candidate.url);
     return report ? [{ ...candidate, ...report, seriesId: null, targetCovers: null }] : [];
   });
-  return { candidates: mergeCandidates([...candidates, ...related]), failedBatches };
+  const guidelines = plan.issues.flatMap(issue => namedUnhcrGuidelines(issue.issueText).map(doc => ({
+    ...doc, query: doc.title, issueIds: [issue.issueId], seriesId: "unhcr", targetCovers: null,
+    verified: true, priority: 0, namedGuideline: true,
+  })));
+  return { candidates: mergeCandidates([...candidates, ...related, ...guidelines]), failedBatches };
 }
 
 /** 같은 문서(canon URL)는 하나로 합치고 쟁점 목록을 모은다. 근거로 쓰지 않는 도메인은 뺀다. */
@@ -237,6 +242,7 @@ export function mergeCandidates(list: readonly Candidate[]): Candidate[] {
         prev.title = c.title || prev.title;
       }
       prev.verified = prev.verified || c.verified;
+      if (c.namedGuideline) prev.namedGuideline = true;
       prev.targetCovers = prev.targetCovers ?? c.targetCovers;
       if (!prev.title && c.title) prev.title = c.title;
     } else {
@@ -279,7 +285,7 @@ function collectionPublisher(candidate: Candidate): string {
  * - 검색 출처에서 확인되지 않은 URL -20, 여러 쟁점에 걸친 문서 +5씩(최대 +10)
  */
 export function prioritize(c: Candidate, ctx: PriorityContext): number {
-  let p = 0;
+  let p = c.namedGuideline ? 50 : 0;
   const now = ctx.now ?? new Date();
   const sourceUrl = c.irbOriginal?.url ?? c.url;
   const series = seriesForUrl(sourceUrl);
