@@ -368,7 +368,7 @@ export class PdfTooLongError extends Error {
 /** 이벤트 루프에 양보 — 큰 PDF를 읽는 동안 다른 문서·스트림 전송이 멈추지 않게 */
 const yieldToLoop = () => new Promise<void>((r) => setImmediate(r));
 
-export async function readPdf(bytes: Uint8Array, maxPages = Infinity): Promise<PdfPage[]> {
+export async function readPdf(bytes: Uint8Array, maxPages = Infinity, range?: { from: number; to: number }): Promise<PdfPage[]> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   // Node에는 Web Worker가 없어 pdf.js가 워커 파일을 경로로 불러오는데, Next 서버 번들에서는 그 경로가 깨진다
   // ("Setting up fake worker failed"). 워커 모듈을 직접 불러 globalThis.pdfjsWorker에 두면 경로 없이 그것을 쓴다.
@@ -384,9 +384,12 @@ export async function readPdf(bytes: Uint8Array, maxPages = Infinity): Promise<P
   const doc = await task.promise;
   try {
     // 쪽 수를 먼저 본다: 상한을 넘는 전권 PDF는 글자를 꺼내기 전에 거절한다
-    if (doc.numPages > maxPages) throw new PdfTooLongError(doc.numPages);
+    const from = range?.from ?? 1;
+    const to = range?.to ?? doc.numPages;
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || from > to || to > doc.numPages) throw new RangeError("Invalid PDF page range");
+    if (to - from + 1 > maxPages) throw new PdfTooLongError(to - from + 1);
     const pages: PdfPage[] = [];
-    for (let n = 1; n <= doc.numPages; n++) {
+    for (let n = from; n <= to; n++) {
       await yieldToLoop();
       const page = await doc.getPage(n);
       const vp = page.getViewport({ scale: 1 });
@@ -444,9 +447,10 @@ export async function extractParagraphs(
   bytes: Uint8Array,
   kind: "pdf" | "html",
   maxPages = Infinity,
+  range?: { from: number; to: number },
 ): Promise<{ paragraphs: Paragraph[]; pages: number | null }> {
   if (kind === "pdf") {
-    const pages = await readPdf(bytes, maxPages);
+    const pages = await readPdf(bytes, maxPages, range);
     return { paragraphs: pdfParagraphs(pages), pages: pages.length };
   }
   const html = new TextDecoder("utf-8", { fatal: false }).decode(bytes);

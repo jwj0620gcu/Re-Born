@@ -1,0 +1,27 @@
+import { expect, it } from "vitest";
+import { handbookCopyForTitle, paragraphsInOfficialCopy, scopedOfficialCopyFor } from "../officialCopies";
+import type { Paragraph } from "../types";
+
+const paragraph = (paraId: number, page: number, text: string): Paragraph => ({
+  paraId, page, pageEnd: page, text, fragment: false, heading: false, footnote: false,
+});
+
+it("UNHCR 제6호로 발견한 합본은 지정된 물리적 PDF 쪽에서만 발췌한다", () => {
+  const url = "https://digitallibrary.un.org/nanna/record/752983/files/4f33c8d92.pdf?version=1";
+  const copy = handbookCopyForTitle(url, "Guidelines on International Protection No. 6")!;
+  const inside = paragraph(2, 133, "Religion-based refugee claims");
+  expect(paragraphsInOfficialCopy([paragraph(1, 22, "Handbook"), inside, paragraph(3, 140, "Next guideline")], copy)).toEqual([inside]);
+  expect(handbookCopyForTitle(url, "UNHCR Handbook")).toBeUndefined();
+});
+
+it("GovInfo에서 가나 장과 인접 국가가 페이지를 공유해도 장 제목 사이만 남긴다", () => {
+  const copy = scopedOfficialCopyFor(new URL("https://2009-2017.state.gov/j/drl/rls/hrrpt/2008/af/119004.htm"))!;
+  const text = paragraph(3, 302, "Ghana report");
+  const data = [
+    paragraph(1, 302, "Previous country"),
+    paragraph(2, 302, "GHANA"), text, paragraph(4, 318, "GUINEA"),
+    paragraph(5, 318, "Next country"),
+  ];
+  expect(paragraphsInOfficialCopy(data, copy)).toEqual([text]);
+  expect(paragraphsInOfficialCopy(data.slice(0, 3), copy)).toEqual([]);
+});
