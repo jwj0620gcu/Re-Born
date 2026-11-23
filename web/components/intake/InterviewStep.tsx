@@ -381,8 +381,9 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       dock={
         <>
           {showUnknown && (
-            // 입력칸과 같은 모서리(14px). 추천 칩 뒤에 "모르겠습니다"를 두고, 그것만 파란 그라데이션이 흐른다(.unknown-shine)
-            <div className="mb-2 flex flex-wrap justify-center gap-2">
+            // 입력칸과 같은 모서리(14px). 추천 칩 뒤에 "모르겠습니다"를 두고, 그것만 빛이 테두리를 따라 돈다(.unknown-shine)
+            // 입력창과 16px 띄운다 — 버튼과 입력창이 붙어 보이지 않으면서 한 묶음으로 읽히게
+            <div className="mb-4 flex flex-wrap justify-center gap-2">
               {chips.map((c) => (
                 <button
                   key={c}
