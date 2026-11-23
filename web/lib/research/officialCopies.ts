@@ -87,3 +87,25 @@ export function paragraphsInOfficialCopy(paragraphs: Paragraph[], copy: ScopedOf
   const last = scoped.findIndex(p => p.page === to && p.text.trim() === end);
   return first >= 0 && last > first ? scoped.slice(first + 1, last) : [];
 }
+
+/** 같은 보도자료로 표시하지 않고, 해당 쟁점을 다루는 UN 보고서를 별도 후보로 추가한다. */
+export function relatedUnReportFor(rawUrl: string): { url: string; title: string } | undefined {
+  if (!URL.canParse(rawUrl)) return undefined;
+  const url = new URL(rawUrl);
+  const host = url.hostname.replace(/^www\./, "");
+  const path = url.pathname.replace(/\/$/, "");
+  if ((host === "ohchr.org" && path === "/en/press-releases/2022/08/iran-un-experts-alarmed-escalating-religious-persecution") ||
+      (host === "ecoi.net" && ["/en/document/2077818.html", "/de/dokument/2077818.html"].includes(path))) {
+    return {
+      url: "https://digitallibrary.un.org/record/4031245/files/A_HRC_53_23-EN.pdf",
+      title: "Situation of human rights in the Islamic Republic of Iran, including religious minorities — Report of the Secretary-General (A/HRC/53/23)",
+    };
+  }
+  if ((host === "ohchr.org" && path === "/en/press-releases/2024/12/iran-experts-alarmed-systematic-targeting-bahai-women") ||
+      (host === "ecoi.net" && ["/en/document/2120526.html", "/de/dokument/2120526.html"].includes(path))) {
+    return {
+      url: "https://digitallibrary.un.org/record/4081040/files/A_HRC_58_62-EN.pdf",
+      title: "Situation of human rights in the Islamic Republic of Iran, including Baha’i women — Report of the Special Rapporteur (A/HRC/58/62)",
+    };
+  }
+}

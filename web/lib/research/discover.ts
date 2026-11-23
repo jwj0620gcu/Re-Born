@@ -6,6 +6,7 @@
 import { canonUrl } from "./fetchDoc";
 import { structured, type LlmConfig } from "./openai";
 import type { ResearchPlan } from "./plan";
+import { relatedUnReportFor } from "./officialCopies";
 import { ecoiIrbNumber, findIrbOriginals, type IrbOriginal } from "./irbOriginal";
 import {
   AGGREGATORS,
@@ -206,7 +207,11 @@ export async function discover(
     candidate.irbOriginal = irbOriginal;
     candidate.seriesId = "irb_rir";
   }
-  return { candidates, failedBatches };
+  const related = candidates.flatMap(candidate => {
+    const report = candidate.verified && relatedUnReportFor(candidate.url);
+    return report ? [{ ...candidate, ...report, seriesId: null, targetCovers: null }] : [];
+  });
+  return { candidates: mergeCandidates([...candidates, ...related]), failedBatches };
 }
 
 /** 같은 문서(canon URL)는 하나로 합치고 쟁점 목록을 모은다. 근거로 쓰지 않는 도메인은 뺀다. */

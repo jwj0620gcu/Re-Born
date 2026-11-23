@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { handbookCopyForTitle, paragraphsInOfficialCopy, scopedOfficialCopyFor } from "../officialCopies";
+import { handbookCopyForTitle, paragraphsInOfficialCopy, relatedUnReportFor, scopedOfficialCopyFor } from "../officialCopies";
 import type { Paragraph } from "../types";
 
 const paragraph = (paraId: number, page: number, text: string): Paragraph => ({
@@ -24,4 +24,13 @@ it("GovInfo에서 가나 장과 인접 국가가 페이지를 공유해도 장 �
   ];
   expect(paragraphsInOfficialCopy(data, copy)).toEqual([text]);
   expect(paragraphsInOfficialCopy(data.slice(0, 3), copy)).toEqual([]);
+});
+
+it("OHCHR 보도자료에는 독립된 UN 보고서 후보만 제안한다", () => {
+  const source = "https://www.ohchr.org/en/press-releases/2024/12/iran-experts-alarmed-systematic-targeting-bahai-women";
+  expect(scopedOfficialCopyFor(new URL(source))).toBeUndefined();
+  expect(relatedUnReportFor(source)).toMatchObject({
+    url: "https://digitallibrary.un.org/record/4081040/files/A_HRC_58_62-EN.pdf",
+    title: expect.stringContaining("A/HRC/58/62"),
+  });
 });
