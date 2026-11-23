@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { CHALLENGE } from "./extract";
+import type { ScopedOfficialCopy } from "./officialCopies";
 import type { CollectionMethod, DocKind } from "./types";
 
 export const USER_AGENT =
@@ -21,7 +22,7 @@ const TIMEOUT_MS = 30_000;
 const MAX_REDIRECTS = 5;
 
 export type FetchResult =
-  | { ok: true; url: string; finalUrl: string; kind: DocKind; bytes: Uint8Array; sha256: string; accessedAt: string; collectionMethod?: CollectionMethod; publicCopy?: boolean }
+  | { ok: true; url: string; finalUrl: string; kind: DocKind; bytes: Uint8Array; sha256: string; accessedAt: string; collectionMethod?: CollectionMethod; publicCopy?: boolean; scopedCopy?: ScopedOfficialCopy }
   | { ok: false; url: string; reason: string };
 
 /** IPv4/IPv6 주소가 공인 주소인지 */

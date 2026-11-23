@@ -2,6 +2,7 @@ import policy from "../../collector/policy.json";
 import { detectKind, fetchDocument, readCapped, sha256, stripQuery, urlProblem, type FetchResult } from "./fetchDoc";
 import { CHALLENGE } from "./extract";
 import { isBlocked } from "./sources";
+import { scopedOfficialCopyFor } from "./officialCopies";
 
 const automatic = new Set(policy.automatic);
 const allowed = new Set([...policy.automatic, ...policy.robotsRequired]);
@@ -28,11 +29,12 @@ function collectionRoute(url: string, verified: boolean) {
   const host = hostname(clean);
   const registered = !!host && allowed.has(host);
   const target = verified && registered ? url.split("#", 1)[0] : clean;
-  const copy = host ? copies.get(target) ?? copies.get(clean) : undefined;
+  const scopedCopy = host ? scopedOfficialCopyFor(new URL(url)) : undefined;
+  const copy = scopedCopy?.url ?? (host ? copies.get(target) ?? copies.get(clean) : undefined);
   const targets: string[] = [];
   if (registered || (verified && host && canCheckPublicHost(new URL(clean)) && !isBlocked(clean))) targets.push(target);
-  if (copy && allowed.has(hostname(copy) ?? "")) targets.push(copy);
-  return { target, targets };
+  if (copy && (allowed.has(hostname(copy) ?? "") || (scopedCopy && canCheckPublicHost(new URL(copy))))) targets.push(copy);
+  return { target, targets, scopedCopy };
 }
 
 /** 현재 수집 정책에 원문 또는 등록된 대체본 경로가 있는지 확인한다. */
@@ -92,8 +94,9 @@ export function researchCollector(
 ): (url: string, verified: boolean) => Promise<FetchResult> {
   if (!endpoint && !token) return (url, verified) => fetchDocument(url, { verified });
   const attempted = new Set<string>();
+  const archives = new Map<string, Promise<FetchResult>>();
   return async (url, verified) => {
-    const { target, targets } = collectionRoute(url, verified);
+    const { target, targets, scopedCopy } = collectionRoute(url, verified);
     if (!targets.length) {
       return { ok: false, url, reason: "자동 수집 대상 외 출처 · 원문 수동 확인" };
     }
@@ -102,10 +105,16 @@ export function researchCollector(
     for (const candidate of targets) {
       const key = new URL(candidate).hostname.replace(/^www\./, "");
       const limited = !automatic.has(new URL(candidate).hostname);
-      if (limited && attempted.has(key)) continue;
-      if (limited) attempted.add(key);
-      const next = await collectRemote(endpoint, token, candidate, signal);
-      if (next.ok) return { ...next, url, publicCopy: candidate !== target };
+      const isScopedCopy = scopedCopy?.url === candidate;
+      let request = isScopedCopy ? archives.get(candidate) : undefined;
+      if (!request) {
+        if (limited && attempted.has(key)) continue;
+        if (limited) attempted.add(key);
+        request = collectRemote(endpoint, token, candidate, signal);
+        if (isScopedCopy) archives.set(candidate, request);
+      }
+      const next = await request;
+      if (next.ok) return { ...next, url, publicCopy: candidate !== target, scopedCopy: isScopedCopy ? scopedCopy : undefined };
       failures.push(candidate === target ? next.reason : `공식 대체본: ${next.reason}`);
     }
     return { ok: false, url, reason: failures.join(" / ") || "동일 출처의 자동 수집 시도 한도 도달" };
