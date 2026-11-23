@@ -24,6 +24,7 @@ import {
   EMPTY_FACTS,
   MAX_QUESTIONS,
   buildInterviewRequest,
+  docNotesOf,
   fetchNextQuestion,
   mergeFacts,
   type InterviewFacts,
@@ -259,7 +260,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       abortRef.current = ctrl;
       setPending(true);
       const res = await fetchNextQuestion(
-        buildInterviewRequest(history, extracted?.issues ?? [], masks, known, askMissing(known, history)),
+        buildInterviewRequest(history, extracted?.issues ?? [], masks, known, askMissing(known, history), docNotesOf(extracted)),
         ctrl.signal,
       );
       if (ctrl.signal.aborted) return;

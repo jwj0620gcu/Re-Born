@@ -6,6 +6,7 @@
  * - messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
  * - known(이미 확인된 조건)도 같은 maskOutbound를 거치고, 항목마다 MAX_KNOWN_TEXT자로 자른다.
  * - missing은 고정된 항목 이름(ASK_KEYS)만 담는다 — 사건 내용이 없다.
+ * - doc(업로드 자료 요약: 국가·연도별 사건·위험과 행위자)도 maskOutbound를 거친다 — AI가 자료를 알고 묻게 한다.
  *
  * 응답에는 다음 질문과 함께 facts(지금까지 대화에서 사용자가 직접 말한 사실)가 온다.
  * 답 하나에 국가·시기·박해가 함께 들어 있어도 칸마다 다시 묻지 않게 하려는 것. 말하지 않은 값은 null(미상).
@@ -22,6 +23,9 @@ export const MAX_ISSUES = 10;
 export const MAX_TEXT = 1000;
 export const MAX_QUESTION_TEXT = 200;
 export const MAX_KNOWN_TEXT = 40;
+/** 자료 요약 줄 수·한 줄 길이 상한 */
+export const MAX_DOC_NOTES = 12;
+export const MAX_DOC_TEXT = 200;
 export const KNOWN_KEYS = ["country", "region", "period", "profile"] as const;
 /** facts 항목 하나의 최대 길이 */
 export const MAX_FACT_TEXT = 200;
@@ -51,6 +55,8 @@ export interface InterviewRequest {
   known: Known;
   /** 아직 확인하지 않은 항목 (askMissing). 구버전 요청엔 없다(서버가 빈 배열로 채움) */
   missing: AskKey[];
+  /** 업로드 자료 요약 (마스킹본, 한 줄에 하나). 파일 없이 시작했거나 구버전 요청엔 빈 배열 */
+  doc: string[];
 }
 
 /**
@@ -171,7 +177,14 @@ export function parseInterviewRequest(v: unknown): InterviewRequest | null {
   // missing도 선택 필드: 없으면(구버전) 빈 배열
   const missing = v.missing === undefined ? [] : parseMissing(v.missing);
   if (!missing) return null;
-  return { history, issues, known, missing };
+  // doc도 선택 필드: 없으면 빈 배열, 있으면 개수·길이를 엄격히 검사
+  let doc: string[] = [];
+  if (v.doc !== undefined) {
+    if (!Array.isArray(v.doc) || v.doc.length > MAX_DOC_NOTES) return null;
+    for (const d of v.doc) if (!isText(d, MAX_DOC_TEXT)) return null;
+    doc = v.doc as string[];
+  }
+  return { history, issues, known, missing, doc };
 }
 
 /** facts 검증: 항목마다 null 또는 MAX_FACT_TEXT자 이내 문자열(빈 문자열은 null로), 쟁점은 MAX_FACT_ISSUES개까지 */
@@ -223,7 +236,8 @@ export function parseNextQuestion(v: unknown): NextQuestion | null {
 /**
  * 서버로 보낼 요청을 만든다 (클라이언트). 외부로 나가는 인터뷰 데이터는 반드시 이 함수를 거친다.
  * 질문·답변·쟁점·known을 한 번에 maskOutbound에 넣어 같은 값은 같은 자리표시자가 되게 한다.
- * conditions는 buildCaseConditions(extracted, qa)의 결과, missing은 askMissing의 결과. 8KB를 넘으면 오래된 이력부터 뺀다.
+ * conditions는 buildCaseConditions(extracted, qa)의 결과, missing은 askMissing의 결과, docNotes는 자료 요약(docNotesOf).
+ * 본문 한도를 넘으면 오래된 이력부터 뺀다.
  */
 export function buildInterviewRequest(
   qa: readonly HistoryItem[],
@@ -231,26 +245,49 @@ export function buildInterviewRequest(
   masks: readonly Mask[],
   conditions: Pick<CaseConditions, KnownKey>,
   missing: readonly AskKey[] = [],
+  docNotes: readonly string[] = [],
 ): InterviewRequest {
   const recent = qa.slice(-MAX_HISTORY);
   const topIssues = issues.slice(0, MAX_ISSUES);
   const knownIn = KNOWN_KEYS.map((k) => conditions[k]?.trim() ?? "");
-  const masked = maskOutbound([...recent.flatMap((h) => [h.q, h.a]), ...topIssues, ...knownIn], masks);
+  const docIn = docNotes.slice(0, MAX_DOC_NOTES);
+  const masked = maskOutbound([...recent.flatMap((h) => [h.q, h.a]), ...topIssues, ...knownIn, ...docIn], masks);
   const cut = (s: string) => s.slice(0, MAX_TEXT);
 
   let history: HistoryItem[] = recent.map((h, i) => ({ q: cut(masked[2 * i]), a: cut(masked[2 * i + 1]), kind: h.kind }));
   const outIssues = masked.slice(recent.length * 2, recent.length * 2 + topIssues.length).map(cut);
-  const knownOut = masked.slice(recent.length * 2 + topIssues.length);
+  const knownOut = masked.slice(recent.length * 2 + topIssues.length, recent.length * 2 + topIssues.length + KNOWN_KEYS.length);
+  const doc = masked.slice(recent.length * 2 + topIssues.length + KNOWN_KEYS.length).map((d) => d.slice(0, MAX_DOC_TEXT));
   const known: Known = { ...EMPTY_KNOWN };
   KNOWN_KEYS.forEach((k, i) => {
     // shortcut: 자리표시자 중간에서 잘리면 "[이름" 같은 조각이 남는다(서버 검사는 통과, LLM엔 무의미). 40자 넘는 조건이 흔해지면 낱말 경계로 자른다.
     known[k] = knownOut[i].slice(0, MAX_KNOWN_TEXT).trim() || null;
   });
   const outMissing = [...new Set(missing)];
-  while (history.length > 0 && byteLength(JSON.stringify({ history, issues: outIssues, known, missing: outMissing })) > MAX_BODY_BYTES) {
+  while (history.length > 0 && byteLength(JSON.stringify({ history, issues: outIssues, known, missing: outMissing, doc })) > MAX_BODY_BYTES) {
     history = history.slice(1);
   }
-  return { history, issues: outIssues, known, missing: outMissing };
+  return { history, issues: outIssues, known, missing: outMissing, doc };
+}
+
+/**
+ * 업로드 자료 분석값 → AI에 넘길 요약 줄들 (아직 마스킹 전 — buildInterviewRequest가 가린다).
+ * 국가·지역, 연도별 사건, 위험과 그 행위자, 자료에서 확인되지 않은 점. 자료가 없으면 빈 배열.
+ */
+export function docNotesOf(ex: {
+  country: string | null;
+  region: string | null;
+  events: readonly { when: string | null; what: string }[];
+  risks: readonly { risk: string; actor: string | null }[];
+  needsConfirm: readonly string[];
+} | null): string[] {
+  if (!ex) return [];
+  const notes: string[] = [];
+  if (ex.country || ex.region) notes.push(`자료에 나온 국가·지역: ${[ex.country, ex.region].filter(Boolean).join(" ")}`);
+  for (const e of ex.events) notes.push(`자료의 사건(${e.when ?? "시기 미상"}): ${e.what}`);
+  for (const r of ex.risks) notes.push(`자료의 위험: ${r.risk}${r.actor ? ` (행위자: ${r.actor})` : ""}`);
+  if (ex.needsConfirm.length) notes.push(`자료에서 확인되지 않은 점: ${ex.needsConfirm.join(", ")}`);
+  return notes.slice(0, MAX_DOC_NOTES).map((n) => n.slice(0, MAX_DOC_TEXT));
 }
 
 /** 다음 질문을 서버에 묻는다 (클라이언트). 실패·시간 초과·형식 오류면 null → 호출부가 규칙 기반 질문으로 폴백 */
