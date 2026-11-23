@@ -6,7 +6,7 @@
 import { canonUrl } from "./fetchDoc";
 import { structured, type LlmConfig } from "./openai";
 import type { ResearchPlan } from "./plan";
-import { namedUnhcrGuidelines, relatedUnReportFor } from "./officialCopies";
+import { namedUnhcrGuidelines, relatedUnReportFor, scopedOfficialCopyFor } from "./officialCopies";
 import { ecoiIrbNumber, findIrbOriginals, type IrbOriginal } from "./irbOriginal";
 import {
   AGGREGATORS,
@@ -31,7 +31,7 @@ export interface Candidate {
   seriesId: string | null;
   /** 판본 매트릭스 질의로 찾았으면 그 판이 다루는 연도 */
   targetCovers: number | null;
-  /** 실제 웹 검색 출처에 있던 URL인가 */
+  /** 웹 검색 출처 또는 검증된 공식 문서 목록의 URL인가 */
   verified: boolean;
   priority: number;
   irbOriginal?: IrbOriginal;
@@ -231,7 +231,8 @@ export function mergeCandidates(list: readonly Candidate[]): Candidate[] {
       continue;
     }
     if (u.protocol !== "https:" && u.protocol !== "http:") continue;
-    const key = canonUrl(c.url);
+    const refworldCopy = u.hostname.replace(/^www\./, "") === "refworld.org" ? scopedOfficialCopyFor(u) : undefined;
+    const key = refworldCopy?.id ?? canonUrl(c.url);
     const prev = map.get(key);
     if (prev) {
       prev.issueIds = [...new Set([...prev.issueIds, ...c.issueIds])];

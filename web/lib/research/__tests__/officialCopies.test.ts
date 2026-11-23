@@ -51,3 +51,16 @@ it("웹 검색 후보가 없어도 쟁점에 명시한 UNHCR 지침을 후보에
   expect(chosen.issueIds).toEqual(["1"]);
   expect(scopedOfficialCopyFor(new URL(chosen.url))).toMatchObject({ id: "unhcr-gip-2004-6", range: { from: 130, to: 139 } });
 });
+
+it("Refworld의 영문 경로 유무와 상관없이 같은 지침을 한 번만 수집한다", async () => {
+  const { mergeCandidates } = await import("../discover");
+  const link = "https://www.refworld.org/policy/legalguidance/unhcr/2004";
+  const found = { url: link + "/32412", query: "", title: "Religion-Based Refugee Claims", issueIds: ["1"],
+    seriesId: "unhcr", targetCovers: null, verified: true, priority: 0 };
+  const named = { ...found, url: link + "/en/32412", issueIds: ["2"], namedGuideline: true };
+  const different = { ...named, url: link + "/en/32412?lang=fr" };
+  expect(mergeCandidates([found, named, different])).toEqual([
+    { ...found, issueIds: ["1", "2"], namedGuideline: true },
+    different,
+  ]);
+});
