@@ -95,13 +95,19 @@ body {
   .btn-glow-gray:active:not(:disabled) { transform: none; }
 }
 
-/* ── 인터뷰 "모름" 버튼: 파란 그라데이션 테두리가 계속 흐른다 ── */
+/* ── 인터뷰 "모름" 버튼: 밝은 빛이 파란 테두리를 따라 천천히 한 바퀴씩 돈다 ── */
+/* 각도를 애니메이션하려면 등록된 속성이어야 한다(등록 안 되면 돌지 않고 멈춘 테두리로 보인다) */
+@property --unknown-shine-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
 .unknown-shine {
   border: 1.5px solid transparent;
   background:
     linear-gradient(#fff, #fff) padding-box,
-    linear-gradient(
-        90deg,
+    conic-gradient(
+        from var(--unknown-shine-angle),
         var(--color-brand-blue),
         var(--color-secondary-300),
         var(--color-brand-blue),
@@ -109,12 +115,12 @@ body {
         var(--color-brand-blue)
       )
       border-box;
-  background-size: 100% 100%, 300% 100%;
   box-shadow: 0 6px 18px -8px rgb(37 99 235 / 0.45);
-  animation: unknownBorderFlow 3s linear infinite;
+  /* 예전 3초 → 조금만 느리게 */
+  animation: unknownBorderSpin 3.6s linear infinite;
 }
-@keyframes unknownBorderFlow {
-  to { background-position: 0 0, 300% 0; }
+@keyframes unknownBorderSpin {
+  to { --unknown-shine-angle: 360deg; }
 }
 @media (prefers-reduced-motion: reduce) {
   .unknown-shine { animation: none; }
