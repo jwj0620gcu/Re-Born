@@ -6,6 +6,19 @@ const endpoint = "https://collector.example/api/collect";
 const direct = "https://www.unhcr.org/uk/sites/uk/files/legacy-pdf/3f28d5cd4.pdf";
 const archive = "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf";
 const bytes = new TextEncoder().encode("%PDF-1.4 public fixture");
+const uk = "https://www.gov.uk/government/publications/afghanistan-country-policy-and-information-notes/";
+const unhcr = "https://www.unhcr.org/media/";
+const directAndCopy = [
+  [direct, archive],
+  [unhcr + "guidelines-international-protection-no-1-gender-related-persecution-within-context-article", archive],
+  ["https://www.unhcr.org/uk/media/guidelines-international-protection-no-2-membership-particular-social-group-within-context", archive],
+  [unhcr + "guidelines-international-protection-no-4-internal-flight-or-relocation-alternative-within", archive],
+  [unhcr + "guidelines-international-protection-no-6-religion-based-refugee-claims-under-article-1a-2", archive],
+  [uk + "country-policy-and-information-note-fear-of-the-taliban-afghanistan-february-2026-accessible",
+    "https://assets.publishing.service.gov.uk/media/69a0669cc497bac082bc7743/AFG_CPIN_Fear_of_the_Taliban.pdf"],
+  [uk + "country-policy-and-information-note-humanitarian-situation-afghanistan-april-2026-accessible",
+    "https://assets.publishing.service.gov.uk/media/69df8d9fa68b527bd9408ecc/AFG_CPIN_Humanitarian_situation.pdf"],
+] as const;
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -15,18 +28,37 @@ function pdf(url: string, digest = sha256(bytes)) {
   });
 }
 
-it("차단 응답을 근거로 사용하지 않고 등록된 공식 게재본의 원본 해시를 확인한다", async () => {
+it.each(directAndCopy)("차단 응답 뒤 등록된 공식 대체본의 해시를 확인한다 (%s)", async (source, copy) => {
   const request = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ reason: "challenge" }, { status: 422 }))
-    .mockResolvedValueOnce(pdf(archive));
+    .mockResolvedValueOnce(pdf(copy));
   vi.stubGlobal("fetch", request);
   const collect = researchCollector(undefined, endpoint, "test-token");
-  const result = await collect(direct + "?unverified=value#fragment", false);
-  expect(result).toMatchObject({ ok: true, finalUrl: archive, sha256: sha256(bytes), collectionMethod: "scrapling_http", publicCopy: true });
+  const result = await collect(source + "?unverified=value#fragment", false);
+  expect(result).toMatchObject({ ok: true, finalUrl: copy, sha256: sha256(bytes), collectionMethod: "scrapling_http", publicCopy: true });
   expect(request.mock.calls.map(([url, opts]) => [url, opts?.body])).toEqual([
-    [endpoint, JSON.stringify({ url: direct })],
+    [endpoint, JSON.stringify({ url: source })],
+    [endpoint, JSON.stringify({ url: copy })],
+  ]);
+});
+
+it("Refworld 발견 주소는 요청하지 않고, 주소가 등록된 경우에만 공식 사본을 요청한다", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(pdf(archive));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  const url = "https://www.refworld.org/policy/legalguidance/unhcr/2004/en/32412?order=desc#document";
+  expect(await collect(url, true)).toMatchObject({ ok: true, url, finalUrl: archive, publicCopy: true });
+  expect(await collect("https://www.refworld.org/policy/legalguidance/unhcr/2004/en/99999", true)).toMatchObject({ ok: false });
+  expect(request.mock.calls.map(([address, opts]) => [address, opts?.body])).toEqual([
     [endpoint, JSON.stringify({ url: archive })],
   ]);
+});
+
+it("공식 원문이 정상 응답하면 등록된 대체본을 추가 요청하지 않는다", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(pdf(direct));
+  vi.stubGlobal("fetch", request);
+  expect(await researchCollector(undefined, endpoint, "test-token")(direct, true)).toMatchObject({ ok: true, publicCopy: false });
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it("발견 전용 출처를 요청하지 않고 약관 미확인 출처당 한 문서만 시도한다", async () => {

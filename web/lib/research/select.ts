@@ -490,7 +490,7 @@ export function buildCards(
       ...(highlight && { highlight }),
       relevance: s.relevance.trim(),
       ...(courtPurpose(s.purpose) && { purpose: courtPurpose(s.purpose) }),
-      limits: [s.limits.trim(), doc.publicCopy ? "원 발행처 대신 공식 아카이브에 실린 사본을 확인했어요." : ""].filter(Boolean).join(" "),
+      limits: [s.limits.trim(), doc.publicCopy ? "등록된 공식 대체본을 확인했어요." : ""].filter(Boolean).join(" "),
       assessment,
       pct,
       parts,

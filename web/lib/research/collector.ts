@@ -3,7 +3,7 @@ import { detectKind, fetchDocument, readCapped, sha256, stripQuery, urlProblem, 
 import { CHALLENGE } from "./extract";
 
 const automatic = new Set(policy.automatic);
-const controlled = new Set(policy.robotsRequired);
+const allowed = new Set([...policy.automatic, ...policy.robotsRequired]);
 const copies = new Map(Object.entries(policy.publicCopies));
 
 function hostname(url: string): string | null {
@@ -56,14 +56,17 @@ export function researchCollector(
   if (!endpoint && !token) return (url, verified) => fetchDocument(url, { verified });
   const attempted = new Set<string>();
   return async (url, verified) => {
-    const host = hostname(url);
-    if (!host || (!automatic.has(host) && !controlled.has(host))) {
+    const target = verified ? url.split("#", 1)[0] : stripQuery(url);
+    const host = hostname(target);
+    const copy = host ? copies.get(target) ?? copies.get(stripQuery(target)) : undefined;
+    // 발견 전용 출처는 등록된 공식 대체본이 있더라도 원래 URL에 요청하지 않는다.
+    const targets = [target, copy].filter((candidate): candidate is string =>
+      !!candidate && allowed.has(hostname(candidate) ?? ""));
+    if (!targets.length) {
       return { ok: false, url, reason: "자동 수집 대상 외 출처 · 원문 수동 확인" };
     }
     if (!endpoint || !token || !hostname(endpoint)) return { ok: false, url, reason: "Scrapling 설정 오류" };
-    const target = verified ? url.split("#", 1)[0] : stripQuery(url);
-    const targets = [target, copies.get(target)].filter((value): value is string => Boolean(value));
-    let result: FetchResult = { ok: false, url, reason: "동일 출처의 자동 수집 시도 한도 도달" };
+    const failures: string[] = [];
     for (const candidate of targets) {
       const key = new URL(candidate).hostname.replace(/^www\./, "");
       const limited = !automatic.has(new URL(candidate).hostname);
@@ -71,8 +74,8 @@ export function researchCollector(
       if (limited) attempted.add(key);
       const next = await collectRemote(endpoint, token, candidate, signal);
       if (next.ok) return { ...next, url, publicCopy: candidate !== target };
-      result = { ...next, url, reason: candidate === target ? next.reason : `${!result.ok ? result.reason : ""} / 공식 게재본 ${next.reason}` };
+      failures.push(candidate === target ? next.reason : `공식 대체본: ${next.reason}`);
     }
-    return result;
+    return { ok: false, url, reason: failures.join(" / ") || "동일 출처의 자동 수집 시도 한도 도달" };
   };
 }
