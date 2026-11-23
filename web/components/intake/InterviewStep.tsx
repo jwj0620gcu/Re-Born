@@ -5,6 +5,7 @@ import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
+import ThinkingDots from "@/components/interview/ThinkingDots";
 import type { Extracted, Mask } from "@/lib/deid";
 import {
   checkAnswer,
@@ -455,12 +456,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
               </h2>
               <p className="mt-3 text-[0.8rem] text-gray-400 [word-break:keep-all]">{NO_PII_NOTICE}</p>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
-              {/* 첫 질문을 AI가 만드는 동안에는 "준비 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
-              <div
-                key={messages[0]?.text ?? "pending"}
-                className="msg-in mt-7 flex w-full flex-col items-start text-left"
-                role={messages[0] ? undefined : "status"}
-              >
+              {/* 첫 질문을 AI가 만드는 동안에는 점 세 개가 튀는 "생각 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
+              <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex w-full flex-col items-start text-left">
                 {messages[0]?.ctx && <span className="mb-1 pl-1 text-[0.76rem] text-gray-400">{messages[0].ctx}</span>}
                 <div
                   className={[
@@ -468,7 +465,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                     messages[0] ? "text-gray-800" : "text-gray-500",
                   ].join(" ")}
                 >
-                  {messages[0]?.text ?? "첫 질문을 준비하고 있어요…"}
+                  {messages[0]?.text ?? <ThinkingDots label="첫 질문을 준비하고 있어요" />}
                 </div>
               </div>
               <style jsx>{`
@@ -548,12 +545,13 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                 );
               })}
               {pending && (
-                <div className="mt-3 flex items-start gap-2.5" role="status">
+                // 어시스턴트가 생각하는 중: 점 세 개가 차례로 튄다
+                <div className="mt-3 flex items-start gap-2.5">
                   <div className="w-8 flex-none pt-0.5">
                     <PersonaOrb size={32} />
                   </div>
-                  <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-500">
-                    다음 질문을 고르고 있어요…
+                  <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed">
+                    <ThinkingDots label="다음 질문을 고르고 있어요" />
                   </div>
                 </div>
               )}
