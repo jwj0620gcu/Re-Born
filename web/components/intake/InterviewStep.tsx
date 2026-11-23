@@ -6,6 +6,7 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import ThinkingDots from "@/components/interview/ThinkingDots";
+import TypingText from "@/components/interview/TypingText";
 import type { Extracted, Mask } from "@/lib/deid";
 import {
   checkAnswer,
@@ -179,6 +180,13 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     return saved.messages;
   });
   const [startedAt] = useState(() => saved?.startedAt ?? new Date().toISOString());
+  /**
+   * 이 번호 앞의 말풍선은 다 보여 준 것 — 그 뒤 어시스턴트 말풍선은 한 글자씩 쓰이며 나온다(차례대로 하나씩).
+   * 돌아온 대화는 이미 본 것이라 다시 쓰지 않는다
+   */
+  const [typedUpTo, setTypedUpTo] = useState(() => saved?.messages.length ?? 0);
+  /** 아직 다 안 쓴 첫 어시스턴트 말풍선 번호 (없으면 -1) — 이것만 지금 쓰고, 그 뒤 것은 차례를 기다린다 */
+  const typingIdx = messages.findIndex((m, i) => i >= typedUpTo && m.role === "ai");
 
   /** AI 연속 실패 횟수 — MAX_LLM_FAILS에 닿으면 이 인터뷰는 규칙 질문으로 이어 간다 (한 번 실패로는 끄지 않는다) */
   const llmFails = useRef(0);
@@ -324,6 +332,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   function send(answer: string, clear = true) {
     const a = answer.trim();
     if (!a || pending) return;
+    // 쓰이던 말풍선이 있으면 마저 다 보여 준 것으로 친다(답한 뒤 다시 쓰이지 않게)
+    setTypedUpTo((t) => Math.max(t, messages.length));
 
     // 질문을 다 마친 뒤에도 추가로 적을 수 있다
     // 질문을 마친 뒤에도 덧붙이거나 정정할 수 있다 — AI에 보내 정리(facts)를 다시 하게 한다
@@ -465,7 +475,15 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                     messages[0] ? "text-gray-800" : "text-gray-500",
                   ].join(" ")}
                 >
-                  {messages[0]?.text ?? <ThinkingDots label="첫 질문을 준비하고 있어요" />}
+                  {messages[0] ? (
+                    typingIdx === 0 ? (
+                      <TypingText text={messages[0].text} onDone={() => setTypedUpTo(1)} />
+                    ) : (
+                      messages[0].text
+                    )
+                  ) : (
+                    <ThinkingDots label="첫 질문을 준비하고 있어요" />
+                  )}
                 </div>
               </div>
               <style jsx>{`
@@ -520,6 +538,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                 const prev = messages[i - 1];
                 const firstOfGroup = !prev || prev.role !== m.role;
                 if (m.role === "ai") {
+                  // 앞 말풍선이 아직 쓰이는 중이면 차례를 기다린다
+                  if (typingIdx >= 0 && i > typingIdx) return null;
                   return (
                     <div key={i} className={["flex items-start gap-2.5", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
                       <div className="w-8 flex-none pt-0.5">{firstOfGroup && <PersonaOrb size={32} />}</div>
@@ -529,7 +549,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                         )}
                         {m.ctx && <p className="mb-1 pl-1 text-[0.74rem] text-gray-400">{m.ctx}</p>}
                         <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-800 [word-break:keep-all]">
-                          {m.text}
+                          {i === typingIdx ? <TypingText text={m.text} onDone={() => setTypedUpTo(i + 1)} /> : m.text}
                         </div>
                       </div>
                     </div>
