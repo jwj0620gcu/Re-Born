@@ -206,3 +206,20 @@ describe("PDF 반복 머리말", () => {
     expect(joined?.pageEnd).toBe(2);
   });
 });
+
+describe("웹페이지 발행일 (문서 머리 메타데이터)", () => {
+  it("JSON-LD·article:published_time·미국식 날짜를 YYYY-MM-DD로 읽는다", async () => {
+    const { htmlPublished } = await import("../extract");
+    expect(htmlPublished('<script type="application/ld+json">{"datePublished":"2023-03-03T17:08:35+00:00"}</script>')).toBe("2023-03-03");
+    expect(htmlPublished('<meta property="article:published_time" content="2023-01-12T12:00:00-0500" />')).toBe("2023-01-12");
+    expect(htmlPublished('{"datePublished": "Wed, 03/08/2023 - 18:17"}')).toBe("2023-03-08");
+  });
+
+  it("수정일만 있거나 날짜가 말이 안 되면 미상(null)으로 둔다", async () => {
+    const { htmlPublished } = await import("../extract");
+    expect(htmlPublished('<meta property="article:modified_time" content="2023-12-07T21:32:21+00:00" />')).toBeNull();
+    expect(htmlPublished('{"datePublished":"2023-13-40"}')).toBeNull();
+    expect(htmlPublished('{"datePublished":"2999-01-01"}')).toBeNull();
+    expect(htmlPublished("<p>Published in 2023</p>")).toBeNull();
+  });
+});
