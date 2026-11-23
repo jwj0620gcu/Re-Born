@@ -6,7 +6,7 @@
  * 외부 호출(LLM·웹)은 deps로 주입해 테스트에서 바꿀 수 있게 한다.
  */
 import { chooseForCollection, discover as discoverDefault, planQueries, type Candidate } from "./discover";
-import { researchCollector } from "./collector";
+import { hasCollectorRoute, limitedCollectorHost, researchCollector } from "./collector";
 import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
 import { PdfTooLongError, extractParagraphs, htmlPublished, looksLikeErrorPage } from "./extract";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
@@ -29,6 +29,8 @@ export interface PipelineDeps {
   plan: typeof planDefault;
   discover: typeof discoverDefault;
   fetchDocument: (url: string, verified: boolean) => Promise<FetchResult>;
+  canCollect?: typeof hasCollectorRoute;
+  limitedHost?: typeof limitedCollectorHost;
   embed: typeof embedDefault;
   rank: typeof rankDefault;
   judge: typeof judgeDefault;
@@ -94,7 +96,12 @@ export async function runResearch(
   if (outer) outer.addEventListener("abort", () => stop.abort(), { once: true });
   const cfg: LlmConfig = { ...baseCfg, signal: stop.signal };
   try {
-    const activeDeps = deps === defaultDeps ? { ...deps, fetchDocument: researchCollector(stop.signal) } : deps;
+    const remoteCollector = Boolean(process.env.COI_SCRAPLING_URL && process.env.COI_SCRAPLING_TOKEN);
+    const activeDeps = deps === defaultDeps ? {
+      ...deps,
+      fetchDocument: researchCollector(stop.signal),
+      ...(remoteCollector && { canCollect: hasCollectorRoute, limitedHost: limitedCollectorHost }),
+    } : deps;
     return await runInner(cfg, input, emit, opts, activeDeps, started, stop.signal);
   } finally {
     clearTimeout(stopTimer);
@@ -206,6 +213,8 @@ async function runInner(
     caseTypes: [...new Set(plan.issues.flatMap((i) => i.caseTypes))],
     issueKeywords: new Map(plan.issues.map((i) => [i.issueId, issueKeywords([i.englishIssue, i.topic], plan.countryEn)])),
     countryEn: plan.countryEn,
+    canCollect: deps.canCollect,
+    limitedHost: deps.limitedHost,
     now,
   };
   const chosen = chooseForCollection(candidates, { ...priorityCtx, max: opts.maxDocs, perIssueMin: opts.perIssueMin });
