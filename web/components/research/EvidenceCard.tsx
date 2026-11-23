@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { pctTone } from "@/lib/research/score";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import type { EvidenceCard as Card, TextRange } from "@/lib/research/types";
 
@@ -42,6 +43,30 @@ function markSentence(text: string, range: TextRange | undefined) {
   );
 }
 
+/** 카드 오른쪽 위 타당성 표시 — 고리 길이가 %를 나타낸다 */
+function ScoreRing({ pct, label }: { pct: number; label: string }) {
+  const r = 26;
+  const len = 2 * Math.PI * r;
+  const value = Math.max(0, Math.min(100, pct));
+  return (
+    <div role="img" aria-label={`쟁점 타당성 ${pct}퍼센트, ${label}`} className="flex shrink-0 flex-col items-center gap-1.5">
+      <div className="relative grid size-16 place-items-center sm:size-[4.5rem]">
+        <svg viewBox="0 0 64 64" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
+          <circle cx="32" cy="32" r={r} fill="none" strokeWidth="5" className="stroke-secondary-100" />
+          <circle cx="32" cy="32" r={r} fill="none" strokeWidth="5" strokeLinecap="round" className="stroke-secondary-700"
+            strokeDasharray={`${(len * value) / 100} ${len}`} />
+        </svg>
+        <span className="text-lg font-bold leading-none tracking-tight tabular-nums text-gray-900 sm:text-xl">
+          {pct}<span className="ml-px text-[0.65rem] font-bold text-gray-500">%</span>
+        </span>
+      </div>
+      <p className="text-center text-[0.7rem] font-bold leading-tight text-gray-500">
+        쟁점 타당성<span className="mt-0.5 block text-secondary-800">{label}</span>
+      </p>
+    </div>
+  );
+}
+
 export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
   card: Card;
   issueText?: string;
@@ -52,10 +77,13 @@ export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
   const m = card.meta;
   const primaryLink = card.links.pdfPage ?? card.links.source;
   const limits = card.assessment.stance === "limits";
+  const tone = pctTone(card.pct);
 
   return (
     <article key={evidenceIdentity(card)} className={`research-msg @container min-w-0 overflow-hidden rounded-2xl border bg-white ${adopted ? "border-secondary-400" : "border-gray-200"}`} aria-label="근거 상세">
       <header className="border-b border-gray-200 px-4 pb-4 pt-5 sm:px-6">
+        <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1">
         <p className="flex items-baseline gap-2.5 text-base font-bold leading-relaxed text-black">
           <span className="shrink-0 text-sm text-secondary-800">쟁점 {card.issueId}</span>
           <span className="min-w-0 break-keep [overflow-wrap:anywhere]">{issueText}</span>
@@ -66,6 +94,9 @@ export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
           {m.published && <span> · {m.published}</span>}
         </p>
         {limits && <p className="mt-2 text-xs font-bold text-primary-deep">불리·제한 근거</p>}
+        </div>
+        <ScoreRing pct={card.pct} label={tone.label} />
+        </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <a href={primaryLink} target="_blank" rel="noopener noreferrer"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-sm font-bold text-secondary-800 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700">

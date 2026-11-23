@@ -8,7 +8,7 @@
 import { chooseForCollection, discover as discoverDefault, planQueries, type Candidate } from "./discover";
 import { researchCollector } from "./collector";
 import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
-import { PdfTooLongError, extractParagraphs, looksLikeErrorPage } from "./extract";
+import { PdfTooLongError, extractParagraphs, htmlPublished, looksLikeErrorPage } from "./extract";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
 import { issueSupport } from "./score";
@@ -267,7 +267,11 @@ async function runInner(
       publicCopy: got.publicCopy,
       pages,
       paragraphs,
-      meta: { publisher: publisherForUrl(got.finalUrl), title: c.title || null, published: null, coverage: null },
+      // 웹페이지는 문서 머리에 적힌 발행일을 먼저 읽어 둔다 — 본문 문단에 날짜가 없어도 미상으로 남지 않게
+      meta: {
+        publisher: publisherForUrl(got.finalUrl), title: c.title || null, coverage: null,
+        published: got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes)) : null,
+      },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
     if (token.abandoned) return false;
@@ -305,7 +309,8 @@ async function runInner(
       }
       if (token.abandoned) return;
       const shownText = shown.map((id) => byId.get(id) ?? "").join("\n");
-      const meta = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: c.title });
+      const verified = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: c.title });
+      const meta = { ...verified, published: verified.published ?? doc.meta.published };
       title = meta.title ?? title;
       publisher = meta.publisher ?? publisher;
       published = meta.published ?? published;

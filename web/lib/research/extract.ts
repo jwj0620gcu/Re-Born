@@ -404,6 +404,37 @@ export async function readPdf(bytes: Uint8Array, maxPages = Infinity): Promise<P
   }
 }
 
+/**
+ * 웹페이지가 스스로 밝힌 발행일(YYYY-MM-DD). 본문이 아니라 문서 머리의 메타데이터에서만 읽는다:
+ * JSON-LD datePublished → article:published_time → 학술·더블린코어 날짜. 없거나 읽을 수 없으면 null(미상).
+ * 수정일(modified)은 발행일이 아니므로 쓰지 않는다.
+ */
+export function htmlPublished(html: string): string | null {
+  const head = html.slice(0, 400_000);
+  const metaContent = (name: string) => {
+    const tag = head.match(new RegExp(`<meta[^>]+(?:property|name|itemprop)=["']${name}["'][^>]*>`, "i"))?.[0];
+    return tag?.match(/content=["']([^"']+)["']/i)?.[1] ?? null;
+  };
+  const candidates = [
+    head.match(/"datePublished"\s*:\s*"([^"]+)"/)?.[1] ?? null,
+    metaContent("article:published_time"),
+    metaContent("citation_publication_date"),
+    metaContent("dcterms\\.(?:issued|date)"),
+    metaContent("datePublished"),
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const iso = raw.match(/(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)/);
+    const us = raw.match(/(?<!\d)(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/);
+    const [year, month, day] = iso ? [iso[1], iso[2], iso[3]] : us ? [us[3], us[1], us[2]] : [];
+    if (!year) continue;
+    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    const valid = date.getUTCFullYear() === Number(year) && date.getUTCMonth() === Number(month) - 1 && date.getUTCDate() === Number(day);
+    if (valid && Number(year) >= 1990 && date.getTime() <= Date.now() + 86_400_000) return date.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
 export async function extractParagraphs(
   bytes: Uint8Array,
   kind: "pdf" | "html",

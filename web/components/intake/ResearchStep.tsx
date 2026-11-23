@@ -3,18 +3,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import StepShell from "./StepShell";
 import PersonaOrb from "@/components/interview/PersonaOrb";
-import { locationText } from "@/components/research/EvidenceCard";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
-import { buildEvidenceZip } from "@/components/research/evidencePackage";
+import { DEFAULT_EXHIBIT_NUMBERING } from "@/components/research/evidencePackage";
+import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPanel";
+import SubmissionPackage from "@/components/research/SubmissionPackage";
+import { checkSubmissionMetadata, withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import { useResearch } from "@/components/research/useResearch";
 import { researchIssues } from "@/lib/caseConditions";
 import { countryFlagCode } from "@/lib/countryFlags";
 import "flag-icons/css/flag-icons.min.css";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { MAX_ISSUES } from "@/lib/research/researchApi";
-import type { DocRow } from "@/lib/research/types";
-import { downloadBlob } from "@/lib/zip";
+import type { DocRow, EvidenceCard } from "@/lib/research/types";
 
 type PendingAction = "restart" | "back";
 type ReviewSource = { docId: string; title: string; issueId: string };
@@ -37,8 +38,9 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const { state, start, stop } = useResearch(input);
   const [source, setSource] = useState<ReviewSource | null>(null);
   const [adopted, setAdopted] = useState<Set<string>>(new Set());
-  const [downloadMessage, setDownloadMessage] = useState("");
   const [pending, setPending] = useState<PendingAction | null>(null);
+  const [numberingInput, setNumbering] = useState(DEFAULT_EXHIBIT_NUMBERING);
+  const [corrections, setCorrections] = useState<Record<string, SubmissionCorrection>>({});
   const progressRef = useRef<HTMLElement>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
   const exportDialog = useRef<HTMLDialogElement>(null);
@@ -57,6 +59,11 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   );
   const selectedByEvidence = new Map(state.cards.filter(card => adoptedIds.has(card.id)).map(card => [identities.get(card.id), card]));
   const adoptedCards = [...selectedByEvidence.values()];
+  // 제출 서류(갑호증·증거설명서)에는 변호사가 원문에서 확인해 채운 값을 반영한다
+  const submissionCards = adoptedCards.map(card => withSubmissionCorrection(card, corrections[card.sha256]));
+  const submissionItems = submissionCards.map(card => ({ card, issueLabel: `${card.issueId}. ${exportIssues[Number(card.issueId) - 1] ?? ""}` }));
+  const hasCorrections = adoptedCards.some(card => corrections[card.sha256]);
+  const metadataReady = checkSubmissionMetadata(submissionCards).status === "ready";
   const evidenceByDocument = useMemo(() => {
     const result = new Map<string, Map<string, number>>();
     for (const card of state.cards) {
@@ -87,7 +94,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     setPending(null);
     setSource(null);
     setAdopted(new Set());
-    setDownloadMessage("");
+    setNumbering(DEFAULT_EXHIBIT_NUMBERING);
+    setCorrections({});
     progressRef.current?.focus();
     void start();
   }
@@ -101,7 +109,6 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   function toggle(id: string) {
     const key = identities.get(id);
     if (!key) return;
-    setDownloadMessage("");
     setAdopted(current => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
@@ -110,19 +117,15 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     });
   }
 
-  function exportCards() {
-    if (adoptedCards.length === 0) return;
-    const items = adoptedCards.map(card => ({
-      card,
-      issueLabel: `${card.issueId}. ${exportIssues[Number(card.issueId) - 1] ?? ""}`,
-    }));
-    try {
-      const { blob, filename } = buildEvidenceZip(items, exportIssues);
-      downloadBlob(blob, filename);
-      setDownloadMessage(`채택한 근거 ${items.length}개를 ZIP으로 내보냈습니다.`);
-    } catch {
-      setDownloadMessage("ZIP을 만들지 못했습니다. 다시 시도해 주세요.");
-    }
+  function correctMetadata(card: EvidenceCard, correction: SubmissionCorrection): boolean {
+    if (checkSubmissionMetadata([withSubmissionCorrection(card, correction)]).status !== "ready") return false;
+    setCorrections(current => ({ ...current, [card.sha256]: { ...current[card.sha256], ...correction } }));
+    return true;
+  }
+
+  function resetCorrections() {
+    const hashes = new Set(adoptedCards.map(card => card.sha256));
+    setCorrections(current => Object.fromEntries(Object.entries(current).filter(([hash]) => !hashes.has(hash))));
   }
 
   if (!input) {
@@ -200,33 +203,38 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={state.cards} issues={reviewedIssues}
               running={running} source={source} adopted={adoptedIds} adoptedCount={adoptedCards.length}
               onClearSource={() => setSource(null)} onToggle={toggle}
-              onExport={() => { setDownloadMessage(""); exportDialog.current?.showModal(); }} />
+              onExport={() => {exportDialog.current?.showModal(); }} />
+
           </div>
         </div>
       </section>
 
       <dialog ref={exportDialog} aria-labelledby="export-title"
-        className="m-auto w-[92vw] max-w-lg rounded-2xl border border-gray-200 bg-white text-gray-900 shadow-xl backdrop:bg-gray-900/40">
-        <div className="p-5 sm:p-6">
-          <h2 id="export-title" className="text-xl font-bold">채택 근거 내보내기</h2>
-          <p className="mt-2 text-sm text-gray-600">원문 발췌, 번역, 출처가 담긴 ZIP 파일을 내려받습니다.</p>
-          <p className="mt-4 text-sm font-bold">채택한 근거 {adoptedCards.length}개</p>
-          <ul className="mt-2 max-h-[40dvh] divide-y divide-gray-200 overflow-y-auto rounded-xl border border-gray-200">
-            {adoptedCards.map(card => (
-              <li key={card.id} className="px-3 py-2.5">
-                <p className="break-keep text-sm font-semibold [overflow-wrap:anywhere]">{card.meta.title ?? "문서 제목 미상"}</p>
-                <p className="mt-1 text-xs text-gray-600">쟁점 {card.issueId} · {locationText(card)}</p>
-              </li>
-            ))}
-          </ul>
-          {downloadMessage && <p role="status" className="mt-3 text-sm text-gray-700">{downloadMessage}</p>}
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <button type="button" onClick={() => exportDialog.current?.close()}
-              className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-bold hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-secondary-700">닫기</button>
-            <button type="button" disabled={adoptedCards.length === 0} onClick={exportCards}
-              className="rounded-lg bg-secondary-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-200 disabled:text-gray-600">
-              ZIP 내려받기
-            </button>
+        className="m-auto w-[94vw] max-w-2xl overflow-hidden rounded-2xl border border-gray-200 bg-white text-gray-900 shadow-xl backdrop:bg-gray-900/40">
+        <div className="flex max-h-[88dvh] flex-col">
+          <header className="flex items-start justify-between gap-4 border-b border-gray-200 px-5 py-4 sm:px-6">
+            <div>
+              <h2 id="export-title" className="text-xl font-bold tracking-tight">채택 근거 내보내기</h2>
+              <p className="mt-1 break-keep text-sm text-gray-600">채택한 근거 {adoptedCards.length}개로 제출 서류를 만들어요.</p>
+            </div>
+            <button type="button" aria-label="닫기" onClick={() => exportDialog.current?.close()}
+              className="grid size-9 shrink-0 place-items-center rounded-full text-xl text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-secondary-700">×</button>
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+            {adoptedCards.length === 0 ? (
+              <p className="break-keep text-sm leading-relaxed text-gray-600">근거 카드에서 <strong className="text-gray-900">근거 채택</strong>을 누르면 여기에서 제출 서류를 만들 수 있어요.</p>
+            ) : (
+                <SubmissionPackage items={submissionItems} originals={state.originals} running={running} metadataReady={metadataReady}
+                numberingInput={numberingInput} onNumbering={setNumbering}>
+                {/* 빠진 정보가 있거나 직접 채운 값이 있을 때만 보인다 */}
+                {(!metadataReady || hasCorrections) && (
+                  <ol>
+                    <SubmissionMetadataPanel cards={submissionCards} hasCorrections={hasCorrections} blocked={running}
+                      onCorrect={correctMetadata} onReset={resetCorrections} />
+                  </ol>
+                )}
+              </SubmissionPackage>
+            )}
           </div>
         </div>
       </dialog>

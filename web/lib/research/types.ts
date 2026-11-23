@@ -100,6 +100,8 @@ export interface EvidenceCard {
   /** 표시 전용. 원문과 번역을 바꾸지 않고 문장 범위만 지정한다. */
   highlight?: { paraId: number; original: TextRange; translation: TextRange };
   relevance: string;
+  /** 증거설명서용 입증취지(서면 문체, "~한 사실"). 없으면 relevance를 쓴다 */
+  purpose?: string;
   limits: string;
   assessment: Assessment;
   /** 쟁점-문단 타당성 % (0~100, 고정 가중치 합) */

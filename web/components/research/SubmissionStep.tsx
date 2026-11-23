@@ -12,12 +12,15 @@ const TONE: Record<StepTone, { chip: string; circle: string }> = {
 };
 
 /** 제출 서류 만들기의 한 단계: 왼쪽 번호 동그라미와 세로 연결선, 오른쪽 제목·상태·내용 */
-export default function SubmissionStep({ n, id, title, description, status, tone, last = false, children }: {
+export default function SubmissionStep({ n, id, title, description, status, statusClass, tone, last = false, children }: {
+  /** 상태 표시 색을 단계 성격에 맞게 바꿀 때 */
+  statusClass?: string;
   n: number;
   id: string;
   title: string;
   description?: ReactNode;
-  status: string;
+  /** 없으면 상태 표시를 그리지 않는다 */
+  status?: string;
   tone: StepTone;
   last?: boolean;
   children?: ReactNode;
@@ -32,7 +35,7 @@ export default function SubmissionStep({ n, id, title, description, status, tone
       <div className={`min-w-0 ${last ? "" : "pb-7"}`}>
         <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
           <h3 id={id} className={`break-keep text-base font-bold ${tone === "locked" ? "text-gray-500" : "text-gray-900"}`}>{title}</h3>
-          <span role="status" className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${style.chip}`}>{status}</span>
+          {status && <span role="status" className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${statusClass ?? style.chip}`}>{status}</span>}
         </div>
         {description && <p className="mt-1 break-keep text-sm leading-relaxed text-gray-500">{description}</p>}
         {children && <div className="mt-3">{children}</div>}

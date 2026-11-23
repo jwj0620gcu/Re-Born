@@ -141,7 +141,7 @@ const SELECT_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["issue_id", "para_ids", "translation", "highlight", "relevance", "limits", "protection_outcome", "assessment"],
+        required: ["issue_id", "para_ids", "translation", "highlight", "relevance", "purpose", "limits", "protection_outcome", "assessment"],
         properties: {
           issue_id: { type: "string" },
           para_ids: { type: "array", items: { type: "integer" } },
@@ -157,6 +157,7 @@ const SELECT_SCHEMA = {
             },
           },
           relevance: { type: "string" },
+          purpose: { type: "string" },
           limits: { type: "string" },
           protection_outcome: { type: "string", enum: PROTECTION_OUTCOMES },
           assessment: {
@@ -182,6 +183,7 @@ const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국�
  - translation: 고른 문단마다 1:1 국문 번역(평어체 "~하였다", "~이다"). 고유명사는 첫 등장 시 로마자 병기, 예: 켐 소카(Kem Sokha). 문단 수와 번역 수가 같아야 한다. 요약·생략 금지.
  - highlight: 쟁점과 가장 직접적으로 관련된 문장 한 개를 고른다. para_id는 선택한 문단 번호, original_sentence는 그 문단의 [S숫자], translation_sentence는 같은 문단의 국문 번역에서 대응하는 문장 순서(1부터)다. 번역에 [S숫자] 표지를 옮기지 않는다. 문장이 잘렸거나 명확히 대응하지 않으면 null. 숫자만 지정한다.
  - relevance: 이 자료에서 쟁점과 관련해 무엇을 확인할 수 있는지 해요체로 한두 문장. "자료를 제시해요" 대신 자료에 적힌 사실과 출처의 진술을 구분해 구체적으로 쓴다.
+ - purpose: 증거설명서에 적을 입증취지. relevance와 같은 내용을 법원 서면 문체로 한 문장, "~한 사실"처럼 명사형으로 끝낸다. 예: "당국이 가정교회 참석자를 체포하여 기소한 사실", 출처의 진술이면 "~라고 보고한 사실". 해요체·합니다체를 쓰지 않고 마침표를 찍지 않는다. 선택한 문단에 적힌 내용만 쓰고 평가·결론을 더하지 않는다.
  - limits: 인용 전에 확인할 점이나 적용 범위의 한계를 해요체로 쓴다. 일치 항목을 반복하지 않는다. 뚜렷한 한계가 없다면 "인용하기 전에 원문 맥락을 확인해 주세요."처럼 쓴다. relevance와 limits에만 해요체를 쓴다.
  - assessment는 범주만 고른다. 애매하면 낮은 쪽을 고른다. 높게 매겨 점수를 올리지 않는다.
    issue_fit: direct(쟁점 명제에 바로 답함) / partial(일부 요소만) / background(일반 정황) / none
@@ -205,6 +207,7 @@ interface RawSelection {
   translation: string[];
   highlight?: { para_id: number; original_sentence: number; translation_sentence: number };
   relevance: string;
+  purpose?: string;
   limits: string;
   protection_outcome?: string;
   assessment: Record<string, unknown>;
@@ -229,6 +232,13 @@ function parseHighlight(v: unknown): RawSelection["highlight"] {
   }
 }
 
+/** 입증취지는 서면 문체일 때만 쓴다 — 해요체·합니다체로 왔으면 버리고 증거설명서가 relevance로 대신한다 */
+export function courtPurpose(v: string | undefined): string | undefined {
+  const text = v?.trim().replace(/[.。]+$/, "");
+  if (!text || /(?:요|니다|세요)$/.test(text)) return;
+  return text;
+}
+
 export function parseJudgement(v: unknown): RawJudgement | null {
   if (!isRecord(v) || !isRecord(v.meta) || !Array.isArray(v.selections)) return null;
   const m = v.meta;
@@ -241,6 +251,7 @@ export function parseJudgement(v: unknown): RawJudgement | null {
       translation: s.translation.filter((x): x is string => typeof x === "string"),
       highlight: parseHighlight(s.highlight),
       relevance: typeof s.relevance === "string" ? s.relevance : "",
+      purpose: typeof s.purpose === "string" && s.purpose.trim() ? s.purpose.trim() : undefined,
       limits: typeof s.limits === "string" ? s.limits : "",
       protection_outcome: typeof s.protection_outcome === "string" ? s.protection_outcome : undefined,
       assessment: s.assessment,
@@ -428,7 +439,7 @@ export function buildCards(
     if (bad.length) return void rejected.push(`${label}: 범주 값 오류(${bad.join(", ")})`);
     const sourceTexts = s.para_ids.map((id) => byId.get(id)!.text);
     const sourceText = sourceTexts.join("\n");
-    if (hasUnverifiedMarker(s.relevance, sourceText) || hasUnverifiedMarker(s.limits, sourceText)
+    if (hasUnverifiedMarker(s.relevance, sourceText) || hasUnverifiedMarker(s.limits, sourceText) || (s.purpose && hasUnverifiedMarker(s.purpose, sourceText))
       || s.translation.some((text, i) => hasUnverifiedMarker(text, sourceTexts[i]))) {
       return void rejected.push(`${label}: 자리표시자 또는 원문에 없는 각주 포함`);
     }
@@ -478,6 +489,7 @@ export function buildCards(
       translation: translations,
       ...(highlight && { highlight }),
       relevance: s.relevance.trim(),
+      ...(courtPurpose(s.purpose) && { purpose: courtPurpose(s.purpose) }),
       limits: [s.limits.trim(), doc.publicCopy ? "원 발행처 대신 공식 아카이브에 실린 사본을 확인했어요." : ""].filter(Boolean).join(" "),
       assessment,
       pct,
@@ -504,7 +516,13 @@ function resolveHighlight(
   return { paraId: paragraph.paraId, original, translation };
 }
 
-/** 3.I4 쟁점 안에서 같은 원문을 다른 URL로 받은 카드(게재본 등)를 하나로: 원 발행처 쪽을 남긴다 */
+/** 이보다 짧은 문단은 우연히 겹칠 수 있어 포함 관계로 지우지 않는다 */
+const MIN_CONTAINED_CHARS = 120;
+
+/**
+ * 3.I4 쟁점 안에서 같은 원문을 다른 URL로 받은 카드(게재본 등)를 하나로: 원 발행처 쪽을 남긴다.
+ * 같은 보고서의 PDF판·웹판처럼 문단 묶음만 다른 경우, 더 긴 카드에 통째로 들어 있는 카드도 뺀다.
+ */
 export function dedupeAcrossDocs(cards: readonly EvidenceCard[]): EvidenceCard[] {
   const best = new Map<string, EvidenceCard>();
   const isCopy = (card: EvidenceCard) => AGGREGATORS.some(domain => domainMatches(domainOf(card.finalUrl), domain));
@@ -515,5 +533,9 @@ export function dedupeAcrossDocs(cards: readonly EvidenceCard[]): EvidenceCard[]
       best.set(key, card);
     }
   }
-  return [...best.values()];
+  const plain = (card: EvidenceCard) => ` ${card.original.map(p => p.text).join(" ").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  const kept = [...best.values()].map(card => ({ card, text: plain(card) }));
+  return kept.filter(a => a.text.length < MIN_CONTAINED_CHARS || !kept.some(b =>
+    b !== a && b.card.issueId === a.card.issueId && b.text.length > a.text.length && b.text.includes(a.text),
+  )).map(item => item.card);
 }
