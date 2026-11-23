@@ -68,9 +68,8 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
         {issues.map(issue => {
           const matches = documents.filter(row => row.issueIds.includes(issue.id));
           const count = (row: DocRow) => (row.docId ? evidenceByDocument.get(row.docId)?.get(issue.id) : undefined) ?? 0;
-          // 근거가 나온 문서만 앞에 두고, 근거가 없거나 읽지 못한 문서는 까닭과 함께 접어 둔다
+          // 근거가 나온 문서만 보여 준다. 읽었지만 근거가 없던 문서는 숨기고, 읽지 못한 문서는 까닭과 함께 접어 둔다
           const withEvidence = matches.filter(row => count(row) > 0);
-          const readOnly = matches.filter(row => row.level.kind === "read" && count(row) === 0);
           const unread = matches.filter(row => row.level.kind !== "read" && count(row) === 0);
           return (
             <section key={issue.id} aria-labelledby={`document-issue-${issue.id}`} className="px-4 py-3 sm:px-6">
@@ -86,11 +85,6 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
                     <DocumentRow key={row.key ?? row.url} row={row} evidence={count(row)} onReview={() => onReviewSource(row, issue.id)} />
                   ))}
                 </ul>
-              )}
-              {readOnly.length > 0 && (
-                <Folded label={`읽었지만 근거가 없던 문서 ${readOnly.length}건`}>
-                  {readOnly.map(row => <DocumentRow key={row.key ?? row.url} row={row} note="읽었지만 이 쟁점에 맞는 문단이 없음" />)}
-                </Folded>
               )}
               {unread.length > 0 && (
                 <Folded label={`${running ? "아직 읽지 않은 문서" : "읽지 않았거나 열지 못한 문서"} ${unread.length}건`}>
