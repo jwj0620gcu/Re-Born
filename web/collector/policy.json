@@ -8,6 +8,7 @@
     "www.hrw.org", "hrw.org", "freedomhouse.org", "www.dfat.gov.au",
     "euaa.europa.eu", "www.euaa.europa.eu", "landinfo.no", "www.nyidanmark.dk", "www.crisisgroup.org"
   ],
+  "discoveryOnly": ["amnesty.org", "ecoi.net", "refworld.org", "reliefweb.int"],
   "publicCopies": {
     "https://www.unhcr.org/media/guidelines-international-protection-no-1-gender-related-persecution-within-context-article": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
     "https://www.unhcr.org/uk/media/guidelines-international-protection-no-2-membership-particular-social-group-within-context": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",

@@ -105,3 +105,26 @@ it("4 MiB를 넘는 스트림도 원본 해시를 대조한 뒤 넘긴다", asyn
   expect(result).toMatchObject({ ok: true, sha256: sha256(body) });
   if (result.ok) expect(result.bytes.byteLength).toBe(body.byteLength);
 });
+
+it("검색에서 확인된 새 공개 출처는 주소의 쿼리를 떼고 수집기로 넘긴다", async () => {
+  const target = "https://reports.example.org/election/report.pdf";
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(pdf(target));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  expect(await collect(target + "?tracking=value#page=7", false)).toMatchObject({ ok: false });
+  expect(await collect(target + "?tracking=value#page=7", true)).toMatchObject({
+    ok: true, finalUrl: target, collectionMethod: "public_http", sha256: sha256(bytes),
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][1]?.body).toBe(JSON.stringify({ url: target }));
+});
+
+it("새 수집 경로에서도 발견 전용 출처에 요청하지 않는다", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  for (const host of ["www.ecoi.net", "www.amnesty.org", "refworld.org", "reliefweb.int"]) {
+    expect(await collect(`https://${host}/public-document`, true)).toMatchObject({ ok: false });
+  }
+  expect(request).not.toHaveBeenCalled();
+});

@@ -1,6 +1,7 @@
 import policy from "../../collector/policy.json";
 import { detectKind, fetchDocument, readCapped, sha256, stripQuery, urlProblem, type FetchResult } from "./fetchDoc";
 import { CHALLENGE } from "./extract";
+import { isBlocked } from "./sources";
 
 const automatic = new Set(policy.automatic);
 const allowed = new Set([...policy.automatic, ...policy.robotsRequired]);
@@ -12,13 +13,20 @@ function hostname(url: string): string | null {
   return parsed.protocol === "https:" ? parsed.hostname : null;
 }
 
+function canCheckPublicHost(host: string) {
+  return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host) &&
+    !policy.discoveryOnly.some(domain => host === domain || host.endsWith(`.${domain}`));
+}
+
 function collectionRoute(url: string, verified: boolean) {
-  const target = verified ? url.split("#", 1)[0] : stripQuery(url);
-  const host = hostname(target);
-  const copy = host ? copies.get(target) ?? copies.get(stripQuery(target)) : undefined;
-  // 발견 전용 출처는 등록된 공식 대체본이 있더라도 원래 URL에 요청하지 않는다.
-  const targets = [target, copy].filter((candidate): candidate is string =>
-    !!candidate && allowed.has(hostname(candidate) ?? ""));
+  const clean = stripQuery(url);
+  const host = hostname(clean);
+  const registered = !!host && allowed.has(host);
+  const target = verified && registered ? url.split("#", 1)[0] : clean;
+  const copy = host ? copies.get(target) ?? copies.get(clean) : undefined;
+  const targets: string[] = [];
+  if (registered || (verified && host && canCheckPublicHost(host) && !isBlocked(clean))) targets.push(target);
+  if (copy && allowed.has(hostname(copy) ?? "")) targets.push(copy);
   return { target, targets };
 }
 
@@ -64,7 +72,8 @@ async function collectRemote(endpoint: string, token: string, target: string, si
     if (kind === "html" && CHALLENGE.test(new TextDecoder().decode(bytes.subarray(0, 20_000)))) {
       return failed("Scrapling: 사람 확인·봇 차단 화면");
     }
-    return { ok: true, url: target, finalUrl, kind, bytes, sha256: digest, accessedAt: new Date().toISOString(), collectionMethod: "scrapling_http" };
+    const collectionMethod = allowed.has(hostname(target) ?? "") ? "scrapling_http" : "public_http";
+    return { ok: true, url: target, finalUrl, kind, bytes, sha256: digest, accessedAt: new Date().toISOString(), collectionMethod };
   } catch {
     return failed("Scrapling: 연결 실패 또는 시간 초과");
   }
