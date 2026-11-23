@@ -8,8 +8,7 @@
  * 수집한 HTML은 신뢰하지 않는다:
  *   - 페이지 스크립트를 실행하지 않는다
  *   - 겉모습에 필요한 것(CSS·이미지·글꼴)만, 공인 주소의 http(s) GET으로만 받는다 (fetchDoc과 같은 SSRF 기준)
- * shortcut: Chrome 실행 파일이 필요하다(COI_PDF_CHROME_PATH 또는 설치된 Chrome). 서버리스 배포에서는
- * 별도 Chromium 번들이나 렌더링 서비스로 바꿔야 한다.
+ * 로컬 Chrome을 우선 사용하고 Vercel에서는 변환 함수에 포함한 Chromium을 사용한다.
  */
 import { existsSync } from "node:fs";
 import { lookup } from "node:dns/promises";
@@ -28,6 +27,16 @@ const CHROME_PATHS = [
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
 ];
+
+let bundledChrome: Promise<string> | undefined;
+
+function bundledChromePath(getPath: () => Promise<string>): Promise<string> {
+  bundledChrome ??= getPath().catch((error: unknown) => {
+    bundledChrome = undefined;
+    throw error;
+  });
+  return bundledChrome;
+}
 
 export function chromePath(): string | null {
   const configured = process.env.COI_PDF_CHROME_PATH;
@@ -87,10 +96,21 @@ export async function renderPdfCopy(input: {
   excerpts: readonly string[];
 }): Promise<PdfCopyResult> {
   if (urlProblem(input.url)) return { ok: false, reason: "bad_url" };
-  const executablePath = chromePath();
-  if (!executablePath) return { ok: false, reason: "no_browser" };
+  const localChrome = chromePath();
+  const serverless = !localChrome && process.env.VERCEL === "1" && !process.env.COI_PDF_CHROME_PATH;
+  if (!localChrome && !serverless) return { ok: false, reason: "no_browser" };
   const { default: puppeteer } = await import("puppeteer-core");
-  const browser = await puppeteer.launch({ executablePath, headless: true, protocolTimeout: 40_000, args: ["--disable-gpu", "--no-first-run", "--disable-extensions"] });
+  const browser = await (async () => {
+    const chromium = serverless ? (await import("@sparticuz/chromium")).default : null;
+    const executablePath = chromium ? await bundledChromePath(() => chromium.executablePath()) : localChrome ?? undefined;
+    return puppeteer.launch({
+      executablePath,
+      headless: chromium ? "shell" : true,
+      protocolTimeout: 40_000,
+      args: chromium ? chromium.args : ["--disable-gpu", "--no-first-run", "--disable-extensions"],
+    });
+  })().catch(() => null);
+  if (!browser) return { ok: false, reason: "render_failed" };
   try {
     const page = await browser.newPage();
     await page.setUserAgent(USER_AGENT);
