@@ -168,12 +168,17 @@ export default function DeidStep({
         {/* 왼쪽: 마스킹 항목 */}
         <div className="flex flex-col gap-3">
           {ocrScan && (
-            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800">
-              스캔 문서·사진은 글자를 자동으로 읽었어요. 읽기가 틀리면 개인정보가 가려지지 않을 수 있으니, 쪽 이미지를 보며 빠진 곳을 끌어서 가려 주세요.
+            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800 [word-break:keep-all]">
+              {/* 뜻이 끊기지 않게 문장·구절 끝에서 줄을 바꾼다 */}
+              스캔 문서·사진은 글자를 자동으로 읽었어요.
+              <br />
+              읽기가 틀리면 개인정보가 가려지지 않을 수 있으니,
+              <br />
+              쪽 이미지를 보며 빠진 곳을 끌어서 가려 주세요.
             </p>
           )}
           {plainScan && (
-            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800">
+            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800 [word-break:keep-all]">
               글자를 읽을 수 없는 스캔 문서예요. 쪽 이미지에서 개인정보를 끌어서 가려 주세요. 스캔 문서 내용은 분석되지 않으니, 다음 인터뷰에서 질문에 답하며 알려 주세요.
               {!scanOnly && " 함께 올린 글자 문서(PDF·HWP·HWPX·DOCX)만 분석해요."}
             </p>
@@ -201,13 +206,13 @@ export default function DeidStep({
             </button>
           </div>
           {notFound && (
-            <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500">
+            <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500 [word-break:keep-all]">
               문서에서 ‘{notFound}’을(를) 찾지 못했어요. 문서에 적힌 그대로 입력하거나, 가릴 값 앞의 항목 이름(예: 생년월일)을 입력해 보세요.
             </p>
           )}
 
           {pickMissed && (
-            <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500">
+            <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500 [word-break:keep-all]">
               마우스로 고른 자리에서 가릴 글자를 찾지 못했어요. 가릴 글자를 덮도록 조금 더 넓게 그려 보세요.
             </p>
           )}
