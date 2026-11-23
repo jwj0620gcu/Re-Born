@@ -15,7 +15,8 @@ function unreadReason(row: DocRow, running: boolean): string {
   const { level } = row;
   if (level.kind === "failed") return level.stage === "access" ? `사이트가 열람을 막음 (${level.reason})` : `읽지 못함 (${level.reason})`;
   if (running) return "읽을 차례를 기다리는 중";
-  return level.kind === "collected" ? "받았지만 시간이 부족해 읽지 못함" : "시간이 부족해 읽지 못함";
+  // 실패가 아니라 한 번에 읽는 문서 수 상한 밖이라 고르지 않은 문서다
+  return "이번 조사에서는 읽지 않음";
 }
 
 function DocumentRow({ row, note, evidence, onReview }: { row: DocRow; note?: string; evidence?: number; onReview?: () => void }) {
@@ -67,9 +68,8 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
         {issues.map(issue => {
           const matches = documents.filter(row => row.issueIds.includes(issue.id));
           const count = (row: DocRow) => (row.docId ? evidenceByDocument.get(row.docId)?.get(issue.id) : undefined) ?? 0;
-          // 근거가 나온 문서만 앞에 두고, 근거가 없거나 읽지 못한 문서는 까닭과 함께 접어 둔다
+          // 근거가 나온 문서만 보여 준다. 읽었지만 근거가 없던 문서는 숨기고, 읽지 못한 문서는 까닭과 함께 접어 둔다
           const withEvidence = matches.filter(row => count(row) > 0);
-          const readOnly = matches.filter(row => row.level.kind === "read" && count(row) === 0);
           const unread = matches.filter(row => row.level.kind !== "read" && count(row) === 0);
           return (
             <section key={issue.id} aria-labelledby={`document-issue-${issue.id}`} className="px-4 py-3 sm:px-6">
@@ -86,13 +86,8 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
                   ))}
                 </ul>
               )}
-              {readOnly.length > 0 && (
-                <Folded label={`읽었지만 근거가 없던 문서 ${readOnly.length}건`}>
-                  {readOnly.map(row => <DocumentRow key={row.key ?? row.url} row={row} note="읽었지만 이 쟁점에 맞는 문단이 없음" />)}
-                </Folded>
-              )}
               {unread.length > 0 && (
-                <Folded label={`${running ? "아직 읽지 않은 문서" : "읽지 못한 문서"} ${unread.length}건`}>
+                <Folded label={`${running ? "아직 읽지 않은 문서" : "읽지 않았거나 열지 못한 문서"} ${unread.length}건`}>
                   {unread.map(row => <DocumentRow key={row.key ?? row.url} row={row} note={unreadReason(row, running)} />)}
                 </Folded>
               )}

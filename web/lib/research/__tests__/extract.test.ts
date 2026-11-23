@@ -221,5 +221,11 @@ describe("웹페이지 발행일 (문서 머리 메타데이터)", () => {
     expect(htmlPublished('{"datePublished":"2023-13-40"}')).toBeNull();
     expect(htmlPublished('{"datePublished":"2999-01-01"}')).toBeNull();
     expect(htmlPublished("<p>Published in 2023</p>")).toBeNull();
+    // 페이지 틀의 생성일일 수 있는 더블린코어 날짜는 발행일로 쓰지 않는다
+    expect(htmlPublished('<meta name="dcterms.issued" title="W3CDTF" content="2018-06-05" />')).toBeNull();
+    // 제목이 더 나중 판을 가리키면 첫 게시일을 그 판의 발행일로 쓰지 않는다
+    const firstPublished = '{"datePublished":"2022-02-11T09:00:00+00:00"}';
+    expect(htmlPublished(firstPublished, "Country policy and information note: Sampleland, March 2025")).toBeNull();
+    expect(htmlPublished(firstPublished, "2021 Country Reports on Human Rights Practices: Sampleland")).toBe("2022-02-11");
   });
 });

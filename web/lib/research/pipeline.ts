@@ -61,9 +61,10 @@ export interface PipelineOptions {
 }
 
 export const DEFAULT_OPTIONS: Omit<PipelineOptions, "deadline"> = {
-  maxDocs: 20,
+  // 6개 동시·20건이면 찾은 문서의 절반이 남았다. 12개 동시로 30건 안팎을 270초 예산 안에 읽는다(실측 243초)
+  maxDocs: 45,
   perIssueMin: 4,
-  concurrency: 6,
+  concurrency: 12,
   // Amnesty 연례보고서 전권(400쪽 남짓)은 받고, Freedom House 전권(900~1500쪽)은 거른다
   maxPdfPages: 600,
   discoverBudgetMs: 90_000,
@@ -270,7 +271,7 @@ async function runInner(
       // 웹페이지는 문서 머리에 적힌 발행일을 먼저 읽어 둔다 — 본문 문단에 날짜가 없어도 미상으로 남지 않게
       meta: {
         publisher: publisherForUrl(got.finalUrl), title: c.title || null, coverage: null,
-        published: got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes)) : null,
+        published: got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes), c.title) : null,
       },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
