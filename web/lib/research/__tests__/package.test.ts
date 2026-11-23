@@ -184,6 +184,8 @@ describe("증거설명서 초안", () => {
     const rows = buildEvidenceStatementRows(inputs, edits);
     expect(rows.map(r => r.label)).toEqual(["갑 제1호증", "갑 제2호증"]);
     expect(rows[0].issues[0].entries[0].purpose).toBe(first.card.relevance);
+    const formal = buildEvidenceStatementRows([{ ...first, card: { ...first.card, purpose: "당국이 구금한 사실" } }], {});
+    expect(formal[0].issues[0].entries[0].purpose).toBe("당국이 구금한 사실");
     expect(rows[0].issues[1].entries[0]).toMatchObject({ purpose: edits[key], limits: second.card.limits });
     const result = buildEvidenceStatement(inputs, edits, new Date("2026-11-20T09:00:00"));
     expect(result.status).toBe("download");
@@ -191,9 +193,11 @@ describe("증거설명서 초안", () => {
     expect(result.filename).toBe("COI_증거설명서_초안_20261120.html");
     const html = await result.blob.text();
     expect(html.match(/<th scope="row">/g)).toHaveLength(2);
-    for (const value of ["A &amp; B &lt;Report&gt;", "&lt;공개 자료&gt; &amp; 검토값\n두 번째 줄", "판정 부분", "불리·한정 근거", "전국 일반화 어려움"]) {
+    for (const value of ["A &amp; B &lt;Report&gt;", "&lt;공개 자료&gt; &amp; 검토값\n두 번째 줄 (7쪽)", "<td>2019.</td><td>Agency</td>", "작성일자", "입증취지"]) {
       expect(html).toContain(value);
     }
+    // 검토용 메모는 법원 제출 서식에 싣지 않는다
+    for (const value of ["판정 부분", "불리·한정 근거", "전국 일반화 어려움"]) expect(html).not.toContain(value);
   });
 
   it("채택을 취소한 뒤 세 산출물에서 남은 원문 번호가 같고 취소한 입증취지는 빠진다", async () => {
@@ -273,5 +277,32 @@ describe("준비서면 Word 출력과 호증 번호", () => {
     expect(buildSubmissionDraft(items, {}, undefined, {}, duplicate).status).toBe("invalid-numbering");
     expect(buildEvidenceStatement(items, {}, undefined, duplicate).status).toBe("invalid-numbering");
     expect((await buildExhibitZip(items, {}, undefined, duplicate)).status).toBe("invalid-numbering");
+  });
+});
+
+describe("제출 서류 ZIP의 PDF 사본", () => {
+  const bytes = new TextEncoder().encode("<p>Original paragraph.</p>");
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const page = { ...card, kind: "html" as const, sha256: digest };
+  const item = { card: page, issueLabel: "1. 쟁점" };
+  const text = async (blob: Blob) => new TextDecoder().decode(await blob.arrayBuffer());
+
+  it("웹페이지 원문 옆에 PDF 사본을 넣고 목록에 확인 결과를 적는다", async () => {
+    const out = await buildExhibitZip([item], { [digest]: new Blob([bytes]) }, new Date("2026-11-18T09:00:00"), undefined,
+      { pdfCopies: { [digest]: { bytes: new TextEncoder().encode("%PDF-copy"), pages: 3, missing: 0 } } });
+    expect(out.status).toBe("download");
+    if (out.status !== "download") return;
+    const zip = await text(out.blob);
+    for (const s of ["갑 제1호증_Report_원문.html", "갑 제1호증_Report_원문_PDF사본.pdf", "%PDF-copy", "인용 문단이 모두 사본에 있음", digest]) expect(zip).toContain(s);
+  });
+
+  it("사본을 만들지 못했거나 문단이 빠졌으면 목록에 그대로 적는다", async () => {
+    const failed = await buildExhibitZip([item], { [digest]: new Blob([bytes]) }, undefined, undefined, { pdfCopies: { [digest]: null } });
+    const partial = await buildExhibitZip([item], { [digest]: new Blob([bytes]) }, undefined, undefined,
+      { pdfCopies: { [digest]: { bytes: new Uint8Array(1), pages: 1, missing: 2 } } });
+    if (failed.status !== "download" || partial.status !== "download") throw new Error("ZIP 실패");
+    expect(await text(failed.blob)).toContain("PDF 사본: 만들지 못함");
+    expect(await text(failed.blob)).not.toContain("_PDF사본.pdf");
+    expect(await text(partial.blob)).toContain("인용 문단 2개를 사본에서 찾지 못함");
   });
 });

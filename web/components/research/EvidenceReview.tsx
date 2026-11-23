@@ -22,20 +22,26 @@ export default function EvidenceReview({
   const adoptedCountId = useId();
   const [issue, setIssue] = useState(source?.issueId ?? "all");
   const [adoptedOnly, setAdoptedOnly] = useState(false);
+  /** 기본은 쟁점에 바로 답하는 근거만 — 부분·배경 근거는 "전체"에서 본다 */
+  const [scope, setScope] = useState<"direct" | "all">("direct");
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<{ id: string; identity: string } | null>(null);
 
-  const visible = useMemo(() => {
+  const matched = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return orderForReview(cards.filter(card => {
+    return cards.filter(card => {
       if (adoptedOnly && !adopted.has(card.id)) return false;
       if (source && card.docId !== source.docId) return false;
       if (issue !== "all" && card.issueId !== issue) return false;
       if (!term) return true;
       const fields = [card.meta.title, card.meta.publisher, locationText(card), ...card.original.map(p => p.text), ...card.translation];
       return fields.some(field => field?.toLowerCase().includes(term));
-    }));
+    });
   }, [cards, source, issue, query, adoptedOnly, adopted]);
+  const direct = useMemo(() => matched.filter(card => card.assessment.issue_fit === "direct"), [matched]);
+  // 직접 근거가 하나도 없으면 빈 화면 대신 전체를 보여 준다. 채택한 근거만 볼 때는 범위를 좁히지 않는다.
+  const directOnly = scope === "direct" && direct.length > 0 && !adoptedOnly;
+  const visible = useMemo(() => orderForReview(directOnly ? direct : matched), [directOnly, direct, matched]);
 
   const exactIndex = visible.findIndex(card => card.id === selection?.id);
   const equivalentIndex = exactIndex < 0 && selection ? visible.findIndex(card => evidenceIdentity(card) === selection.identity) : -1;
@@ -93,6 +99,18 @@ export default function EvidenceReview({
 
       {(cards.length > 0 || hasFilters) && (
         <div className="mb-3 flex flex-wrap items-start gap-2">
+          <div role="group" aria-label="보여 줄 근거 범위" className="inline-flex rounded-lg border border-gray-200 bg-white p-1 text-sm">
+            {([["direct", "직접 근거", direct.length], ["all", "전체", matched.length]] as const).map(([value, label, count]) => {
+              const on = (value === "direct") === directOnly;
+              return (
+                <button key={value} type="button" aria-pressed={on} disabled={value === "direct" && direct.length === 0} onClick={() => setScope(value)}
+                  title={value === "direct" ? "쟁점에 바로 답하는 문단만" : "부분·배경 근거까지"}
+                  className={`rounded-md px-3 py-1 font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 ${on ? "bg-secondary-700 text-white" : "text-gray-700 hover:bg-secondary-50"}`}>
+                  {label} <span className="font-semibold tabular-nums opacity-80">{count}</span>
+                </button>
+              );
+            })}
+          </div>
           <details className="min-w-0 max-w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-700">
             <summary className="cursor-pointer rounded font-semibold focus-visible:outline-2 focus-visible:outline-secondary-700">
               검색·필터{hasFilters && <span className="ml-2 text-xs font-semibold text-secondary-700">적용 중</span>}
