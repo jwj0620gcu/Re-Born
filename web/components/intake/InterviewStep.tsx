@@ -487,24 +487,19 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
             </div>
         </div>
       ) : (
-        /* 대화 모드 (웹 메신저 스타일): "대화 시작"은 위에 떠 있고, 말풍선은 그 뒤로 흘러가며 스크롤된다 */
+        /* 대화 모드 (웹 메신저 스타일): 진행 표시만 위에 떠 있고, "대화 시작"·안내와 말풍선은 함께 스크롤되며 그 뒤로 흘러간다 */
         <div ref={chatRef} className="relative flex min-h-0 flex-1 flex-col">
-          {/* 위 안내 줄: 아래 입력창 줄과 같은 반투명 흰색 + 약한 흐림. 아래쪽 32px은 서서히 사라져 경계선이 보이지 않는다.
-              좌우는 대화 영역과 같은 폭(-mx-16)으로 덮는다 */}
+          {/* 위 진행 표시 줄: 아래 입력창 줄과 같은 반투명 흰색 + 약한 흐림. 아래쪽 32px은 서서히 사라져 경계선이 보이지 않는다.
+              좌우는 대화 영역과 같은 폭(-mx-16)으로 덮는다. 대화 중에도 볼 수 있게 진행 표시만 고정 */}
           <div ref={headRef} className="absolute -inset-x-16 top-0 z-10 pb-8">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 bg-white/55 backdrop-blur-[5px]"
               style={{ maskImage: HEAD_FADE_OUT, WebkitMaskImage: HEAD_FADE_OUT }}
             />
-            <div className="relative flex flex-col items-center gap-0.5 text-center">
-              <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
-              <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
-              <span className="mt-0.5 text-[0.72rem] text-gray-400">{NO_PII_NOTICE}</span>
-              <span className="mt-1 text-[0.76rem] font-medium text-brand-blue" aria-live="polite">
-                {progress.total}개 항목 중 {progress.n}개 살펴봤어요
-              </span>
-            </div>
+            <p className="relative text-center text-[0.76rem] font-medium text-brand-blue" aria-live="polite">
+              {progress.total}개 항목 중 {progress.n}개 살펴봤어요
+            </p>
           </div>
           {/* 스크롤 영역을 좌우로 64px씩 넓히고(-mx-16) 같은 만큼 안쪽 여백(px-16)을 줘서, 말풍선 위치는 그대로 두고
               아바타 구슬의 빛(아래 22px·흐림 55px)과 떠다니는 움직임(최대 11px)이 영역 안에 들어오게 한다 */}
@@ -518,6 +513,12 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
             // 위 안내 줄 뒤를 지나 영역 맨 위에 닿는 말풍선은 24px에 걸쳐 완전히 사라진다(잘린 선이 보이지 않게)
             style={{ maskImage: LIST_TOP_FADE, WebkitMaskImage: LIST_TOP_FADE }}
           >
+              {/* 대화 맨 앞: "대화 시작"·시간·안내 — 말풍선과 함께 스크롤된다 */}
+              <div className="mb-2 flex flex-col items-center gap-0.5 text-center">
+                <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
+                <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
+                <span className="mt-0.5 text-[0.72rem] text-gray-400">{NO_PII_NOTICE}</span>
+              </div>
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
                 const firstOfGroup = !prev || prev.role !== m.role;
