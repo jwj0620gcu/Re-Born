@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMasks, boxedTerms, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskDoneText, maskPattern, selectionTerm, selectionTerms, undoEdit, charRangeX, itemMaskRanges, joinRuns, makeSpotMask, maskRanges, pageMasks, spotNth, spotTerms } from "@/lib/deid";
+import { applyMasks, boxedRuns, boxedTerms, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskDoneText, maskPattern, selectionTerm, selectionTerms, undoEdit, charRangeX, itemMaskRanges, joinRuns, makeSpotMask, maskRanges, pageMasks, spotNth, spotTerms } from "@/lib/deid";
 import { lineSegments } from "@/components/intake/ScanMaskPreview";
 
 // 가짜 데이터만 쓴다
@@ -303,6 +303,17 @@ describe("직접 더 가리기 (#81)", () => {
     const it2 = [{ x: 0, y: 0, w: 37, h: 3, start: 0, end: 7 }];
     expect(boxedTerms(it2, "AB12 cd", { x: 13, y: 0, w: 17, h: 3 })).toEqual(["12 c"]);
     expect(boxedTerms(it2, "AB12 cd", { x: 25, y: 0, w: 12, h: 3 })).toEqual(["cd"]);
+  });
+  it("가로 가운데 기준(\"x\"): 가장자리가 스친 옆 글자는 빼고, 세로는 겹치기만 해도 고른다", () => {
+    // 홍 20~24, 길 24~28, 동 28~32 — 상자 x 23~29: 겹침이면 홍·길·동 모두, 가운데 기준이면 길(26)만… 동 가운데 30은 밖
+    const runs = (b: { x: number; y: number; w: number; h: number }, c: boolean | "x") =>
+      boxedRuns(items, text, b, c).map(([s, e]) => text.slice(s, e));
+    expect(runs({ x: 23, y: 9, w: 6, h: 2 }, false)).toEqual(["홍길동"]);
+    expect(runs({ x: 21, y: 9, w: 8, h: 2 }, "x")).toEqual(["홍길"]);
+    expect(runs({ x: 21, y: 9, w: 10, h: 2 }, "x")).toEqual(["홍길동"]);
+    // 세로로 얇게(줄 윗부분만 스쳐도) 그려도 그 줄을 잡는다 — 세로까지 가운데 기준이면 놓친다
+    expect(runs({ x: 21, y: 9, w: 10, h: 1.5 }, "x")).toEqual(["홍길동"]);
+    expect(runs({ x: 21, y: 9, w: 10, h: 1.5 }, true)).toEqual([]);
   });
   it("줄 일부·여러 줄: 줄마다 겹치는 글자만 따로, 같은 줄의 이어진 항목은 한 덩어리", () => {
     // 오른쪽 열 두 줄 — 가상로 1: 가 20~25.1 상 ~30.3 로 ~35.4

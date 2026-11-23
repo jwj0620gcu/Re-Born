@@ -604,12 +604,15 @@ export function boxedTerms(items: readonly TextItemBox[], text: string, box: Rec
 /**
  * boxedTerms의 덩어리를 쪽 텍스트 위치 [시작, 끝)로 (앞뒤 공백 정리 전).
  * center = 글자 가운데가 상자 안에 있는 글자만 (겹치기만 한 글자는 뺀다) — OCR 상자는 여유를 둬서 겹침으로 고르면 옆 글자까지 딸려 온다
+ * center = "x": 가로는 글자 가운데, 세로는 겹치기만 해도 — 글자 PDF 쪽에서 마우스로 그린 상자.
+ *   가장자리가 옆 글자를 스치기만 해도 딸려 오던 것("김영희"를 그렸는데 "생 김영희와")을 막고, 줄은 얇게 그려도 잡히게 한다
  */
-export function boxedRuns(items: readonly TextItemBox[], text: string, box: Rect, center = false): [number, number][] {
+export function boxedRuns(items: readonly TextItemBox[], text: string, box: Rect, center: boolean | "x" = false): [number, number][] {
   const runs: [number, number][] = [];
   let last = -1; // 바로 앞에서 고른 글자의 끝 위치
-  const inX = (a: number, b: number) => (center ? box.x <= (a + b) / 2 && (a + b) / 2 <= box.x + box.w : a < box.x + box.w && b > box.x);
-  const inY = (a: number, b: number) => (center ? box.y <= (a + b) / 2 && (a + b) / 2 <= box.y + box.h : a < box.y + box.h && b > box.y);
+  const mid = (a: number, b: number, lo: number, len: number) => lo <= (a + b) / 2 && (a + b) / 2 <= lo + len;
+  const inX = (a: number, b: number) => (center ? mid(a, b, box.x, box.w) : a < box.x + box.w && b > box.x);
+  const inY = (a: number, b: number) => (center === true ? mid(a, b, box.y, box.h) : a < box.y + box.h && b > box.y);
   for (const it of items) {
     if (!inY(it.y, it.y + it.h)) continue;
     for (const [pos, x0, x1] of charXs(it, text)) {

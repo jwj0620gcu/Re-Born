@@ -42,6 +42,8 @@ export default function DeidStep({
 }: DeidStepProps) {
   const [term, setTerm] = useState("");
   const [notFound, setNotFound] = useState<string | null>(null);
+  /** 미리보기에서 마우스로 고른 자리에 가릴 글자가 없었는지 */
+  const [pickMissed, setPickMissed] = useState(false);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   /** 직접 가린 것 되돌리기(Ctrl/Cmd+Z) 기록 — 이 화면을 떠나면 사라진다 */
   const [history, setHistory] = useState<ManualEdit[]>([]);
@@ -94,6 +96,13 @@ export default function DeidStep({
     // 직접 추가한 항목은 바로 체크 표시
     setRevealed((prev) => new Set([...prev, ...found.map((m) => m.id)]));
     setNotFound(null);
+    setPickMissed(false);
+  }
+  /** 미리보기에서 마우스로 고른 자리: 그 한 곳만 가린다. 가릴 글자를 못 찾으면 조용히 넘기지 않고 알린다 */
+  function pickSpots(spots: { term: string; nth: number }[]) {
+    const found = spotMasks(spots);
+    if (found.length) addMasks(found);
+    else setPickMissed(true);
   }
   const spotMasks = (spots: { term: string; nth: number }[]) => spots.flatMap((p) => makeSpotMask(p.term, p.nth, rawText) ?? []);
   /** 스캔 쪽에 그린 상자: 상자를 남기고, 상자 아래 OCR 낱말은 그 자리 한 곳만 가린다. 되돌리기·×는 상자와 그 마스킹을 같이 지운다 */
@@ -195,6 +204,12 @@ export default function DeidStep({
             </p>
           )}
 
+          {pickMissed && (
+            <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500">
+              마우스로 고른 자리에서 가릴 글자를 찾지 못했어요. 가릴 글자를 덮도록 조금 더 넓게 그려 보세요.
+            </p>
+          )}
+
           {masks.length === 0 ? (
             <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-[0.85rem] text-gray-400">
               자동으로 찾은 항목이 없어요.
@@ -276,8 +291,8 @@ export default function DeidStep({
               onRunStart={onRunStart}
               onReveal={onReveal}
               onDone={onDone}
-              // 미리보기에서 고른 자리는 그 한 곳만 — rawText에서 못 찾으면 조용히 무시
-              onPickSpots={(spots) => addMasks(spotMasks(spots))}
+              // 미리보기에서 고른 자리는 그 한 곳만 — 못 찾으면 목록 위에 알린다
+              onPickSpots={pickSpots}
               onBoxAdd={addBox}
               onBoxRemove={removeBox}
             />
