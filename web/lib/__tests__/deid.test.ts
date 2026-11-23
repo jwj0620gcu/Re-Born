@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMasks, boxedRuns, boxedTerms, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskDoneText, maskPattern, selectionTerm, selectionTerms, undoEdit, charRangeX, itemMaskRanges, joinRuns, makeSpotMask, maskRanges, pageMasks, spotNth, spotTerms } from "@/lib/deid";
+import { applyMasks, boxedRuns, boxedTerms, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskDoneText, maskPattern, selectionTerm, selectionTerms, undoEdit, charRangeX, itemMaskRanges, joinRuns, makeSpotMask, maskRanges, pageMasks, removeMask, spotNth, spotTerms, type Mask } from "@/lib/deid";
 import { lineSegments } from "@/components/intake/ScanMaskPreview";
 
 // 가짜 데이터만 쓴다
@@ -609,5 +609,25 @@ describe("결정통지서 OCR 꼴 2차 (#85)", () => {
   });
   it("팩스 날짜·Page·0으로 시작 안 하는 숫자·라벨 없는 숫자는 두기", () => {
     for (const s of ["2099-NOV-30 10:00 From: To: Page:1/6", "To: 1234567890 people", "Total 0312345678"]) expect(detectMasks(s), s).toEqual([]);
+  });
+});
+
+describe("목록의 ×로 항목 지우기 (removeMask)", () => {
+  // 가짜 데이터만 쓴다
+  const mk = (id: string): Mask => ({ id, type: "직접", original: id, placeholder: `[${id}]`, enabled: true, source: "manual", count: 1 });
+  const file = new File(["x"], "scan.png");
+
+  it("항목만 지우고 상자는 그대로 (연결 없음)", () => {
+    const boxes = new Map([[file, { 1: [{ x: 0, y: 0, w: 1, h: 1 }] }]]);
+    const out = removeMask("a", [mk("a"), mk("b")], boxes);
+    expect(out.masks.map((m) => m.id)).toEqual(["b"]);
+    expect(out.boxes).toBe(boxes);
+  });
+
+  it("연결된 마스킹이 다 지워진 상자는 같이 지우고, 남은 게 있으면 그 id만 뗀다", () => {
+    const solo = { x: 0, y: 0, w: 1, h: 1, maskIds: ["a"] };
+    const pair = { x: 5, y: 5, w: 1, h: 1, maskIds: ["a", "b"] };
+    const out = removeMask("a", [mk("a"), mk("b")], new Map([[file, { 1: [solo, pair] }]]));
+    expect(out.boxes.get(file)?.[1]).toEqual([{ ...pair, maskIds: ["b"] }]);
   });
 });

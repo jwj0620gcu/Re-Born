@@ -6,7 +6,7 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import { SOFT_BTN } from "@/components/ui/outlineButton";
 import ScanMaskPreview from "./ScanMaskPreview";
 import PdfMaskPreview, { type ScanBox, type ScanBoxes } from "./PdfMaskPreview";
-import { applyMasks, makeManualMasks, makeSpotMask, undoEdit, type ManualEdit, type Mask } from "@/lib/deid";
+import { applyMasks, makeManualMasks, makeSpotMask, removeMask, undoEdit, type ManualEdit, type Mask } from "@/lib/deid";
 import type { FileOcr } from "@/lib/ocr";
 
 interface DeidStepProps {
@@ -120,6 +120,12 @@ export default function DeidStep({
     setRevealed((prev) => new Set([...prev, ...found.map((m) => m.id)]));
     setHistory((h) => [...h, { file, pageNo, box }]);
   }
+  /** 목록의 ×: 항목을 목록에서 지운다 (스캔 쪽 상자에 연결된 것이면 상자도 같이) */
+  function remove(id: string) {
+    const out = removeMask(id, masks, scanBoxes ?? new Map());
+    setMasks(out.masks);
+    if (out.boxes !== scanBoxes) setScanBoxes?.(out.boxes);
+  }
   function removeBox(file: File, pageNo: number, box: ScanBox) {
     const out = undoEdit({ file, pageNo, box }, masks, scanBoxes ?? new Map());
     if (out.masks !== masks) setMasks(out.masks);
@@ -231,7 +237,8 @@ export default function DeidStep({
                   <li
                     key={m.id}
                     className={[
-                      "group flex items-center gap-3 rounded-2xl border bg-white px-5 py-4 transition-colors duration-200",
+                      // 오른쪽 여백을 넓혀 체크 원과 오른쪽 위 ×가 겹치지 않게
+                      "group relative flex items-center gap-3 rounded-2xl border bg-white py-4 pl-5 pr-9 transition-colors duration-200",
                       checked ? "border-secondary-200" : m.enabled ? "border-gray-200" : "border-gray-100 opacity-70",
                     ].join(" ")}
                   >
@@ -245,6 +252,19 @@ export default function DeidStep({
                       {labelById[m.id]}
                       {m.count > 1 && <span className="ml-1.5 text-[0.76rem] font-medium text-gray-400">· {m.count}곳</span>}
                     </span>
+
+                    {/* 오른쪽 위 ×: 목록에서 지우기 (평소 회색, 마우스를 올리면 빨간색) */}
+                    <button
+                      type="button"
+                      onClick={() => remove(m.id)}
+                      aria-label={`${labelById[m.id]} 목록에서 지우기`}
+                      title="목록에서 지우기"
+                      className="absolute right-2 top-1.5 flex size-5 cursor-pointer items-center justify-center rounded-full text-gray-400 transition-colors hover:text-red-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-500"
+                    >
+                      <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
+                        <path d="M6 6l12 12M18 6 6 18" />
+                      </svg>
+                    </button>
 
                     {/* 체크 원 (오른쪽) — 누르면 가리기 해제, 다시 누르면 다시 가리기 */}
                     <button

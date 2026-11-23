@@ -710,6 +710,32 @@ export function undoEdit(
   return { masks: ids.length ? masks.filter((m) => !ids.includes(m.id)) : masks, boxes: next };
 }
 
+/**
+ * 목록의 ×: 마스킹 하나를 목록에서 지운다. 스캔 쪽 상자에 연결된 마스킹이면 상자에서도 떼고,
+ * 연결된 마스킹이 하나도 안 남은 상자는 같이 지운다 — 그래야 가림 없는 빈 상자가 남지 않는다.
+ */
+export function removeMask(
+  id: string,
+  masks: Mask[],
+  boxes: Map<File, Record<number, DrawnBox[]>>,
+): { masks: Mask[]; boxes: Map<File, Record<number, DrawnBox[]>> } {
+  let touched = false;
+  const next = new Map<File, Record<number, DrawnBox[]>>();
+  for (const [file, pages] of boxes) {
+    const out: Record<number, DrawnBox[]> = {};
+    for (const [p, list] of Object.entries(pages)) {
+      out[Number(p)] = list.flatMap((b) => {
+        if (!b.maskIds?.includes(id)) return [b];
+        touched = true;
+        const rest = b.maskIds.filter((x) => x !== id);
+        return rest.length ? [{ ...b, maskIds: rest }] : [];
+      });
+    }
+    next.set(file, out);
+  }
+  return { masks: masks.filter((m) => m.id !== id), boxes: touched ? next : boxes };
+}
+
 export function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
