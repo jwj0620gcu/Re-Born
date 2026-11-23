@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, useEffect } from "react";
+import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
@@ -229,6 +229,11 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   // 채팅은 자기 영역 안에서만 스크롤된다. 새 말풍선이 오면 그 영역의 맨 아래로 내린다
   // (effect는 화면이 그려진 뒤 실행되므로 바로 이동한다)
   const listRef = useRef<HTMLDivElement>(null);
+  /** 말풍선이 쓰이며 길어지는 동안 대화창을 맨 아래로 따라 내린다 — 위로 올려 보고 있으면(아래에서 120px 넘게) 그대로 둔다 */
+  const followBottom = useCallback(() => {
+    const el = listRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
+  }, []);
   // 위 안내 줄은 말풍선 위에 떠 있다 — 그 높이(+8px)를 --chat-head-h로 알려 첫 말풍선이 그 아래에서 시작하게 한다
   const chatRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
@@ -549,7 +554,11 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                         )}
                         {m.ctx && <p className="mb-1 pl-1 text-[0.74rem] text-gray-400">{m.ctx}</p>}
                         <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-800 [word-break:keep-all]">
-                          {i === typingIdx ? <TypingText text={m.text} onDone={() => setTypedUpTo(i + 1)} /> : m.text}
+                          {i === typingIdx ? (
+                            <TypingText text={m.text} onTick={followBottom} onDone={() => setTypedUpTo(i + 1)} />
+                          ) : (
+                            m.text
+                          )}
                         </div>
                       </div>
                     </div>
