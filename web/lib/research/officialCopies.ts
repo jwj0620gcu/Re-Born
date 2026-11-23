@@ -64,6 +64,19 @@ export function scopedOfficialCopyFor(url: URL): ScopedOfficialCopy | undefined 
   return guidelineCopy(guideline);
 }
 
+/** Find explicitly named guidelines in the verified catalog, independently of web results. */
+export function namedUnhcrGuidelines(text: string): { url: string; title: string }[] {
+  const numbers = new Set([
+    ...Array.from(text.matchAll(/\bguidelines? on international protection\s+no\.?\s*(\d+)\b/gi), m => Number(m[1])),
+    ...Array.from(text.matchAll(/국제\s*보호\s*지침\s*제?\s*(\d+)\s*호/g), m => Number(m[1])),
+    ...guidelines.filter(g => new RegExp(`\\bHCR/GIP/${String(g.year).slice(-2)}/${String(g.number).padStart(2, "0")}\\b`, "i").test(text)).map(g => g.number),
+  ]);
+  return guidelines.filter(g => numbers.has(g.number)).map(g => ({
+    url: `https://www.refworld.org/policy/legalguidance/unhcr/${g.year}/en/${g.refworldId}`,
+    title: `UNHCR Guidelines on International Protection No. ${g.number}`,
+  }));
+}
+
 function guidelineCopy({ year, number, from, to, published }: (typeof guidelines)[number]): ScopedOfficialCopy {
   return { id: `unhcr-gip-${year}-${number}`, url: handbookUrl, sha256: handbookSha256, publisher: "UNHCR", published, range: { from, to } };
 }

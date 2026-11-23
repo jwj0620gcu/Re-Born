@@ -34,3 +34,20 @@ it("OHCHR 보도자료에는 독립된 UN 보고서 후보만 제안한다", () 
     title: expect.stringContaining("A/HRC/58/62"),
   });
 });
+
+it("웹 검색 후보가 없어도 쟁점에 명시한 UNHCR 지침을 후보에 넣는다", async () => {
+  const { discover, chooseForCollection } = await import("../discover");
+  const found = await discover({ apiKey: "unused", model: "unused", embeddingModel: "unused" }, {
+    countryEn: "Iran",
+    regionEn: null,
+    editions: [],
+    issues: [
+      { issueId: "1", issueText: "UNHCR 국제보호 지침 제6호(2004년)를 확인한다.", englishIssue: "Risk after conversion", topic: "conversion", caseTypes: ["religion"], queries: [] },
+      { issueId: "2", issueText: "종교 활동을 공개한 개종자의 귀환 위험", englishIssue: "Risk after conversion", topic: "conversion", caseTypes: ["religion"], queries: [] },
+    ],
+  });
+  expect(found.candidates).toHaveLength(1);
+  const [chosen] = chooseForCollection(found.candidates, { countryEn: "Iran", periodText: null, max: 1, perIssueMin: 1 });
+  expect(chosen.issueIds).toEqual(["1"]);
+  expect(scopedOfficialCopyFor(new URL(chosen.url))).toMatchObject({ id: "unhcr-gip-2004-6", range: { from: 130, to: 139 } });
+});
