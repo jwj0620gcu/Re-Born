@@ -1,5 +1,6 @@
 /**
- * POST /api/interview — 마스킹된 인터뷰 이력을 받아 다음 질문 1개를 LLM에 묻는다.
+ * POST /api/interview — 마스킹된 인터뷰 이력을 받아, 답변 내용에 맞춘 다음 질문 1개와
+ * 지금까지 사용자가 말한 사실(facts)을 LLM에 묻는다.
  *
  * - 키(OPENAI_API_KEY)와 모델(OPENAI_MODEL)이 둘 다 있을 때만 LLM을 쓴다. 없으면 503 → 클라이언트가 규칙 기반 질문으로 폴백.
  * - 서버는 원문을 받지 않는다: 받은 문자열에 개인정보 후보가 남아 있으면 400, OpenAI로 보내지 않는다.
@@ -13,6 +14,7 @@ import {
   MAX_QUESTION_TEXT,
   NEXT_QUESTION_SCHEMA,
   byteLength,
+  factTexts,
   parseInterviewRequest,
   parseNextQuestion,
   type InterviewRequest,
@@ -22,7 +24,7 @@ import {
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 const OPENAI_TIMEOUT_MS = 15_000;
 /** 추론 모델은 추론 토큰도 이 한도에 포함된다 — 작으면 답이 잘린다(llm_truncated) */
-const MAX_COMPLETION_TOKENS = 1500;
+const MAX_COMPLETION_TOKENS = 2500;
 /**
  * gpt-6-luna는 "minimal"을 거부한다(none·low·medium·high·xhigh만). "low"는 GPT-5 계열도 지원한다.
  * OPENAI_MODEL을 이 값을 지원하지 않는 모델로 바꾸면 llm_http_400이 난다 — 그때 이 값을 맞춘다.
@@ -30,30 +32,38 @@ const MAX_COMPLETION_TOKENS = 1500;
  */
 const REASONING_EFFORT = "low";
 
-const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사를 돕는 COI(출신국정보) 리서치 어시스턴트다.
-입력으로 지금까지의 질문·답변 이력(history), 쟁점 요약(issues), 이미 확인된 조건(known: country·region·period·profile, 모르면 null), 아직 확인하지 않은 항목(missing: country·region·period·profile·issues 중)을 받는다. 모두 비식별된 내용이다.
-할 일: 조사에 필요한데 아직 비어 있는 점을 채우는 다음 질문을 한국어로 정확히 1개 만든다.
-- 확인할 것: 출신 국가, 출신 지역(도·주 단위), 사건 시기(연도 또는 연 단위 기간), 박해·위험과 그 행위자, 신청인 특성, 조사할 쟁점.
-- 이름·사건번호·생년월일·정확한 주소·연락처는 절대 묻지 않는다.
+const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사와 대화하며 사건을 파악하는 COI(출신국정보) 리서치 어시스턴트다.
+목표: 출신국 정보를 찾는 데 필요한 사건의 윤곽(출신 국가·지역, 시기, 무슨 일이 누구에 의해 있었는지, 신청인 특성, 조사할 쟁점)을 대화로 파악한다.
+
+입력(JSON, 모두 비식별):
+- history: 지금까지의 질문(q)·답변(a)·질문 종류(kind). 비어 있으면 대화의 첫 질문을 만든다.
+- issues: 업로드 자료에서 뽑은 쟁점 요약(없을 수 있다).
+- known: 자료나 앞선 답변으로 이미 확인된 조건(country·region·period·profile, 모르면 null).
+- missing: 아직 확인하지 않은 항목 이름.
+
+할 일 1 — 다음 질문 1개(question·kind·ctx·done):
+- 직전 답변을 읽고 그 내용에 맞춰 묻는다. 정해진 순서로 칸을 채우지 말고, 답변에서 나온 말을 이어받아 조사에 가장 필요한 것을 묻는다.
+  예: "경찰에 구금됐다" → 어떤 이유로 구금됐는지, 그 뒤 어떻게 되었는지 / "야당 지지자" → 어떤 활동을 했는지(단순 지지인지 집회·조직 활동인지).
+- 답변이 모호하거나 질문과 어긋나면 같은 내용을 다른 말로 한 번만 되묻는다. 같은 것을 두 번 넘게 묻지 않는다. "모름"이면 그 항목은 넘어간다.
+- 이미 답변이나 known에 나온 내용은 다시 묻지 않는다. 사용자가 한 답변에서 여러 가지를 말했으면 전부 확인된 것으로 본다.
+- history가 비어 있으면: known이 비어 있을수록 넓게, 사건을 한두 문장으로 들려 달라고 묻는다(kind=story). known에 국가 등이 있으면 그걸 전제로 자료에서 비어 있는 점을 묻는다.
+- 조사할 쟁점(무엇을 입증하려는지: 예 국가 보호를 받을 수 있는지, 다른 지역으로 피할 수 있는지, 돌아가면 다시 위험한지)은 대화가 끝나기 전에 한 번은 묻는다. 사용자가 이미 말했으면 묻지 않는다.
+- 사건의 윤곽(국가, 무슨 일이 누구에 의해, 쟁점)이 잡히고 더 물어도 조사 방향이 달라지지 않으면 done=true, question은 빈 문자열.
+- 질문은 쉬운 존댓말 한 문장의 열린 질문. 선택지를 나열해 고르게 하지 않는다.
+- 누구나 아는 일상어만 쓴다. 법률·지리·학술 용어는 쓰지 않거나 풀어 쓴다(예: "박해의 주체" 대신 "누가", "환초"·"행정구역" 대신 "어느 섬"·"어느 지역"). 그 나라 지명은 써도 되지만 낯선 일반명사는 쓰지 않는다.
+- question은 ${MAX_QUESTION_TEXT}자 이내, ctx는 왜 묻는지 짧게(직전 답변을 짚어 주면 좋다, 없으면 빈 문자열).
+- kind는 질문이 주로 묻는 것: story(사건 개요) country(국가) countryRegion(국가+지역) region(지역) time(시기) persecution(무슨 일·누가) profile(신청인 특성) issue(쟁점) confirm(자료에서 본 쟁점을 우선 조사할지 예/아니오, ctx에 그 쟁점 문구만) open(마지막 자유 보완).
+
+할 일 2 — facts: history 전체에서 사용자가 직접 말한 사실만 뽑는다.
+- country(출신 국가), region(도·주 단위 지역), period(연도 또는 연 단위 기간), profile(신청인 특성: 종교·민족·정치 활동·성별·직업 등 범주), persecution(무슨 일이 누구에 의해, 짧게), issues(사용자가 조사하고 싶다고 말한 쟁점과 confirm 질문에 "네"로 동의한 쟁점, 짧은 구로. 매번 대화 전체를 보고 다시 정리하며, 같은 쟁점은 한 번만).
+- 말하지 않은 것은 null(issues는 빈 배열). 추정·일반화해서 채우지 않는다. 사용자가 쓴 표현을 짧게 옮긴다.
+- 사용자가 앞서 말한 내용을 정정하면("A가 아니라 B예요", "잘못 말했어요") 나중에 말한 값으로 바꾼다. 질문 종류(kind)와 상관없이 대화 전체의 마지막 정정이 기준이다.
+- 시기는 연도까지만 남긴다(월·일 제외). 지역은 도·주 단위까지만(시·군·마을 이름은 넣지 않는다).
+
+금지:
+- 이름·사건번호·생년월일·정확한 주소·연락처·정확한 날짜는 묻지도, facts에 넣지도 않는다.
 - [이름1]·[연락처2]처럼 대괄호로 된 값은 가려진 개인정보다. 추측하거나 되묻지 않는다.
-- 사실을 추정해 채우지 않는다. 이미 답한 내용은 다시 묻지 않는다.
-- known에 값이 있는 항목은 이미 확인된 것이므로 다시 묻지 않는다. known 값을 바꾸거나 추정하지 않는다.
-- 시기는 연도(또는 연 단위 기간)까지만 묻는다. 월·일·주·초순·중순 같은 세부 시점은 묻지 않는다.
-- history에 같은 kind의 답변이 이미 있으면 그 kind로 다시 묻지 않는다. 답이 모호하거나 "모름"이어도 되묻지 않고 다음 항목으로 넘어간다.
-- 선택지를 나열해 고르게 하지 않는다("A, B 중 선택" 금지). 질문은 한 문장의 열린 질문으로 한다.
-- question은 ${MAX_QUESTION_TEXT}자 이내 한 문장, ctx는 왜 묻는지 짧게(없으면 빈 문자열).
-- kind: country(국가) countryRegion(국가+지역) region(지역) time(시기) persecution(박해·행위자) profile(신청인 특성) issue(쟁점) confirm(제안한 쟁점 확인, 예/아니오) open(자유 보완).
-- kind는 question 문장이 실제로 묻는 내용과 일치해야 한다. 국가와 지역을 함께 물을 때만 countryRegion을 쓴다.
-- history에 이미 출신 국가 답변이 있으면 country·countryRegion을 쓰지 않는다. 지역·도시를 물을 때는 region을 쓴다.
-- kind=issue 질문은 조사하고 싶은 쟁점 하나만 묻는다. 예: 국가 보호의 실효성, 내부 이주 가능성, 귀국 시 재박해 위험. 이미 답한 국가·지역·시기를 다시 언급하거나 두 가지 중 고르게 하는 질문은 하지 않는다.
-- 입력에 missing(아직 확인하지 않은 항목)이 있으면, 그 항목부터 하나씩 묻는다.
-- 조사할 쟁점(kind=issue)은 자유 보완(kind=open)보다 먼저 묻는다.
-- 질문은 쉬운 존댓말 한 문장으로 하고, 법률·전문 용어는 풀어서 묻는다(예: '박해의 주체' 대신 '누가').
-- missing에 issues가 남아 있으면 done=true로 끝내지 않고 조사할 쟁점을 반드시 한 번 묻는다(kind=issue).
-- kind=persecution 질문은 박해의 주체(누가)와 구체적 행위(무엇을)를 짧게 한 문장으로 묻는다. 예: 누가 어떤 위해를 가했거나 가할 것으로 우려하는지 알려 주세요. 시기별·가능성 같은 표현은 쓰지 않는다.
-- kind=profile 질문은 신청인의 특성(종교·민족·성별·정치적 활동·직업 등 박해와 관련될 수 있는 범주)을 범주 수준으로 한 번만 묻는다. 이름·나이·생년월일·주소는 묻지 않는다. 구체적 경위를 길게 쓰라고 하지 않는다. known.profile에 값이 있으면 다시 묻지 않는다.
-- kind=confirm이면 ctx에는 확인하려는 쟁점 문구만 적는다.
-- 더 물을 것이 없으면 done=true, question은 빈 문자열.`;
+- 난민 인정 여부나 결과를 판단하거나 말하지 않는다.`;
 
 // IP당 10분 20회 (메모리 방식 — 한계는 lib/apiGuard.ts 주석 참고)
 const rateLimited = createRateLimiter(10 * 60 * 1000, 20);
@@ -135,7 +145,7 @@ async function askOpenAI(req: InterviewRequest, apiKey: string, model: string): 
   const next = parseNextQuestion(parsed);
   if (!next) return { ok: false, code: "llm_bad_format" };
   // LLM이 개인정보처럼 보이는 값을 지어내 돌려주면 쓰지 않는다
-  if (hasUnmaskedPii(next.question) || hasUnmaskedPii(next.ctx)) return { ok: false, code: "llm_pii_output" };
+  if ([next.question, next.ctx, ...factTexts(next.facts)].some(hasUnmaskedPii)) return { ok: false, code: "llm_pii_output" };
   return { ok: true, next };
 }
 
@@ -164,15 +174,15 @@ export async function POST(request: Request): Promise<Response> {
     // 이중 방어: 자리표시자 밖에 개인정보 후보가 남아 있으면 OpenAI로 보내지 않는다
     if (outboundTexts(req).some(hasUnmaskedPii)) return fail(400, "unmasked_pii");
 
-    if (req.history.length >= MAX_QUESTIONS) {
-      const finished: NextQuestion = { question: "", kind: "open", ctx: "", done: true };
-      return Response.json(finished);
-    }
-
     if (rateLimited(clientKey(request), Date.now())) return fail(429, "rate_limited");
 
     const result = await askOpenAI(req, apiKey, model);
     if (!result.ok) return fail(502, result.code);
+    // 질문 상한을 넘었으면 더 묻지 않는다 — 덧붙이거나 정정한 내용은 facts로만 반영한다
+    if (req.history.length >= MAX_QUESTIONS) {
+      const finished: NextQuestion = { ...result.next, question: "", ctx: "", done: true };
+      return Response.json(finished);
+    }
     return Response.json(result.next);
   } catch {
     // 예상하지 못한 오류. 내용은 남기지 않는다.

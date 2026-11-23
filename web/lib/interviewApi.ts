@@ -6,19 +6,27 @@
  * - messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
  * - known(이미 확인된 조건)도 같은 maskOutbound를 거치고, 항목마다 MAX_KNOWN_TEXT자로 자른다.
  * - missing은 고정된 항목 이름(ASK_KEYS)만 담는다 — 사건 내용이 없다.
+ *
+ * 응답에는 다음 질문과 함께 facts(지금까지 대화에서 사용자가 직접 말한 사실)가 온다.
+ * 답 하나에 국가·시기·박해가 함께 들어 있어도 칸마다 다시 묻지 않게 하려는 것. 말하지 않은 값은 null(미상).
  */
 import { maskOutbound, type Mask } from "@/lib/deid";
 import { ASK_KEYS, type AskKey, type CaseConditions } from "@/lib/caseConditions";
 import { QUESTION_KINDS, isQuestionKind, type QuestionKind } from "@/lib/interviewCheck";
 
 export const INTERVIEW_ENDPOINT = "/api/interview";
-export const MAX_BODY_BYTES = 8 * 1024;
+// 변호사가 사건 경위를 한 번에 길게 적을 수 있게 답변 길이·본문 한도를 넉넉히 둔다
+export const MAX_BODY_BYTES = 32 * 1024;
 export const MAX_HISTORY = 12;
 export const MAX_ISSUES = 10;
-export const MAX_TEXT = 500;
+export const MAX_TEXT = 1000;
 export const MAX_QUESTION_TEXT = 200;
 export const MAX_KNOWN_TEXT = 40;
 export const KNOWN_KEYS = ["country", "region", "period", "profile"] as const;
+/** facts 항목 하나의 최대 길이 */
+export const MAX_FACT_TEXT = 200;
+/** facts.issues 최대 개수 */
+export const MAX_FACT_ISSUES = 5;
 /** 이 수만큼 답하면 더 묻지 않는다 (LLM·규칙 공통) */
 export const MAX_QUESTIONS = 10;
 /** 서버의 OpenAI 시간 초과(15초)보다 조금 길게 — 서버가 llm_timeout을 돌려줄 여유 */
@@ -45,6 +53,25 @@ export interface InterviewRequest {
   missing: AskKey[];
 }
 
+/**
+ * 지금까지 대화에서 사용자가 직접 말한 사실 (마스킹본 그대로, 추정 없음). 말하지 않았으면 null·빈 배열.
+ * 자리표시자([이름1] 등)가 섞여 올 수 있다 — 화면에 그대로 보여 주고 확정 화면에서 고칠 수 있다.
+ */
+export interface InterviewFacts {
+  country: string | null;
+  region: string | null;
+  /** 연도 표현 그대로 (조건으로 쓸 때 normalizePeriod로 연 단위만 남긴다) */
+  period: string | null;
+  profile: string | null;
+  /** 박해·위험과 그 행위자 */
+  persecution: string | null;
+  /** 사용자가 조사하고 싶다고 말한 쟁점 */
+  issues: string[];
+}
+
+export const FACT_KEYS = ["country", "region", "period", "profile", "persecution"] as const;
+export const EMPTY_FACTS: InterviewFacts = { country: null, region: null, period: null, profile: null, persecution: null, issues: [] };
+
 export interface NextQuestion {
   question: string;
   kind: QuestionKind;
@@ -52,7 +79,10 @@ export interface NextQuestion {
   ctx: string;
   /** true면 더 물을 것이 없다 (question은 무시) */
   done: boolean;
+  facts: InterviewFacts;
 }
+
+const NULLABLE_TEXT = { type: ["string", "null"] } as const;
 
 /** OpenAI response_format(json_schema, strict)용 스키마 — NextQuestion과 같은 모양 */
 export const NEXT_QUESTION_SCHEMA = {
@@ -62,8 +92,21 @@ export const NEXT_QUESTION_SCHEMA = {
     kind: { type: "string", enum: [...QUESTION_KINDS] },
     ctx: { type: "string" },
     done: { type: "boolean" },
+    facts: {
+      type: "object",
+      properties: {
+        country: NULLABLE_TEXT,
+        region: NULLABLE_TEXT,
+        period: NULLABLE_TEXT,
+        profile: NULLABLE_TEXT,
+        persecution: NULLABLE_TEXT,
+        issues: { type: "array", items: { type: "string" } },
+      },
+      required: [...FACT_KEYS, "issues"],
+      additionalProperties: false,
+    },
   },
-  required: ["question", "kind", "ctx", "done"],
+  required: ["question", "kind", "ctx", "done", "facts"],
   additionalProperties: false,
 } as const;
 
@@ -131,6 +174,38 @@ export function parseInterviewRequest(v: unknown): InterviewRequest | null {
   return { history, issues, known, missing };
 }
 
+/** facts 검증: 항목마다 null 또는 MAX_FACT_TEXT자 이내 문자열(빈 문자열은 null로), 쟁점은 MAX_FACT_ISSUES개까지 */
+export function parseFacts(v: unknown): InterviewFacts | null {
+  if (!isRecord(v) || !Array.isArray(v.issues)) return null;
+  const facts: InterviewFacts = { ...EMPTY_FACTS, issues: [] };
+  for (const k of FACT_KEYS) {
+    const x = v[k];
+    if (x === null || x === undefined) continue;
+    if (!isText(x, MAX_FACT_TEXT)) return null;
+    facts[k] = x.trim() || null;
+  }
+  for (const it of v.issues.slice(0, MAX_FACT_ISSUES)) {
+    if (!isText(it, MAX_FACT_TEXT)) return null;
+    if (it.trim()) facts.issues.push(it.trim());
+  }
+  return facts;
+}
+
+/** facts의 모든 글자 (서버가 개인정보 후보를 검사할 때 쓴다) */
+export function factTexts(f: InterviewFacts): string[] {
+  return [...FACT_KEYS.map((k) => f[k] ?? ""), ...f.issues];
+}
+
+/**
+ * 새 facts로 갱신하되, 새 응답이 비워 둔 항목은 이전 값을 지킨다 (이력이 잘려 AI가 앞의 답을 못 볼 때 대비).
+ * 쟁점은 AI가 대화 전체를 보고 다시 정리한 목록이므로 합치지 않고 바꾼다 (같은 쟁점이 말만 바뀌어 쌓이지 않게).
+ */
+export function mergeFacts(prev: InterviewFacts, next: InterviewFacts): InterviewFacts {
+  const out: InterviewFacts = { ...prev, issues: next.issues.length > 0 ? [...new Set(next.issues)] : prev.issues };
+  for (const k of FACT_KEYS) out[k] = next[k] ?? prev[k];
+  return out;
+}
+
 /** 다음 질문 검증 (서버: LLM 출력 / 클라이언트: API 응답) */
 export function parseNextQuestion(v: unknown): NextQuestion | null {
   if (!isRecord(v)) return null;
@@ -140,7 +215,9 @@ export function parseNextQuestion(v: unknown): NextQuestion | null {
   const c = ctx.trim();
   if (q.length > MAX_QUESTION_TEXT || c.length > MAX_QUESTION_TEXT) return null;
   if (!done && !q) return null;
-  return { question: q, kind, ctx: c, done };
+  const facts = parseFacts(v.facts);
+  if (!facts) return null;
+  return { question: q, kind, ctx: c, done, facts };
 }
 
 /**

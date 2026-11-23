@@ -10,6 +10,7 @@ import type { FileOcr } from "@/lib/ocr";
 import AnalyzeStep from "./AnalyzeStep";
 import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
 import ConfirmStep from "./ConfirmStep";
+import { EMPTY_FACTS, type InterviewFacts } from "@/lib/interviewApi";
 
 /** 분석 결과에 기대는 단계 — 가릴 내용이 바뀌면 다시 분석하기 전까지 잠근다 */
 const AFTER_ANALYSIS: StepKey[] = ["analyze", "interview", "confirm"];
@@ -42,6 +43,8 @@ export default function IntakeFlow() {
   const [analyzedText, setAnalyzedText] = useState<string | null>(null);
   const [extracted, setExtracted] = useState<Extracted | null>(null);
   const [qa, setQa] = useState<QA[]>([]);
+  /** 인터뷰에서 AI가 뽑은, 사용자가 말한 사실 (확정 화면 정리에 쓴다) */
+  const [facts, setFacts] = useState<InterviewFacts>(EMPTY_FACTS);
   // 인터뷰 대화: 단계를 오가도 이어서 대화할 수 있게 여기 보관한다.
   const [interview, setInterview] = useState<InterviewState | null>(null);
   const saveInterview = useCallback((s: InterviewState) => setInterview(s), []);
@@ -61,6 +64,7 @@ export default function IntakeFlow() {
     setExtracted(null);
     setAnalyzedText(null);
     setQa([]);
+    setFacts(EMPTY_FACTS);
     setInterview(null);
   }
 
@@ -150,6 +154,7 @@ export default function IntakeFlow() {
                 setExtracted(ex);
                 setAnalyzedText(maskedText);
                 setQa([]);
+                setFacts(EMPTY_FACTS);
                 setInterview(null);
                 setReached(["upload", "deid", "analyze", "interview"]);
                 setStep("interview");
@@ -169,8 +174,9 @@ export default function IntakeFlow() {
             masks={masks}
             saved={interview}
             onSave={saveInterview}
-            onFinish={(pairs) => {
+            onFinish={(pairs, said) => {
               setQa(pairs);
+              setFacts(said);
               advance("confirm");
             }}
             onBack={() => setStep(extracted || scanFiles.length ? "deid" : "upload")}
@@ -178,7 +184,7 @@ export default function IntakeFlow() {
         );
 
       case "confirm":
-        return <ConfirmStep extracted={extracted} qa={qa} masks={masks} onBack={() => setStep("interview")} />;
+        return <ConfirmStep extracted={extracted} qa={qa} facts={facts} masks={masks} onBack={() => setStep("interview")} />;
 
       default:
         return null;

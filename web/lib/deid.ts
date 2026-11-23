@@ -791,7 +791,8 @@ export function applyMasks(text: string, masks: Mask[]): string {
  * - 문서에서 만든 마스킹(docMasks)을 재사용하고, 답변에서 새로 찾은 항목도 함께 가린다.
  * - 비식별 화면에서 사용자가 해제한 항목은 해제된 그대로 둔다(해제 = 사용자 확정).
  * - 새 항목의 번호는 같은 유형의 기존 번호 다음부터 매긴다. 번호가 겹치지 않고, 같은 값은 같은 자리표시자가 된다.
- * - 한계: 호칭 없이 쓴 이름, 목록 밖 부호의 라벨 없는 사건번호는 찾지 못한다(detectMasks와 같음).
+ * - 정확한 날짜는 연도만, 마을·읍 단위 지명은 [장소]로 바꾼다(generalizeOutbound).
+ * - 한계: 호칭 없이 쓴 이름, 목록 밖 부호의 라벨 없는 사건번호, '마을·읍' 없이 쓴 작은 지명은 찾지 못한다.
  */
 export function maskOutbound(texts: readonly string[], docMasks: readonly Mask[]): string[] {
   const all: Mask[] = [...docMasks];
@@ -802,7 +803,35 @@ export function maskOutbound(texts: readonly string[], docMasks: readonly Mask[]
       all.push({ ...found, placeholder: `[${found.type}${next}]` });
     }
   }
-  return texts.map((t) => applyMasks(t, all));
+  return texts.map((t) => generalizeOutbound(applyMasks(t, all)));
+}
+
+// ── 밖으로 나가기 전 일반화: 정확한 날짜 → 연도, 마을·읍 단위 지명 → [장소] ──────────
+// COI 조사는 연도·도(주) 단위면 충분하고, 그보다 자세하면 신청인이 특정될 수 있다 (CLAUDE.md 비식별 규칙).
+// 화면의 원문은 그대로 두고 외부로 나가는 글만 바꾼다.
+
+const EN_MONTH =
+  "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?";
+const YEAR = "((?:19|20)\\d{2})";
+/** [정규식, 바꿀 글] — 위에서부터 차례로. 연도가 있는 날짜는 연도만 남긴다 */
+const GENERALIZE_RULES: [RegExp, string][] = [
+  // 2019년 3월 14일 / 2019년 3월 / 2019년 3월 초순
+  [new RegExp(`${YEAR}\\s*년\\s*\\d{1,2}\\s*월(?:\\s*\\d{1,2}\\s*일|\\s*(?:초순|중순|하순|초|중|말))?`, "g"), "$1년"],
+  // 2019.3.14 / 2019-03-14 / 2019/3/14
+  [new RegExp(`(?<!\\d)${YEAR}\\s*[./-]\\s*\\d{1,2}\\s*[./-]\\s*\\d{1,2}(?!\\d)\\.?`, "g"), "$1년"],
+  // 14 March 2019 / March 14, 2019
+  [new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${EN_MONTH},?\\s+${YEAR}\\b`, "gi"), "$1"],
+  [new RegExp(`\\b${EN_MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+${YEAR}\\b`, "gi"), "$1"],
+  // 연도 없는 날짜: 3월 14일 / 3.14
+  [/(?<!\d)\d{1,2}\s*월\s*\d{1,2}\s*일/g, "[날짜]"],
+  // 마을·읍 단위 지명: "아무개마을", "아무개 마을", "아무개읍"
+  [/[가-힣A-Za-z]{1,15}\s?마을/g, "[장소]"],
+  [/[가-힣]{2,10}읍(?=$|[\s,.·)]|에서|에|의|으로|로|은|는|이|가|을|를)/g, "[장소]"],
+];
+
+/** 외부로 나가는 글을 일반화한다 (maskOutbound가 부른다). 연도·도 단위 정보는 그대로 둔다 */
+export function generalizeOutbound(text: string): string {
+  return GENERALIZE_RULES.reduce((t, [re, to]) => t.replace(re, to), text);
 }
 
 /**
