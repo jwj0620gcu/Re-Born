@@ -38,6 +38,14 @@ export function courtDate(value: string): string {
   if ((m = text.match(/^(\d{4})\s*년(?:\s*(\d{1,2})\s*월(?:\s*(\d{1,2})\s*일)?)?$/))) {
     return format(Number(m[1]), m[2] ? Number(m[2]) : undefined, m[3] ? Number(m[3]) : undefined);
   }
+  // 08/28/2023 (뒤에 시각이 붙어도 됨) — 일·월 중 한쪽만 말이 될 때만 옮긴다
+  if ((m = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s.*)?$/))) {
+    const [a, b, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const monthFirst = a <= 12 && validDay(y, a, b);
+    const dayFirst = b <= 12 && validDay(y, b, a);
+    if (monthFirst !== dayFirst) return monthFirst ? format(y, a, b) : format(y, b, a);
+    return a === b && monthFirst ? format(y, a, b) : text;
+  }
   // 날짜 뒤의 판 표시 등은 버린다: "24 JULY 2023 (Version 2)*"
   const head = text.replace(/\s*[(*[].*$/, "").replace(/,/g, " ").replace(/\s+/g, " ").trim();
   if (/^\d{4}$/.test(head)) return format(Number(head));

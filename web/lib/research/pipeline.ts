@@ -271,7 +271,7 @@ async function runInner(
       // 웹페이지는 문서 머리에 적힌 발행일을 먼저 읽어 둔다 — 본문 문단에 날짜가 없어도 미상으로 남지 않게
       meta: {
         publisher: publisherForUrl(got.finalUrl), title: c.title || null, coverage: null,
-        published: got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes)) : null,
+        published: got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes), c.title) : null,
       },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
