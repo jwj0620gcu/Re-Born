@@ -14,10 +14,9 @@ import {
   ISSUE_EXAMPLES,
   isUnknownAnswer,
   mentionsRegion,
-  QUICK_COUNTRIES,
   isMeaningless,
-  quickReplies,
 } from "@/lib/interviewCheck";
+import { parseSuggestions } from "@/lib/interviewApi";
 
 // 가짜 데이터만 쓴다
 describe("연속 모름", () => {
@@ -68,14 +67,16 @@ describe("빠른 답변 칩", () => {
   it("‘모르겠습니다’는 모름으로 인식한다", () => {
     expect(isUnknownAnswer("모르겠습니다")).toBe(true);
   });
+  // AI가 국가 칩으로 주는 나라 이름 예 — 답으로 통과하고 지역으로 잡히지 않아야 한다
+  const COUNTRY_CHIPS = ["러시아", "인도", "미얀마", "방글라데시", "말레이시아"];
   it("국가 칩은 국가·국가+지역 질문을 통과한다", () => {
-    for (const c of QUICK_COUNTRIES) {
+    for (const c of COUNTRY_CHIPS) {
       expect(checkAnswer("country", c).ok).toBe(true);
       expect(checkAnswer("countryRegion", c).ok).toBe(true);
     }
   });
   it("국가 칩은 지역으로 잡히지 않는다 (‘인도’의 ‘도’ 포함)", () => {
-    for (const c of QUICK_COUNTRIES) expect(mentionsRegion(c)).toBe(false);
+    for (const c of COUNTRY_CHIPS) expect(mentionsRegion(c)).toBe(false);
   });
   it("쟁점 칩은 쟁점 질문을 통과하고 쟁점으로 정리된다", () => {
     for (const s of ISSUE_EXAMPLES) {
@@ -83,12 +84,16 @@ describe("빠른 답변 칩", () => {
       expect(buildCaseConditions(null, [{ kind: "issue", a: s }]).issues).toContain(s);
     }
   });
-  it("질문 종류별 칩 목록", () => {
-    expect(quickReplies("country")).toEqual(QUICK_COUNTRIES);
-    expect(quickReplies("countryRegion")).toEqual(QUICK_COUNTRIES);
-    expect(quickReplies("issue")).toEqual(ISSUE_EXAMPLES);
-    for (const k of ["region", "time", "persecution", "profile", "confirm", "open"] as const)
-      expect(quickReplies(k)).toEqual([]);
+  it("AI 추천 칩 정리: 공백·빈 것·긴 것·중복·모름 류를 빼고 4개까지", () => {
+    expect(parseSuggestions(undefined)).toEqual([]);
+    expect(parseSuggestions(" 미얀마 ")).toBeNull();
+    expect(parseSuggestions([" 미얀마 ", "방글라데시", "미얀마", "", "모르겠습니다", "가".repeat(31), "네", "아니요", "기타"])).toEqual([
+      "미얀마",
+      "방글라데시",
+      "네",
+      "아니요",
+    ]);
+    expect(parseSuggestions([1])).toBeNull();
   });
 });
 

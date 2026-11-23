@@ -24,17 +24,11 @@ export function isQuestionKind(v: unknown): v is QuestionKind {
   return typeof v === "string" && (QUESTION_KINDS as readonly string[]).includes(v);
 }
 
-/** 국가 질문 추천 칩 — 출처: 법무부 통계월보 인용 보도, 2025년 1~8월 난민 신청 상위 국적 */
-export const QUICK_COUNTRIES = ["러시아", "인도", "카자흐스탄", "말레이시아", "파키스탄"];
-/** 쟁점 질문 예시이자 추천 칩 (ISSUE_Q 문장도 이 목록으로 만든다) */
+/**
+ * AI를 못 쓸 때 내는 고정 쟁점 질문(ISSUE_Q)의 예시 문구.
+ * 추천 답변 칩은 고정 목록이 아니라 AI가 대화·자료를 보고 만든다(interviewApi suggestions).
+ */
 export const ISSUE_EXAMPLES = ["국가 보호의 실효성", "내부 이주 가능성", "귀국 시 재박해 위험"];
-
-/** 질문 종류별 추천 답변 칩. 없으면 빈 배열("모르겠습니다"만 보인다) */
-export function quickReplies(kind: QuestionKind | undefined): string[] {
-  if (kind === "country" || kind === "countryRegion") return QUICK_COUNTRIES;
-  if (kind === "issue") return ISSUE_EXAMPLES;
-  return [];
-}
 
 export interface CheckResult {
   ok: boolean;

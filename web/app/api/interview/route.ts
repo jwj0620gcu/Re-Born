@@ -22,6 +22,8 @@ import {
 } from "@/lib/interviewApi";
 
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
+/** 추천 답변 칩 한 개의 권장 길이(프롬프트용 — 넘으면 parseSuggestions가 뺀다) */
+const MAX_SUGGESTION_TEXT_PROMPT = 15;
 /** 질문 위 회색 글씨(ctx)의 권장 최대 길이 — 넘으면 화면에서 보여 주지 않는다(InterviewStep) */
 const MAX_CTX_TEXT = 20;
 const OPENAI_TIMEOUT_MS = 15_000;
@@ -66,6 +68,14 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사와 대화하며 
 - question은 ${MAX_QUESTION_TEXT}자 이내.
 - ctx(질문 위에 작은 회색 글씨로 붙는 말)는 대부분 빈 문자열로 둔다. 질문만으로 왜 묻는지 알기 어려울 때만 ${MAX_CTX_TEXT}자 이내 한 구절로 쓴다(예: "지역마다 상황이 달라서요"). 사용자의 답을 되풀이하거나 요약하지 않는다("~라고 말씀해 주셨습니다" 금지).
 - kind는 질문이 주로 묻는 것: story(사건 개요) country(국가) countryRegion(국가+지역) region(지역) time(시기) persecution(무슨 일·누가) profile(신청인 특성) issue(쟁점) confirm(자료에서 본 쟁점을 우선 조사할지 예/아니오, ctx에 그 쟁점 문구만) open(마지막 자유 보완).
+
+할 일 1-2 — suggestions: 방금 만든 질문에 사용자가 누를 법한 짧은 답 0~4개(각 ${MAX_SUGGESTION_TEXT_PROMPT}자 이내). 화면에 버튼으로 보인다.
+- 지금 사건에 맞게 만든다. 고정된 예시 목록을 쓰지 않는다.
+  예: 국적을 물으면 doc·대화에 나온 나라들("미얀마", "방글라데시"), 쟁점 확인(confirm)이면 "네", "아니요", 쟁점을 물으면 이 사건에 맞는 쟁점 후보,
+  박해 이유를 물으면 대화에 나온 범주("로힝야족이라서", "종교 때문에").
+- 답을 짐작해 하나로 몰지 않는다 — 가능한 답들을 고르게. 사실을 지어내지 않는다(대화·자료에 근거가 없는 지명·사건은 넣지 않는다).
+- 지역·시기·자유 서술처럼 후보를 알 수 없는 질문이면 빈 배열. "모르겠습니다"는 넣지 않는다(화면에 따로 있다).
+- 이름·사건번호·정확한 날짜·주소는 넣지 않는다. done=true면 빈 배열.
 
 할 일 2 — facts: history 전체에서 사용자가 직접 말한 사실만 뽑는다.
 - country(출신 국가), region(도·주 단위 지역), period(연도 또는 연 단위 기간), profile(신청인 특성: 종교·민족·정치 활동·성별·직업 등 범주), persecution(무슨 일이 누구에 의해, 짧게), issues(사용자가 조사하고 싶다고 말한 쟁점과 confirm 질문에 "네"로 동의한 쟁점, 짧은 구로. 매번 대화 전체를 보고 다시 정리하며, 같은 쟁점은 한 번만).
@@ -158,7 +168,7 @@ async function askOpenAI(req: InterviewRequest, apiKey: string, model: string): 
   const next = parseNextQuestion(parsed);
   if (!next) return { ok: false, code: "llm_bad_format" };
   // LLM이 개인정보처럼 보이는 값을 지어내 돌려주면 쓰지 않는다
-  if ([next.question, next.ctx, ...factTexts(next.facts)].some(hasUnmaskedPii)) return { ok: false, code: "llm_pii_output" };
+  if ([next.question, next.ctx, ...next.suggestions, ...factTexts(next.facts)].some(hasUnmaskedPii)) return { ok: false, code: "llm_pii_output" };
   return { ok: true, next };
 }
 
@@ -193,7 +203,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!result.ok) return fail(502, result.code);
     // 질문 상한을 넘었으면 더 묻지 않는다 — 덧붙이거나 정정한 내용은 facts로만 반영한다
     if (req.history.length >= MAX_QUESTIONS) {
-      const finished: NextQuestion = { ...result.next, question: "", ctx: "", done: true };
+      const finished: NextQuestion = { ...result.next, question: "", ctx: "", done: true, suggestions: [] };
       return Response.json(finished);
     }
     return Response.json(result.next);

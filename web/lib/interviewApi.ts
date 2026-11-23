@@ -13,7 +13,7 @@
  */
 import { maskOutbound, type Mask } from "@/lib/deid";
 import { ASK_KEYS, type AskKey, type CaseConditions } from "@/lib/caseConditions";
-import { QUESTION_KINDS, isQuestionKind, type QuestionKind } from "@/lib/interviewCheck";
+import { QUESTION_KINDS, isQuestionKind, isUnknownAnswer, type QuestionKind } from "@/lib/interviewCheck";
 
 export const INTERVIEW_ENDPOINT = "/api/interview";
 // 변호사가 사건 경위를 한 번에 길게 적을 수 있게 답변 길이·본문 한도를 넉넉히 둔다
@@ -27,6 +27,9 @@ export const MAX_KNOWN_TEXT = 40;
 export const MAX_DOC_NOTES = 12;
 export const MAX_DOC_TEXT = 200;
 export const KNOWN_KEYS = ["country", "region", "period", "profile"] as const;
+/** 추천 답변 칩 개수·한 개 길이 상한 */
+export const MAX_SUGGESTIONS = 4;
+export const MAX_SUGGESTION_TEXT = 30;
 /** facts 항목 하나의 최대 길이 */
 export const MAX_FACT_TEXT = 200;
 /** facts.issues 최대 개수 */
@@ -86,6 +89,8 @@ export interface NextQuestion {
   /** true면 더 물을 것이 없다 (question은 무시) */
   done: boolean;
   facts: InterviewFacts;
+  /** 이 질문에 사용자가 할 법한 짧은 답 (추천 칩). AI가 대화·자료를 보고 만든다. 없으면 빈 배열 */
+  suggestions: string[];
 }
 
 const NULLABLE_TEXT = { type: ["string", "null"] } as const;
@@ -98,6 +103,7 @@ export const NEXT_QUESTION_SCHEMA = {
     kind: { type: "string", enum: [...QUESTION_KINDS] },
     ctx: { type: "string" },
     done: { type: "boolean" },
+    suggestions: { type: "array", items: { type: "string" } },
     facts: {
       type: "object",
       properties: {
@@ -112,7 +118,7 @@ export const NEXT_QUESTION_SCHEMA = {
       additionalProperties: false,
     },
   },
-  required: ["question", "kind", "ctx", "done", "facts"],
+  required: ["question", "kind", "ctx", "done", "suggestions", "facts"],
   additionalProperties: false,
 } as const;
 
@@ -204,6 +210,24 @@ export function parseFacts(v: unknown): InterviewFacts | null {
   return facts;
 }
 
+/**
+ * 추천 답변 검증: 없으면 빈 배열(예전 응답), 있으면 문자열 배열. 앞뒤 공백 정리, 빈 것·긴 것·중복·"모름" 류는 뺀다
+ * ("모르겠습니다"는 화면에 따로 버튼이 있다). 최대 MAX_SUGGESTIONS개
+ */
+export function parseSuggestions(v: unknown): string[] | null {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) return null;
+  const out: string[] = [];
+  for (const x of v) {
+    if (typeof x !== "string") return null;
+    const t = x.trim();
+    if (!t || t.length > MAX_SUGGESTION_TEXT || out.includes(t) || isUnknownAnswer(t)) continue;
+    out.push(t);
+    if (out.length >= MAX_SUGGESTIONS) break;
+  }
+  return out;
+}
+
 /** facts의 모든 글자 (서버가 개인정보 후보를 검사할 때 쓴다) */
 export function factTexts(f: InterviewFacts): string[] {
   return [...FACT_KEYS.map((k) => f[k] ?? ""), ...f.issues];
@@ -230,7 +254,9 @@ export function parseNextQuestion(v: unknown): NextQuestion | null {
   if (!done && !q) return null;
   const facts = parseFacts(v.facts);
   if (!facts) return null;
-  return { question: q, kind, ctx: c, done, facts };
+  const suggestions = parseSuggestions(v.suggestions);
+  if (!suggestions) return null;
+  return { question: q, kind, ctx: c, done, facts, suggestions };
 }
 
 /**

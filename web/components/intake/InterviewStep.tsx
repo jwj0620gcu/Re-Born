@@ -17,7 +17,6 @@ import {
   isUnknownAnswer,
   mentionsRegion,
   nextRuleIndex,
-  quickReplies,
   type QuestionKind,
 } from "@/lib/interviewCheck";
 import {
@@ -38,6 +37,8 @@ interface Question {
   kind: QuestionKind;
   /** kind="confirm"일 때 제안한 조사 쟁점 (확정 화면 정리에 쓴다) */
   issue?: string;
+  /** 추천 답변 칩 — AI가 대화·자료를 보고 만든다. 고정 질문(AI를 못 쓸 때)에는 없다 */
+  chips?: string[];
 }
 interface Msg {
   role: "ai" | "user";
@@ -206,8 +207,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   const checkKind = currentKind === "countryRegion" && countryAnswered ? "region" : currentKind;
   // "모름" 버튼은 지금 질문이 "모름"을 받을 때만 보인다
   const showUnknown = !finished && !pending && checkKind !== undefined && checkAnswer(checkKind, UNKNOWN_A).ok;
-  // 추천 칩은 보정된 종류(checkKind) 기준 — 국가를 이미 답했으면 국가 칩을 내지 않는다
-  const chips = quickReplies(checkKind);
+  // 추천 칩: 지금 질문에 AI가 붙여 준 답 후보(대화·자료에 맞게). 고정 목록은 쓰지 않는다
+  const chips = finished ? [] : (questions[idx]?.chips ?? []);
   // 살펴본 항목 수 (박해 질문 포함, 새 상태 없이 qa에서 계산)
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
@@ -279,6 +280,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
             kind: res.kind,
             // confirm이면 서버가 ctx에 확인할 쟁점을 담는다 (확정 화면의 쟁점 정리에 쓴다)
             issue: res.kind === "confirm" ? res.ctx || res.question : undefined,
+            chips: res.suggestions,
           };
       }
     }
