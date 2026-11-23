@@ -15,7 +15,8 @@ function unreadReason(row: DocRow, running: boolean): string {
   const { level } = row;
   if (level.kind === "failed") return level.stage === "access" ? `사이트가 열람을 막음 (${level.reason})` : `읽지 못함 (${level.reason})`;
   if (running) return "읽을 차례를 기다리는 중";
-  return level.kind === "collected" ? "받았지만 시간이 부족해 읽지 못함" : "시간이 부족해 읽지 못함";
+  // 실패가 아니라 한 번에 읽는 문서 수 상한 밖이라 고르지 않은 문서다
+  return "이번 조사에서는 읽지 않음";
 }
 
 function DocumentRow({ row, note, evidence, onReview }: { row: DocRow; note?: string; evidence?: number; onReview?: () => void }) {
@@ -92,7 +93,7 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
                 </Folded>
               )}
               {unread.length > 0 && (
-                <Folded label={`${running ? "아직 읽지 않은 문서" : "읽지 못한 문서"} ${unread.length}건`}>
+                <Folded label={`${running ? "아직 읽지 않은 문서" : "읽지 않았거나 열지 못한 문서"} ${unread.length}건`}>
                   {unread.map(row => <DocumentRow key={row.key ?? row.url} row={row} note={unreadReason(row, running)} />)}
                 </Folded>
               )}
