@@ -28,7 +28,7 @@ import {
   mergeFacts,
   type InterviewFacts,
 } from "@/lib/interviewApi";
-import { askMissing, buildCaseConditions, interviewProgress, type CaseConditions } from "@/lib/caseConditions";
+import { askMissing, buildCaseConditions, type CaseConditions } from "@/lib/caseConditions";
 
 interface Question {
   q: string;
@@ -80,9 +80,7 @@ interface InterviewStepProps {
 }
 
 const EXTRA_Q = "추가로 알려 주신 내용";
-/** 위 안내 줄 배경이 아래쪽 32px에 걸쳐 서서히 사라지게 */
-const HEAD_FADE_OUT = "linear-gradient(to bottom, #000 calc(100% - 32px), transparent)";
-/** 대화 영역 맨 위 24px은 투명 → 불투명 (안내 줄 뒤로 올라간 말풍선이 위 끝에서 자연스럽게 사라진다) */
+/** 대화 영역 맨 위 24px은 투명 → 불투명 (위로 올라간 말풍선이 위 끝에서 잘린 선 없이 자연스럽게 사라진다) */
 const LIST_TOP_FADE = "linear-gradient(to bottom, transparent, #000 24px)";
 const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
 const UNKNOWN_A = "모르겠습니다";
@@ -208,7 +206,6 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   // 추천 칩은 보정된 종류(checkKind) 기준 — 국가를 이미 답했으면 국가 칩을 내지 않는다
   const chips = quickReplies(checkKind);
   // 살펴본 항목 수 (박해 질문 포함, 새 상태 없이 qa에서 계산)
-  const progress = useMemo(() => interviewProgress(extracted, qa, facts), [extracted, qa, facts]);
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
   // 단계를 오가도 대화가 남도록 상위에 저장. 다음 질문을 묻는 중인 상태는 저장하지 않는다
@@ -234,19 +231,6 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     const el = listRef.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
   }, []);
-  // 위 안내 줄은 말풍선 위에 떠 있다 — 그 높이(+8px)를 --chat-head-h로 알려 첫 말풍선이 그 아래에서 시작하게 한다
-  const chatRef = useRef<HTMLDivElement>(null);
-  const headRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const chat = chatRef.current;
-    const head = headRef.current;
-    if (!chat || !head) return;
-    const sync = () => chat.style.setProperty("--chat-head-h", `${head.offsetHeight + 8}px`);
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(head);
-    return () => ro.disconnect();
-  }, [started]);
   useEffect(() => {
     const el = listRef.current;
     if (started && el) el.scrollTop = el.scrollHeight;
@@ -507,20 +491,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
             </div>
         </div>
       ) : (
-        /* 대화 모드 (웹 메신저 스타일): 진행 표시만 위에 떠 있고, "대화 시작"·안내와 말풍선은 함께 스크롤되며 그 뒤로 흘러간다 */
-        <div ref={chatRef} className="relative flex min-h-0 flex-1 flex-col">
-          {/* 위 진행 표시 줄: 아래 입력창 줄과 같은 반투명 흰색 + 약한 흐림. 아래쪽 32px은 서서히 사라져 경계선이 보이지 않는다.
-              좌우는 대화 영역과 같은 폭(-mx-16)으로 덮는다. 대화 중에도 볼 수 있게 진행 표시만 고정 */}
-          <div ref={headRef} className="absolute -inset-x-16 top-0 z-10 pb-8">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-white/55 backdrop-blur-[5px]"
-              style={{ maskImage: HEAD_FADE_OUT, WebkitMaskImage: HEAD_FADE_OUT }}
-            />
-            <p className="relative text-center text-[0.76rem] font-medium text-brand-blue" aria-live="polite">
-              {progress.total}개 항목 중 {progress.n}개 살펴봤어요
-            </p>
-          </div>
+        /* 대화 모드 (웹 메신저 스타일): "대화 시작"·안내와 말풍선이 함께 스크롤된다 */
+        <div className="relative flex min-h-0 flex-1 flex-col">
           {/* 스크롤 영역을 좌우로 64px씩 넓히고(-mx-16) 같은 만큼 안쪽 여백(px-16)을 줘서, 말풍선 위치는 그대로 두고
               아바타 구슬의 빛(아래 22px·흐림 55px)과 떠다니는 움직임(최대 11px)이 영역 안에 들어오게 한다 */}
           {/* 스크롤바는 숨긴다(메신저처럼) — 휠·터치·키보드 스크롤은 그대로. 새 말풍선이 오면 맨 아래로 내려간다 */}
@@ -529,8 +501,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
               맨 아래에서는 마지막 말풍선이 입력창에 가리지 않는다 */}
           <div
             ref={listRef}
-            className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-[calc(var(--dock-h,0px)+1.5rem)] pt-[var(--chat-head-h,6rem)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            // 위 안내 줄 뒤를 지나 영역 맨 위에 닿는 말풍선은 24px에 걸쳐 완전히 사라진다(잘린 선이 보이지 않게)
+            className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-[calc(var(--dock-h,0px)+1.5rem)] pt-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            // 영역 맨 위에 닿는 말풍선은 24px에 걸쳐 서서히 사라진다(잘린 선이 보이지 않게)
             style={{ maskImage: LIST_TOP_FADE, WebkitMaskImage: LIST_TOP_FADE }}
           >
               {/* 대화 맨 앞: "대화 시작"·시간·안내 — 말풍선과 함께 스크롤된다 */}
