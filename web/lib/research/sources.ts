@@ -163,8 +163,8 @@ export const SERIES: SourceSeries[] = [
     domains: ["euaa.europa.eu", "coi.euaa.europa.eu"],
     tier: "gov_io",
     rule: "topical",
-    template: 'EUAA OR EASO country of origin information report {country} {topic}',
-    caseTypes: ["conflict", "political", "minority", "protection", "return"],
+    template: '(EUAA OR EASO) "country of origin information" {country} {topic}',
+    caseTypes: ["conflict", "political", "religion", "minority", "gender", "lgbt", "protection", "return"],
   },
   {
     id: "landinfo",
@@ -302,6 +302,9 @@ export function domainMatches(host: string, domain: string): boolean {
 /** 도메인이 맞는 시리즈들 (발행기관·출처 등급 판별용) */
 function domainSeries(url: string): SourceSeries[] {
   const host = domainOf(url);
+  // Refworld는 여러 기관의 문서를 싣는다. 경로에 발행기관이 명시된 UNHCR 문서만 해당 시리즈로 본다.
+  if (domainMatches(host, "refworld.org") &&
+      !/^\/(?:policy|reference)\/[^/]+\/unhcr\//i.test(URL.canParse(url) ? new URL(url).pathname : "")) return [];
   return SERIES.filter((s) => s.domains.some((d) => domainMatches(host, d)));
 }
 

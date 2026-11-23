@@ -63,8 +63,9 @@ For each numbered query, search the web and list up to 3 documents that best mat
 Rules:
 - Return the direct URL of the document itself (the report page or PDF), not a search page, index or listing page.
 - For an annual report query that names a year, return only that year's edition, for the named country. Never substitute a different year.
-- For a topical query with a coverage period, prefer reports that discuss that period, even if published later. If the institute has an earlier name, search under it too.
+- For a topical query, prioritize sources about the named population and harm over country-wide summaries, even when the summaries come from well-known institutions. For a coverage period, prefer reports that discuss that period, even if published later. If the institute has an earlier name, search under it too.
 - For USCIRF, use the named country's annual report chapter instead of the full annual report when a chapter is available. For EUAA/EASO, prefer the official report PDF over its publication listing.
+- For queries naming a specific COI institution, search for its own reports or verified reprints. Leave that query empty if you cannot find its publication.
 - Prefer the original publisher's URL. Use ecoi.net or refworld.org copies only when the original is not available.
 - Only return URLs you actually saw in search results. If nothing fits, return nothing for that query.
 - title: the document title as shown by the publisher. query_no: the query number.`;
@@ -144,10 +145,11 @@ export function planQueries(plan: ResearchPlan): Query[] {
       const series = sourceById.get(e.seriesId);
       return series && series.caseTypes !== "all" && seriesAppliesTo(series, issue.caseTypes);
     }).map(e => ({ text: e.query, issueIds: [issue.issueId], seriesId: e.seriesId, covers: e.covers }));
-    const specialtyTopics = own.filter(q => q.seriesId !== null && sourceById.get(q.seriesId)?.caseTypes !== "all");
+    const coreTopics = ["uk_cpin", "irb_rir", "euaa"].flatMap(id => own.filter(q => q.seriesId === id).slice(0, 1));
+    const specialtyTopics = own.filter(q => q.seriesId !== null && !coreTopics.includes(q) && sourceById.get(q.seriesId)?.caseTypes !== "all");
     return {
-      focused: [...specialtyTopics.slice(0, 2), ...specialtyEditions, ...specialtyTopics.slice(2)],
-      other: own.filter(q => !specialtyTopics.includes(q)),
+      focused: [...coreTopics, ...specialtyTopics.slice(0, 2), ...specialtyEditions, ...specialtyTopics.slice(2)],
+      other: own.filter(q => !coreTopics.includes(q) && !specialtyTopics.includes(q)),
     };
   });
   const addInTurns = (lists: Query[][]) => {

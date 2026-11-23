@@ -206,3 +206,18 @@ it("전문 연례보고서 검색에서 확인된 다른 판을 해당 연도판
     vi.unstubAllGlobals();
   }
 });
+
+it("쟁점별 UK CPIN·캐나다 IRB·EUAA 질의를 연례보고서보다 먼저 배치한다", () => {
+  const ids = ["landinfo", "euaa", "irb_rir", "uk_cpin"];
+  const plan: ResearchPlan = {
+    countryEn: "Iran", regionEn: null,
+    editions: [{ seriesId: "uscirf", seriesName: "USCIRF", edition: 2020, covers: 2019, label: "USCIRF", query: "USCIRF Iran 2020" }],
+    issues: ["Christian converts", "Baha'i arrests"].map((topic, i) => ({
+      issueId: String(i + 1), issueText: topic, englishIssue: topic, topic, caseTypes: ["religion"],
+      queries: ids.map(seriesId => ({ text: `${seriesId} Iran ${topic}`, kind: "edition", seriesId })),
+    })),
+  };
+  expect(planQueries(plan).slice(0, 6).map(q => [q.seriesId, q.issueIds[0]])).toEqual([
+    ["uk_cpin", "1"], ["uk_cpin", "2"], ["irb_rir", "1"], ["irb_rir", "2"], ["euaa", "1"], ["euaa", "2"],
+  ]);
+});
