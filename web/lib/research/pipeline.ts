@@ -9,6 +9,7 @@ import { chooseForCollection, discover as discoverDefault, planQueries, type Can
 import { hasCollectorRoute, limitedCollectorHost, researchCollector } from "./collector";
 import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
 import { PdfTooLongError, extractParagraphs, htmlPublished, looksLikeErrorPage } from "./extract";
+import { handbookCopyForTitle, paragraphsInOfficialCopy } from "./officialCopies";
 import { matchesIrbOriginal } from "./irbOriginal";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
@@ -251,6 +252,10 @@ async function runInner(
     // ⑤⑥ 접근·수집
     const got = await deps.fetchDocument(c.irbOriginal?.url ?? c.url, c.verified);
     if (!got.ok) return fail("access", got.reason);
+    const scopedCopy = got.scopedCopy ?? handbookCopyForTitle(got.finalUrl, c.title);
+    if (scopedCopy && (got.kind !== "pdf" || got.sha256 !== scopedCopy.sha256)) {
+      return fail("access", "공식 보관본의 판본을 확인하지 못했어요");
+    }
     // ⑦ 추출
     let paragraphs, pages;
     try {
@@ -258,7 +263,11 @@ async function runInner(
         // 쪽 수를 먼저 보지 않고 추출하면 큰 전권 PDF에서 시간이 오래 걸린다 → 크기로 1차 거름(평균 1쪽 ≈ 100KB 미만 가정)
         if (got.bytes.byteLength > 25 * 1024 * 1024) return fail("extract", "PDF가 너무 큼 — 국가별 장 대신 전권일 수 있음");
       }
-      ({ paragraphs, pages } = await extractParagraphs(got.bytes, got.kind, opts.maxPdfPages));
+      ({ paragraphs, pages } = await extractParagraphs(got.bytes, got.kind, opts.maxPdfPages, scopedCopy?.range));
+      if (scopedCopy) {
+        paragraphs = paragraphsInOfficialCopy(paragraphs, scopedCopy);
+        if (!paragraphs.length) return fail("extract", "공식 보관본에서 지정한 원문 범위를 확인하지 못했어요");
+      }
     } catch (e) {
       if (e instanceof PdfTooLongError) return fail("extract", `PDF ${e.pages}쪽 — 상한 ${opts.maxPdfPages}쪽 초과(전권일 수 있음)`);
       return fail("extract", got.kind === "pdf" ? "PDF를 읽지 못함(손상·암호화)" : "본문 추출 실패");
@@ -270,7 +279,7 @@ async function runInner(
     }
 
     const doc: CollectedDoc = {
-      docId: docIdFor(got.finalUrl),
+      docId: scopedCopy?.id ?? docIdFor(got.finalUrl),
       url: c.url,
       finalUrl: got.finalUrl,
       kind: got.kind,
@@ -283,8 +292,8 @@ async function runInner(
       paragraphs,
       // 웹페이지는 문서 머리에 적힌 발행일을 먼저 읽어 둔다 — 본문 문단에 날짜가 없어도 미상으로 남지 않게
       meta: {
-        publisher: publisherForUrl(got.finalUrl), title: c.title || null, coverage: null,
-        published: got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes), c.title) : null,
+        publisher: scopedCopy?.publisher ?? publisherForUrl(got.finalUrl), title: scopedCopy?.title ?? (c.title || null), coverage: null,
+        published: scopedCopy?.published ?? (got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes), c.title) : null),
       },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
@@ -323,15 +332,17 @@ async function runInner(
       }
       if (token.abandoned) return;
       const shownText = shown.map((id) => byId.get(id) ?? "").join("\n");
-      const verified = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: c.title });
-      const meta = { ...verified, published: verified.published ?? doc.meta.published };
+      const verified = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: doc.meta.title ?? c.title });
+      const meta = scopedCopy
+        ? { ...verified, title: doc.meta.title, publisher: doc.meta.publisher, published: doc.meta.published }
+        : { ...verified, published: verified.published ?? doc.meta.published };
       title = meta.title ?? title;
       publisher = meta.publisher ?? publisher;
       published = meta.published ?? published;
       const { cards, rejected } = buildCards({ ...doc, meta }, shown, judgement, batchIssues.map((i) => i.issueId), {
         period: input.period,
         regionEn: plan.regionEn,
-        searchTitle: c.title,
+        searchTitle: doc.meta.title ?? c.title,
         now,
         protectionOutcomeIssues,
       });
