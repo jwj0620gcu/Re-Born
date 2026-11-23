@@ -237,7 +237,7 @@ export default function DeidStep({
                   <li
                     key={m.id}
                     className={[
-                      // 오른쪽 여백을 넓혀 체크 원과 오른쪽 위 ×가 겹치지 않게
+                      // 오른쪽 여백을 넓혀 체크 원과 오른쪽 위 ×가 겹치지 않게 (×가 없을 때도 같은 여백 — 체크를 풀 때 원이 움직이지 않게)
                       "group relative flex items-center gap-3 rounded-2xl border bg-white py-4 pl-5 pr-9 transition-colors duration-200",
                       checked ? "border-secondary-200" : m.enabled ? "border-gray-200" : "border-gray-100 opacity-70",
                     ].join(" ")}
@@ -253,7 +253,9 @@ export default function DeidStep({
                       {m.count > 1 && <span className="ml-1.5 text-[0.76rem] font-medium text-gray-400">· {m.count}곳</span>}
                     </span>
 
-                    {/* 오른쪽 위 ×: 목록에서 지우기 (평소 회색, 마우스를 올리면 빨간색) */}
+                    {/* 오른쪽 위 ×: 가리기를 해제한 항목만 목록에서 지울 수 있다 (평소 회색, 마우스를 올리면 빨간색).
+                        가려진 항목에는 두지 않는다 — 지우려면 먼저 체크를 풀어야 해서 실수로 지우는 일이 없다 */}
+                    {!m.enabled && (
                     <button
                       type="button"
                       onClick={() => remove(m.id)}
@@ -265,6 +267,7 @@ export default function DeidStep({
                         <path d="M6 6l12 12M18 6 6 18" />
                       </svg>
                     </button>
+                    )}
 
                     {/* 체크 원 (오른쪽) — 누르면 가리기 해제, 다시 누르면 다시 가리기 */}
                     <button
