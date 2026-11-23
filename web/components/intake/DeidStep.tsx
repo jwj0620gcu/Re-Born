@@ -70,8 +70,10 @@ export default function DeidStep({
     return map;
   }, [masks]);
 
+  /** 체크 원을 눌러 가리기 해제 ↔ 다시 가리기. 다시 가리면 바로 파란 체크로 보인다 */
   function toggle(id: string) {
     setMasks(masks.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m)));
+    setRevealed((prev) => new Set(prev).add(id));
   }
   /** 입력 칸: 문서 전체에서 그 글자를 가린다 */
   function addManual() {
@@ -239,37 +241,28 @@ export default function DeidStep({
                       {m.count > 1 && <span className="ml-1.5 text-[0.76rem] font-medium text-gray-400">· {m.count}곳</span>}
                     </span>
 
-                    {/* 유지/해제 (은은하게) */}
+                    {/* 체크 원 (오른쪽) — 누르면 가리기 해제, 다시 누르면 다시 가리기 */}
                     <button
                       type="button"
                       onClick={() => toggle(m.id)}
+                      aria-pressed={m.enabled}
+                      aria-label={`${labelById[m.id]} ${m.enabled ? "가리기 해제" : "다시 가리기"}`}
+                      title={m.enabled ? "누르면 가리기 해제" : "누르면 다시 가리기"}
                       className={[
-                        "flex-none cursor-pointer text-[0.78rem] font-medium transition-colors",
-                        m.enabled
-                          ? "text-red-400 hover:text-red-600"
-                          : "text-brand-blue hover:text-secondary-700",
-                      ].join(" ")}
-                    >
-                      {m.enabled ? "가리기 해제" : "다시 가리기"}
-                    </button>
-
-                    {/* 체크 원 (오른쪽) */}
-                    <span
-                      className={[
-                        "flex size-7 flex-none items-center justify-center rounded-full transition-colors",
+                        "flex size-7 flex-none cursor-pointer items-center justify-center rounded-full transition-[colors,transform] hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue",
                         checked
                           ? "mask-pop bg-brand-blue text-white shadow-[0_4px_12px_-3px_rgb(37_99_235/0.6)]"
                           : m.enabled
                             ? "border-2 border-gray-200"
-                            : "bg-gray-200",
+                            : "bg-gray-200 hover:bg-gray-300",
                       ].join(" ")}
                     >
                       {checked && (
-                        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
+                        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                           <path d="m20 6-11 11-5-5" />
                         </svg>
                       )}
-                    </span>
+                    </button>
                   </li>
                 );
               })}
