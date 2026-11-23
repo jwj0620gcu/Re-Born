@@ -9,6 +9,7 @@ import { chooseForCollection, discover as discoverDefault, planQueries, type Can
 import { hasCollectorRoute, limitedCollectorHost, researchCollector } from "./collector";
 import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
 import { PdfTooLongError, extractParagraphs, htmlPublished, looksLikeErrorPage } from "./extract";
+import { matchesIrbOriginal } from "./irbOriginal";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
 import { issueSupport } from "./score";
@@ -192,7 +193,7 @@ async function runInner(
         pushRow({ url: c.url, title: c.title, publisher: publisherForUrl(c.url), issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "found" } });
       }
     }
-  });
+  }, discoverStarted + discoverBudget);
   if (failedBatches > 0) emit({ type: "log", message: `웹 검색 ${failedBatches}묶음 실패·시간 초과 — 끝난 묶음의 후보로 진행` });
   emit({
     type: "stage",
@@ -248,7 +249,7 @@ async function runInner(
       return false;
     };
     // ⑤⑥ 접근·수집
-    const got = await deps.fetchDocument(c.url, c.verified);
+    const got = await deps.fetchDocument(c.irbOriginal?.url ?? c.url, c.verified);
     if (!got.ok) return fail("access", got.reason);
     // ⑦ 추출
     let paragraphs, pages;
@@ -264,6 +265,9 @@ async function runInner(
     }
     if (paragraphs.length === 0) return fail("extract", got.kind === "pdf" ? "텍스트 없음(스캔본일 수 있음)" : "본문 없음");
     if (looksLikeErrorPage(paragraphs)) return fail("access", "오류·차단 페이지로 보임 — 근거로 쓰지 않음");
+    if (c.irbOriginal && !matchesIrbOriginal(c.irbOriginal, got.finalUrl, paragraphs)) {
+      return fail("access", "원 발행기관 문서의 IRB 번호를 확인하지 못했어요");
+    }
 
     const doc: CollectedDoc = {
       docId: docIdFor(got.finalUrl),

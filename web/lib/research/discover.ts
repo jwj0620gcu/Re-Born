@@ -6,6 +6,7 @@
 import { canonUrl } from "./fetchDoc";
 import { structured, type LlmConfig } from "./openai";
 import type { ResearchPlan } from "./plan";
+import { ecoiIrbNumber, findIrbOriginals, type IrbOriginal } from "./irbOriginal";
 import {
   AGGREGATORS,
   SERIES,
@@ -32,6 +33,7 @@ export interface Candidate {
   /** 실제 웹 검색 출처에 있던 URL인가 */
   verified: boolean;
   priority: number;
+  irbOriginal?: IrbOriginal;
 }
 
 interface Query {
@@ -173,6 +175,7 @@ export async function discover(
   cfg: LlmConfig,
   plan: ResearchPlan,
   onBatch?: (found: Candidate[], done: number, total: number) => void,
+  deadline = Date.now() + 90_000,
 ): Promise<{ candidates: Candidate[]; failedBatches: number }> {
   const queries = planQueries(plan);
   const BATCH = 4;
@@ -194,7 +197,16 @@ export async function discover(
       return [];
     }
   });
-  return { candidates: mergeCandidates(results.flat()), failedBatches };
+  const candidates = mergeCandidates(results.flat());
+  const originals = await findIrbOriginals(cfg, candidates, deadline);
+  for (const candidate of candidates) {
+    const number = ecoiIrbNumber(candidate);
+    const irbOriginal = number ? originals.get(number) : undefined;
+    if (!irbOriginal) continue;
+    candidate.irbOriginal = irbOriginal;
+    candidate.seriesId = "irb_rir";
+  }
+  return { candidates, failedBatches };
 }
 
 /** 같은 문서(canon URL)는 하나로 합치고 쟁점 목록을 모은다. 근거로 쓰지 않는 도메인은 뺀다. */
@@ -250,7 +262,7 @@ function matchedIssueTerms(candidate: Candidate, issueId: string, ctx: PriorityC
 }
 
 function collectionPublisher(candidate: Candidate): string {
-  return seriesForUrl(candidate.url)?.publisher ?? domainOf(candidate.url).replace(/^www\./, "");
+  return seriesForUrl(candidate.irbOriginal?.url ?? candidate.url)?.publisher ?? domainOf(candidate.url).replace(/^www\./, "");
 }
 
 /**
@@ -264,7 +276,8 @@ function collectionPublisher(candidate: Candidate): string {
 export function prioritize(c: Candidate, ctx: PriorityContext): number {
   let p = 0;
   const now = ctx.now ?? new Date();
-  const series = seriesForUrl(c.url);
+  const sourceUrl = c.irbOriginal?.url ?? c.url;
+  const series = seriesForUrl(sourceUrl);
   const covered = coveredYearFromUrl(c.url, c.title);
   const [first, last = first] = periodYears(ctx.periodText);
   const latest = now.getUTCFullYear() - 1;
@@ -279,7 +292,7 @@ export function prioritize(c: Candidate, ctx: PriorityContext): number {
       else p -= 30;
     }
   }
-  const tier = tierForUrl(c.url);
+  const tier = tierForUrl(sourceUrl);
   if (tier === "gov_io" || tier === "tribunal_coi") p += 15;
   else if (tier === "ngo_major") p += 12;
   else if (tier === "news_international") p += 8;
@@ -341,7 +354,7 @@ export function chooseForCollection(
       : 0;
     return [{ ...candidate, priority: prioritize(candidate, opts) + (historicalChapter ? 15 : 0) + topicalPriority }];
   });
-  const collectable = (c: Candidate) => opts.canCollect?.(c.url, c.verified) ?? true;
+  const collectable = (c: Candidate) => opts.canCollect?.(c.irbOriginal?.url ?? c.url, c.verified) ?? true;
   scored.sort((a, b) => Number(collectable(b)) - Number(collectable(a)) || b.priority - a.priority);
   const editionKey = (c: Candidate) => {
     const covered = coveredYearFromUrl(c.url, c.title);
@@ -363,7 +376,7 @@ export function chooseForCollection(
   const issueIds = [...new Set(pool.flatMap((c) => c.issueIds))];
   const chosen = new Set<Candidate>();
   const usedHosts = new Set<string>();
-  const hostKey = (c: Candidate) => opts.limitedHost?.(c.url, c.verified);
+  const hostKey = (c: Candidate) => opts.limitedHost?.(c.irbOriginal?.url ?? c.url, c.verified);
   const hasFreeHost = (c: Candidate) => !usedHosts.has(hostKey(c) ?? "");
   const select = (c: Candidate) => {
     chosen.add(c);

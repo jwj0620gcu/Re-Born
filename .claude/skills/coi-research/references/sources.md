@@ -48,7 +48,7 @@
 | 소스 | 도메인 | 비고 |
 |---|---|---|
 | Human Rights Watch | hrw.org | PDF 경로 robots 차단, HTML 사용 |
-| Amnesty International | amnesty.org | **자동 수집 금지.** 발견 후 수동 등록 |
+| Amnesty International | www.amnesty.org | 웹 수집기는 허가 범위인 이 호스트의 공개 문서를 robots 확인 뒤 수집한다. 다른 호스트는 수동 등록 |
 | Freedom House | freedomhouse.org | 미확인 |
 | Open Doors | opendoors.org | 미확인. 기독교 단체의 입장이 있으므로 한계에 기재 |
 | Forum 18 | forum18.org | 미확인 |
@@ -79,7 +79,7 @@
 | 미 국무부 인권·종교자유보고서 | 2009~2016년판: `2009-2017.state.gov/j/drl/rls/hrrpt/` (국무부 공식 아카이브). 2017년판 이후: `state.gov/reports/<연도>-country-reports-on-human-rights-practices/<국가>/`. 막히면 Refworld·ecoi.net 게재본 |
 | Freedom House | `freedomhouse.org/country/<국가>/freedom-world/<연도>`. 2017년 이전 판은 Refworld 게재본이 많음 |
 | HRW World Report | `hrw.org/world-report/<연도>/country-chapters/<국가>`. 주제 보고서는 HTML 판 |
-| Amnesty | 연례보고서 국가 장, 긴급 성명. 자동 수집 금지이므로 Refworld·ecoi.net 게재본 또는 수동 등록 |
+| Amnesty | 연례보고서 국가 장, 긴급 성명. 웹 수집기의 허가 범위에서는 공식 주소를 사용한다. 그 밖의 자료는 수동 등록 |
 | 영국 내무부 | 현행 CPIN은 gov.uk. 삭제된 구판(410)·2000년대 Country Assessment/COI Report는 영국 정부 웹 아카이브(`webarchive.nationalarchives.gov.uk`)와 Refworld |
 | 캐나다 IRB RIR | `irb-cisr.gc.ca` 검색, 구판은 Refworld·ecoi.net 게재본(문서번호 `<국가코드><번호>.E`) |
 | 아일랜드 RDC, 호주 RRT·DFAT, ACCORD | 대부분 ecoi.net·Refworld 게재본으로만 남아 있음 |
