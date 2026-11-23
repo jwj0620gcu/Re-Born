@@ -37,7 +37,7 @@ it("OHCHR 보도자료에는 독립된 UN 보고서 후보만 제안한다", () 
 
 it("웹 검색 후보가 없어도 쟁점에 명시한 UNHCR 지침을 후보에 넣는다", async () => {
   const { discover, chooseForCollection } = await import("../discover");
-  const found = await discover({ apiKey: "unused", model: "unused" }, {
+  const found = await discover({ apiKey: "unused", model: "unused", embeddingModel: "unused" }, {
     countryEn: "Iran",
     regionEn: null,
     editions: [],
