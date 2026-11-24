@@ -74,6 +74,8 @@ interface InterviewStepProps {
   extracted: Extracted | null;
   /** 비식별 화면에서 확정한 마스킹 — 서버로 보낼 답변을 가릴 때 재사용 */
   masks: Mask[];
+  /** 비식별 화면에서 가린 자료 본문 — AI가 직접 읽고 자료에 있는 것은 묻지 않게 한다. 파일이 없으면 빈 문자열 */
+  docText: string;
   /** 이전에 나눈 대화 (없으면 처음부터) */
   saved: InterviewState | null;
   onSave: (state: InterviewState) => void;
@@ -156,7 +158,7 @@ function buildQuestions(ex: Extracted | null): Question[] {
 }
 
 /** ⑤ 파일 기반 인터뷰. AI 페르소나가 먼저 말을 걸고, 한 번에 하나씩 문서 맥락을 덧붙여 묻는다. */
-export default function InterviewStep({ extracted, masks, saved, onSave, onFinish, onBack }: InterviewStepProps) {
+export default function InterviewStep({ extracted, masks, docText, saved, onSave, onFinish, onBack }: InterviewStepProps) {
   // 규칙 기반 질문: AI를 못 쓸 때의 예비 질문
   const ruleQuestions = useMemo(() => buildQuestions(extracted), [extracted]);
   // 첫 질문도 AI가 만든다 — 처음엔 비어 있고, 화면이 뜨면 produceNext가 채운다
@@ -243,7 +245,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   /**
    * 다음 질문을 정한다: AI(쓸 수 있으면)가 지금까지의 대화를 보고 만든다 → 안 되면 규칙 질문 → 둘 다 없거나 상한(MAX_QUESTIONS)이면 마침.
    * AI 응답의 facts(사용자가 말한 사실)로 조건을 갱신해, 이미 말한 항목은 다시 묻지 않는다.
-   * 서버로는 buildInterviewRequest(= maskOutbound)를 거친 qa·쟁점·조건만 보낸다.
+   * 서버로는 buildInterviewRequest(= maskForAi)를 거친 qa·쟁점·조건·가린 자료 본문만 보낸다.
    * messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
    */
   async function produceNext(history: QA[], nextIdx: number, prevFacts: InterviewFacts, afterDone = false) {
@@ -261,7 +263,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       abortRef.current = ctrl;
       setPending(true);
       const res = await fetchNextQuestion(
-        buildInterviewRequest(history, extracted?.issues ?? [], masks, known, askMissing(known, history), docNotesOf(extracted)),
+        buildInterviewRequest(history, extracted?.issues ?? [], masks, known, askMissing(known, history), docNotesOf(extracted), docText),
         ctrl.signal,
       );
       if (ctrl.signal.aborted) return;

@@ -5,12 +5,12 @@
  * AI를 못 쓰면(키 없음·실패·시간 초과) 규칙 추출(deid.ts의 extract)로 돌아간다.
  *
  * 비식별 경계: 서버로 가는 요청은 반드시 buildAnalyzeRequest로 만든다.
- * - 비식별 화면에서 가린 글(maskedText)을 maskOutbound에 한 번 더 넣는다 — 새로 찾은 개인정보를 가리고,
+ * - 비식별 화면에서 가린 글(maskedText)을 maskForAi에 한 번 더 넣는다 — 해제한 항목·새로 찾은 개인정보를 가리고,
  *   정확한 날짜는 연도만, 마을·읍 이름은 [장소]로 바꾼다.
  * - 앞에서부터 MAX_ANALYZE_TEXT자만 보낸다.
  * - 서버는 자리표시자 밖에 개인정보 후보가 남아 있으면 OpenAI로 보내지 않는다.
  */
-import { extract, maskOutbound, needsConfirmOf, type EventItem, type Extracted, type Mask, type RiskItem } from "@/lib/deid";
+import { extract, maskForAi, needsConfirmOf, type EventItem, type Extracted, type Mask, type RiskItem } from "@/lib/deid";
 
 export const ANALYZE_ENDPOINT = "/api/analyze";
 /** 보낼 자료 글자 수 상한 (가린 뒤 기준) */
@@ -168,7 +168,7 @@ export function resultTexts(r: AnalyzeResult): string[] {
 
 /** 서버로 보낼 요청을 만든다 (클라이언트). 외부로 나가는 분석 데이터는 반드시 이 함수를 거친다 */
 export function buildAnalyzeRequest(maskedText: string, masks: readonly Mask[]): AnalyzeRequest {
-  const [out] = maskOutbound([maskedText.trim()], masks);
+  const [out] = maskForAi([maskedText.trim()], masks);
   // 자리표시자 중간에서 잘려 "[이름" 같은 조각이 남지 않게, 자를 때는 마지막 줄바꿈·공백에서 끊는다
   if (out.length <= MAX_ANALYZE_TEXT) return { text: out, truncated: false };
   const head = out.slice(0, MAX_ANALYZE_TEXT);

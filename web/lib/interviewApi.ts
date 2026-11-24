@@ -2,22 +2,25 @@
  * AI 인터뷰 API(/api/interview)의 요청·응답 형식과 검증. 서버와 클라이언트가 함께 쓴다.
  *
  * 비식별 경계: 서버로 가는 요청은 반드시 buildInterviewRequest로 만든다.
- * - 질문·답변·쟁점은 maskOutbound를 거친 마스킹본만 넣는다.
+ * - 질문·답변·쟁점은 maskForAi(해제한 항목도 다시 가림)를 거친 마스킹본만 넣는다.
  * - messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
- * - known(이미 확인된 조건)도 같은 maskOutbound를 거치고, 항목마다 MAX_KNOWN_TEXT자로 자른다.
+ * - known(이미 확인된 조건)도 같은 maskForAi를 거치고, 항목마다 MAX_KNOWN_TEXT자로 자른다.
  * - missing은 고정된 항목 이름(ASK_KEYS)만 담는다 — 사건 내용이 없다.
- * - doc(업로드 자료 요약: 국가·연도별 사건·위험과 행위자)도 maskOutbound를 거친다 — AI가 자료를 알고 묻게 한다.
+ * - doc(업로드 자료 요약: 국가·연도별 사건·위험과 행위자)도 maskForAi를 거친다 — AI가 자료를 알고 묻게 한다.
+ * - docText(비식별 화면에서 가린 자료 본문)도 같은 maskForAi를 거치고, 앞에서부터 MAX_DOC_BODY자만 보낸다.
+ *   요약만으로는 빠지는 내용이 많아, AI가 원문을 직접 읽고 자료에 있는 것은 묻지 않게 한다.
  *
  * 응답에는 다음 질문과 함께 facts(지금까지 대화에서 사용자가 직접 말한 사실)가 온다.
  * 답 하나에 국가·시기·박해가 함께 들어 있어도 칸마다 다시 묻지 않게 하려는 것. 말하지 않은 값은 null(미상).
  */
-import { maskOutbound, type Mask } from "@/lib/deid";
+import { maskForAi, type Mask } from "@/lib/deid";
 import { ASK_KEYS, type AskKey, type CaseConditions } from "@/lib/caseConditions";
 import { QUESTION_KINDS, isQuestionKind, isUnknownAnswer, type QuestionKind } from "@/lib/interviewCheck";
 
 export const INTERVIEW_ENDPOINT = "/api/interview";
 // 변호사가 사건 경위를 한 번에 길게 적을 수 있게 답변 길이·본문 한도를 넉넉히 둔다
-export const MAX_BODY_BYTES = 32 * 1024;
+// 가린 자료 본문(docText, 한글 1자 = 3바이트)까지 담는다
+export const MAX_BODY_BYTES = 80 * 1024;
 export const MAX_HISTORY = 12;
 export const MAX_ISSUES = 10;
 export const MAX_TEXT = 1000;
@@ -26,6 +29,8 @@ export const MAX_KNOWN_TEXT = 40;
 /** 자료 요약 줄 수·한 줄 길이 상한 */
 export const MAX_DOC_NOTES = 12;
 export const MAX_DOC_TEXT = 200;
+/** 보낼 자료 본문 글자 수 상한 (가린 뒤 기준, 분석 단계와 같은 양) */
+export const MAX_DOC_BODY = 12_000;
 export const KNOWN_KEYS = ["country", "region", "period", "profile"] as const;
 /** 추천 답변 칩 개수·한 개 길이 상한 */
 export const MAX_SUGGESTIONS = 4;
@@ -36,8 +41,8 @@ export const MAX_FACT_TEXT = 200;
 export const MAX_FACT_ISSUES = 5;
 /** 이 수만큼 답하면 더 묻지 않는다 (LLM·규칙 공통) */
 export const MAX_QUESTIONS = 10;
-/** 서버의 OpenAI 시간 초과(15초)보다 조금 길게 — 서버가 llm_timeout을 돌려줄 여유 */
-const CLIENT_TIMEOUT_MS = 17_000;
+/** 서버의 OpenAI 시간 초과(25초)보다 조금 길게 — 서버가 llm_timeout을 돌려줄 여유 */
+const CLIENT_TIMEOUT_MS = 27_000;
 
 export interface HistoryItem {
   q: string;
@@ -60,6 +65,10 @@ export interface InterviewRequest {
   missing: AskKey[];
   /** 업로드 자료 요약 (마스킹본, 한 줄에 하나). 파일 없이 시작했거나 구버전 요청엔 빈 배열 */
   doc: string[];
+  /** 가린 자료 본문 (MAX_DOC_BODY자 이내). 파일 없이 시작했거나 구버전 요청엔 빈 문자열 */
+  docText: string;
+  /** 자료가 길어 본문 뒷부분을 잘랐는지 */
+  docTruncated: boolean;
 }
 
 /**
@@ -190,7 +199,20 @@ export function parseInterviewRequest(v: unknown): InterviewRequest | null {
     for (const d of v.doc) if (!isText(d, MAX_DOC_TEXT)) return null;
     doc = v.doc as string[];
   }
-  return { history, issues, known, missing, doc };
+  // docText도 선택 필드: 없으면 빈 문자열
+  if (v.docText !== undefined && !isText(v.docText, MAX_DOC_BODY)) return null;
+  if (v.docTruncated !== undefined && typeof v.docTruncated !== "boolean") return null;
+  const docText = typeof v.docText === "string" ? v.docText : "";
+  const docTruncated = v.docTruncated === true;
+  return { history, issues, known, missing, doc, docText, docTruncated };
+}
+
+/** 자리표시자 중간에서 잘려 "[이름" 같은 조각이 남지 않게, max자를 넘으면 마지막 줄바꿈·공백에서 끊는다 */
+export function cutDocText(text: string, max: number = MAX_DOC_BODY): { text: string; truncated: boolean } {
+  if (text.length <= max) return { text, truncated: false };
+  const head = text.slice(0, max);
+  const cut = Math.max(head.lastIndexOf("\n"), head.lastIndexOf(" "));
+  return { text: cut > max / 2 ? head.slice(0, cut) : head, truncated: true };
 }
 
 /** facts 검증: 항목마다 null 또는 MAX_FACT_TEXT자 이내 문자열(빈 문자열은 null로), 쟁점은 MAX_FACT_ISSUES개까지 */
@@ -261,8 +283,9 @@ export function parseNextQuestion(v: unknown): NextQuestion | null {
 
 /**
  * 서버로 보낼 요청을 만든다 (클라이언트). 외부로 나가는 인터뷰 데이터는 반드시 이 함수를 거친다.
- * 질문·답변·쟁점·known을 한 번에 maskOutbound에 넣어 같은 값은 같은 자리표시자가 되게 한다.
- * conditions는 buildCaseConditions(extracted, qa)의 결과, missing은 askMissing의 결과, docNotes는 자료 요약(docNotesOf).
+ * 질문·답변·쟁점·known을 한 번에 maskForAi에 넣어 같은 값은 같은 자리표시자가 되게 한다.
+ * conditions는 buildCaseConditions(extracted, qa)의 결과, missing은 askMissing의 결과, docNotes는 자료 요약(docNotesOf),
+ * docText는 비식별 화면에서 가린 자료 본문(maskedText).
  * 본문 한도를 넘으면 오래된 이력부터 뺀다.
  */
 export function buildInterviewRequest(
@@ -272,28 +295,40 @@ export function buildInterviewRequest(
   conditions: Pick<CaseConditions, KnownKey>,
   missing: readonly AskKey[] = [],
   docNotes: readonly string[] = [],
+  docText = "",
 ): InterviewRequest {
   const recent = qa.slice(-MAX_HISTORY);
   const topIssues = issues.slice(0, MAX_ISSUES);
   const knownIn = KNOWN_KEYS.map((k) => conditions[k]?.trim() ?? "");
   const docIn = docNotes.slice(0, MAX_DOC_NOTES);
-  const masked = maskOutbound([...recent.flatMap((h) => [h.q, h.a]), ...topIssues, ...knownIn, ...docIn], masks);
+  const masked = maskForAi([...recent.flatMap((h) => [h.q, h.a]), ...topIssues, ...knownIn, ...docIn, docText.trim()], masks);
   const cut = (s: string) => s.slice(0, MAX_TEXT);
 
   let history: HistoryItem[] = recent.map((h, i) => ({ q: cut(masked[2 * i]), a: cut(masked[2 * i + 1]), kind: h.kind }));
   const outIssues = masked.slice(recent.length * 2, recent.length * 2 + topIssues.length).map(cut);
   const knownOut = masked.slice(recent.length * 2 + topIssues.length, recent.length * 2 + topIssues.length + KNOWN_KEYS.length);
-  const doc = masked.slice(recent.length * 2 + topIssues.length + KNOWN_KEYS.length).map((d) => d.slice(0, MAX_DOC_TEXT));
+  const docStart = recent.length * 2 + topIssues.length + KNOWN_KEYS.length;
+  const doc = masked.slice(docStart, docStart + docIn.length).map((d) => d.slice(0, MAX_DOC_TEXT));
+  const body = cutDocText(masked[docStart + docIn.length]);
   const known: Known = { ...EMPTY_KNOWN };
   KNOWN_KEYS.forEach((k, i) => {
     // shortcut: 자리표시자 중간에서 잘리면 "[이름" 같은 조각이 남는다(서버 검사는 통과, LLM엔 무의미). 40자 넘는 조건이 흔해지면 낱말 경계로 자른다.
     known[k] = knownOut[i].slice(0, MAX_KNOWN_TEXT).trim() || null;
   });
   const outMissing = [...new Set(missing)];
-  while (history.length > 0 && byteLength(JSON.stringify({ history, issues: outIssues, known, missing: outMissing, doc })) > MAX_BODY_BYTES) {
+  const make = (): InterviewRequest => ({
+    history,
+    issues: outIssues,
+    known,
+    missing: outMissing,
+    doc,
+    docText: body.text,
+    docTruncated: body.truncated,
+  });
+  while (history.length > 0 && byteLength(JSON.stringify(make())) > MAX_BODY_BYTES) {
     history = history.slice(1);
   }
-  return { history, issues: outIssues, known, missing: outMissing, doc };
+  return make();
 }
 
 /**

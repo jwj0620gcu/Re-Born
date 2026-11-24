@@ -836,6 +836,20 @@ export function maskOutbound(texts: readonly string[], docMasks: readonly Mask[]
   return texts.map((t) => generalizeOutbound(applyMasks(t, all)));
 }
 
+/**
+ * AI(분석·인터뷰)로 보내는 글의 마스킹본. maskOutbound와 같되, 비식별 화면에서 해제한 항목도 다시 가린다.
+ *
+ * 해제는 화면·제출 패키지용 결정이다. AI는 이름을 몰라도 사건을 읽는 데 지장이 없는데,
+ * 해제한 이름이 남아 있으면 서버의 이중 방어(hasUnmaskedPii)가 요청 전체를 막아 AI가 자료를 아예 못 읽는다.
+ * 한계: 자동 가리기가 지명 등을 잘못 잡아 해제한 경우에도 AI에는 자리표시자로 간다.
+ */
+export function maskForAi(texts: readonly string[], docMasks: readonly Mask[]): string[] {
+  return maskOutbound(
+    texts,
+    docMasks.map((m) => (m.enabled ? m : { ...m, enabled: true })),
+  );
+}
+
 // ── 밖으로 나가기 전 일반화: 정확한 날짜 → 연도, 마을·읍 단위 지명 → [장소] ──────────
 // COI 조사는 연도·도(주) 단위면 충분하고, 그보다 자세하면 신청인이 특정될 수 있다 (CLAUDE.md 비식별 규칙).
 // 화면의 원문은 그대로 두고 외부로 나가는 글만 바꾼다.
