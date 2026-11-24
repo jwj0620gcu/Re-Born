@@ -443,8 +443,8 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
         // 입력창 줄이 떠 있으니 그 높이만큼 아래를 비워, 첫 화면 내용이 입력창에 가리지 않게
         <div className="flex min-h-0 flex-1 flex-col overflow-visible pb-[var(--dock-h,0px)] pt-4">
           {/* 히어로: AI 페르소나 오브가 먼저 말을 건다 */}
-            {/* 가운데보다 조금 위에 둔다(아래 여백 10vh) — 첫 질문 말풍선과 입력창 사이가 비어 보이지 않게 */}
-            <div className="flex flex-1 flex-col items-center justify-center pb-[10vh] text-center">
+            {/* 가운데보다 조금 위에 둔다(아래 여백 16vh) — 첫 질문 말풍선과 입력창 사이가 비어 보이지 않게 */}
+            <div className="flex flex-1 flex-col items-center justify-center pb-[16vh] text-center">
               <PersonaOrb size={112} />
               <p className="glass-text mt-7 text-[1.5rem] font-bold tracking-[-0.01em]">인터뷰 어시스턴트</p>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
