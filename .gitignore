@@ -21,6 +21,8 @@ data/
 *.tiff
 *.png
 !web/public/images/**
+# 파비콘·링크 미리보기 이미지 — 빼두면 CLI 배포에서도 빠져 404가 난다
+!web/app/*.png
 
 # 파이썬/가상환경
 .venv/
