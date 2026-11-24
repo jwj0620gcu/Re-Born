@@ -15,6 +15,8 @@
  * 답 하나에 국가·시기·박해가 함께 들어 있어도 칸마다 다시 묻지 않게 하려는 것. 말하지 않은 값은 null(미상).
  */
 import { maskForAi, type Mask } from "@/lib/deid";
+import { VERDICTS, isVerdict, type Verdict } from "@/lib/answerCheck";
+export { VERDICTS, REJECTED_VERDICTS, isRejected, isVerdict, type Verdict } from "@/lib/answerCheck";
 import { ASK_KEYS, type AskKey, type CaseConditions } from "@/lib/caseConditions";
 import { QUESTION_KINDS, isQuestionKind, isUnknownAnswer, type QuestionKind } from "@/lib/interviewCheck";
 import { authFetch } from "@/lib/access/client";
@@ -43,6 +45,12 @@ export const MAX_FACT_TEXT = 200;
 export const MAX_FACT_ISSUES = 5;
 /** 이 수만큼 답하면 더 묻지 않는다 (LLM·규칙 공통) */
 export const MAX_QUESTIONS = 10;
+/** facts.unsure(확인이 필요한 답) 개수·한 줄 길이 상한 */
+export const MAX_UNSURE = 4;
+export const MAX_UNSURE_TEXT = 120;
+/** judge.reason 길이 상한 */
+export const MAX_REASON_TEXT = 200;
+
 /** 서버의 OpenAI 시간 초과(25초)보다 조금 길게 — 서버가 llm_timeout을 돌려줄 여유 */
 const CLIENT_TIMEOUT_MS = 27_000;
 
@@ -50,6 +58,8 @@ export interface HistoryItem {
   q: string;
   a: string;
   kind: QuestionKind;
+  /** 이 답을 AI가 어떻게 판정했는지 (다음 차례 AI가 몇 번째 되묻기인지 안다). 아직 판정 전이면 없다 */
+  verdict?: Verdict;
 }
 
 export type KnownKey = (typeof KNOWN_KEYS)[number];
@@ -89,12 +99,22 @@ export interface InterviewFacts {
   persecution: string | null;
   /** 사용자가 조사하고 싶다고 말한 쟁점 */
   issues: string[];
+  /** 되물어도 말이 안 되거나 어긋나 확인이 필요한 답 (확정 화면에 보여 준다). 예: "시기: 2080년이라고 답함(미래 연도)" */
+  unsure: string[];
 }
 
 export const FACT_KEYS = ["country", "region", "period", "profile", "persecution"] as const;
-export const EMPTY_FACTS: InterviewFacts = { country: null, region: null, period: null, profile: null, persecution: null, issues: [] };
+export const EMPTY_FACTS: InterviewFacts = { country: null, region: null, period: null, profile: null, persecution: null, issues: [], unsure: [] };
+
+export interface Judge {
+  verdict: Verdict;
+  /** 판정 이유 한 줄 (로그·되묻기에 쓴다, 화면에 그대로 보이지 않는다) */
+  reason: string;
+}
 
 export interface NextQuestion {
+  /** 방금 받은 답(history의 마지막)의 판정. 첫 질문이면 ok */
+  judge: Judge;
   question: string;
   kind: QuestionKind;
   /** 질문 위에 붙는 짧은 맥락. 없으면 빈 문자열 */
@@ -112,6 +132,16 @@ const NULLABLE_TEXT = { type: ["string", "null"] } as const;
 export const NEXT_QUESTION_SCHEMA = {
   type: "object",
   properties: {
+    // 판정을 맨 앞에 둔다 — 질문을 만들기 전에 방금 답부터 따지게
+    judge: {
+      type: "object",
+      properties: {
+        verdict: { type: "string", enum: [...VERDICTS] },
+        reason: { type: "string" },
+      },
+      required: ["verdict", "reason"],
+      additionalProperties: false,
+    },
     question: { type: "string" },
     kind: { type: "string", enum: [...QUESTION_KINDS] },
     ctx: { type: "string" },
@@ -126,12 +156,13 @@ export const NEXT_QUESTION_SCHEMA = {
         profile: NULLABLE_TEXT,
         persecution: NULLABLE_TEXT,
         issues: { type: "array", items: { type: "string" } },
+        unsure: { type: "array", items: { type: "string" } },
       },
-      required: [...FACT_KEYS, "issues"],
+      required: [...FACT_KEYS, "issues", "unsure"],
       additionalProperties: false,
     },
   },
-  required: ["question", "kind", "ctx", "done", "suggestions", "facts"],
+  required: ["judge", "question", "kind", "ctx", "done", "suggestions", "facts"],
   additionalProperties: false,
 } as const;
 
@@ -183,7 +214,8 @@ export function parseInterviewRequest(v: unknown): InterviewRequest | null {
   const history: HistoryItem[] = [];
   for (const h of v.history) {
     if (!isRecord(h) || !isText(h.q, MAX_TEXT) || !isText(h.a, MAX_TEXT) || !isQuestionKind(h.kind)) return null;
-    history.push({ q: h.q, a: h.a, kind: h.kind });
+    if (h.verdict !== undefined && !isVerdict(h.verdict)) return null;
+    history.push({ q: h.q, a: h.a, kind: h.kind, ...(h.verdict ? { verdict: h.verdict } : {}) });
   }
   const issues: string[] = [];
   for (const it of v.issues) {
@@ -223,7 +255,7 @@ export function cutDocText(text: string, max: number = MAX_DOC_BODY): { text: st
 /** facts 검증: 항목마다 null 또는 MAX_FACT_TEXT자 이내 문자열(빈 문자열은 null로), 쟁점은 MAX_FACT_ISSUES개까지 */
 export function parseFacts(v: unknown): InterviewFacts | null {
   if (!isRecord(v) || !Array.isArray(v.issues)) return null;
-  const facts: InterviewFacts = { ...EMPTY_FACTS, issues: [] };
+  const facts: InterviewFacts = { ...EMPTY_FACTS, issues: [], unsure: [] };
   for (const k of FACT_KEYS) {
     const x = v[k];
     if (x === null || x === undefined) continue;
@@ -233,6 +265,13 @@ export function parseFacts(v: unknown): InterviewFacts | null {
   for (const it of v.issues.slice(0, MAX_FACT_ISSUES)) {
     if (!isText(it, MAX_FACT_TEXT)) return null;
     if (it.trim()) facts.issues.push(it.trim());
+  }
+  if (v.unsure !== undefined) {
+    if (!Array.isArray(v.unsure)) return null;
+    for (const u of v.unsure.slice(0, MAX_UNSURE)) {
+      if (!isText(u, MAX_UNSURE_TEXT)) return null;
+      if (u.trim() && !facts.unsure.includes(u.trim())) facts.unsure.push(u.trim());
+    }
   }
   return facts;
 }
@@ -257,7 +296,7 @@ export function parseSuggestions(v: unknown): string[] | null {
 
 /** facts의 모든 글자 (서버가 개인정보 후보를 검사할 때 쓴다) */
 export function factTexts(f: InterviewFacts): string[] {
-  return [...FACT_KEYS.map((k) => f[k] ?? ""), ...f.issues];
+  return [...FACT_KEYS.map((k) => f[k] ?? ""), ...f.issues, ...f.unsure];
 }
 
 /**
@@ -265,7 +304,12 @@ export function factTexts(f: InterviewFacts): string[] {
  * 쟁점은 AI가 대화 전체를 보고 다시 정리한 목록이므로 합치지 않고 바꾼다 (같은 쟁점이 말만 바뀌어 쌓이지 않게).
  */
 export function mergeFacts(prev: InterviewFacts, next: InterviewFacts): InterviewFacts {
-  const out: InterviewFacts = { ...prev, issues: next.issues.length > 0 ? [...new Set(next.issues)] : prev.issues };
+  // 확인 필요 목록도 AI가 대화 전체를 보고 다시 정리한 것으로 바꾼다 — 나중에 바로잡은 답은 목록에서 빠진다
+  const out: InterviewFacts = {
+    ...prev,
+    issues: next.issues.length > 0 ? [...new Set(next.issues)] : prev.issues,
+    unsure: [...new Set(next.unsure)],
+  };
   for (const k of FACT_KEYS) out[k] = next[k] ?? prev[k];
   return out;
 }
@@ -283,7 +327,16 @@ export function parseNextQuestion(v: unknown): NextQuestion | null {
   if (!facts) return null;
   const suggestions = parseSuggestions(v.suggestions);
   if (!suggestions) return null;
-  return { question: q, kind, ctx: c, done, facts, suggestions };
+  const judge = parseJudge(v.judge);
+  if (!judge) return null;
+  return { judge, question: q, kind, ctx: c, done, facts, suggestions };
+}
+
+/** 판정 검증: 없으면 ok(예전 응답), 있으면 정해진 판정과 MAX_REASON_TEXT자 이내 이유 */
+export function parseJudge(v: unknown): Judge | null {
+  if (v === undefined) return { verdict: "ok", reason: "" };
+  if (!isRecord(v) || !isVerdict(v.verdict) || typeof v.reason !== "string") return null;
+  return { verdict: v.verdict, reason: v.reason.trim().slice(0, MAX_REASON_TEXT) };
 }
 
 /**
@@ -312,7 +365,12 @@ export function buildInterviewRequest(
   const masked = raw ? texts : maskForAi(texts, masks);
   const cut = (s: string) => s.slice(0, MAX_TEXT);
 
-  let history: HistoryItem[] = recent.map((h, i) => ({ q: cut(masked[2 * i]), a: cut(masked[2 * i + 1]), kind: h.kind }));
+  let history: HistoryItem[] = recent.map((h, i) => ({
+    q: cut(masked[2 * i]),
+    a: cut(masked[2 * i + 1]),
+    kind: h.kind,
+    ...(h.verdict ? { verdict: h.verdict } : {}),
+  }));
   const outIssues = masked.slice(recent.length * 2, recent.length * 2 + topIssues.length).map(cut);
   const knownOut = masked.slice(recent.length * 2 + topIssues.length, recent.length * 2 + topIssues.length + KNOWN_KEYS.length);
   const docStart = recent.length * 2 + topIssues.length + KNOWN_KEYS.length;

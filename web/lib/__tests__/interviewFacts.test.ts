@@ -34,7 +34,8 @@ describe("AI 응답 검증 (facts 포함)", () => {
 
   it("스키마가 facts의 모든 항목을 요구한다 (strict 모드)", () => {
     expect(NEXT_QUESTION_SCHEMA.required).toContain("facts");
-    expect(NEXT_QUESTION_SCHEMA.properties.facts.required).toEqual(["country", "region", "period", "profile", "persecution", "issues"]);
+    expect(NEXT_QUESTION_SCHEMA.properties.facts.required).toEqual(["country", "region", "period", "profile", "persecution", "issues", "unsure"]);
+    expect(NEXT_QUESTION_SCHEMA.required[0]).toBe("judge");
   });
 });
 

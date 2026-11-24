@@ -8,6 +8,7 @@
  */
 import type { Extracted } from "@/lib/deid";
 import type { InterviewFacts } from "@/lib/interviewApi";
+import { isPossibleYear, isRejected, type Verdict } from "@/lib/answerCheck";
 import {
   findCountries,
   findCountry,
@@ -39,6 +40,13 @@ export interface ConditionAnswer {
   a: string;
   kind: QuestionKind;
   issue?: string;
+  /** AI 판정. 말이 안 되거나(implausible) 무관한 답(off_topic·asks_assistant)은 조건에 쓰지 않는다 */
+  verdict?: Verdict;
+}
+
+/** 조건에 쓸 답만: AI가 말이 안 되거나 무관하다고 판정한 답은 뺀다 (대화 기록에는 남는다) */
+export function usableAnswers<T extends ConditionAnswer>(qa: readonly T[]): T[] {
+  return qa.filter((p) => !isRejected(p.verdict));
 }
 
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
@@ -56,9 +64,15 @@ function isEmptyAnswer(a: string) {
   return words.join("").length <= 2 || words.every((w) => FILLER_WORD.test(w));
 }
 
-/** 글에서 연도만 뽑아 "2015" 또는 "2015~2017"로. 연도가 없으면("최근"·"모름" 등) null */
-export function normalizePeriod(texts: readonly string[]): string | null {
-  const years = texts.flatMap((t) => t.replace(PHONE_LIKE, " ").match(YEAR) ?? []).map(Number);
+/**
+ * 글에서 연도만 뽑아 "2015" 또는 "2015~2017"로. 연도가 없으면("최근"·"모름" 등) null.
+ * 아직 오지 않은 해·1900년 전은 사건 시기일 수 없어 뺀다 (answerCheck)
+ */
+export function normalizePeriod(texts: readonly string[], now: Date = new Date()): string | null {
+  const years = texts
+    .flatMap((t) => t.replace(PHONE_LIKE, " ").match(YEAR) ?? [])
+    .map(Number)
+    .filter((y) => isPossibleYear(y, now));
   if (years.length === 0) return null;
   const lo = Math.min(...years);
   const hi = Math.max(...years);
@@ -113,9 +127,10 @@ const factOr = (v: string | null | undefined) => (v && v.trim() && !isUnknownAns
 
 export function buildCaseConditions(
   extracted: Extracted | null,
-  qa: readonly ConditionAnswer[],
+  allQa: readonly ConditionAnswer[],
   facts?: InterviewFacts | null,
 ): CaseConditions {
+  const qa = usableAnswers(allQa);
   const answers = (...kinds: QuestionKind[]) =>
     uniq(qa.filter((p) => kinds.includes(p.kind) && !isUnknownAnswer(p.a)).map((p) => p.a));
 
@@ -176,7 +191,8 @@ const ASK_KINDS: Record<AskKey, readonly QuestionKind[]> = {
  * issues는 confirm/open에 내용 있는 답이 있으면 이미 채워져 있으므로 값만 보면 된다.
  */
 export function askMissing(c: CaseConditions, qa: readonly ConditionAnswer[]): AskKey[] {
-  return ASK_KEYS.filter((k) => c.missing.includes(k) && !qa.some((p) => ASK_KINDS[k].includes(p.kind)));
+  // 판정에서 걸린 답은 아직 답하지 않은 것으로 본다
+  return ASK_KEYS.filter((k) => c.missing.includes(k) && !usableAnswers(qa).some((p) => ASK_KINDS[k].includes(p.kind)));
 }
 
 /** 조사를 시작할 수 있는지: 서버(/api/research)는 국가 없는 요청을 400으로 거절한다. 공백뿐인 값도 없는 것으로 본다. */
