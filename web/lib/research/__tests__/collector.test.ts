@@ -187,8 +187,8 @@ it.each([
     .mockResolvedValueOnce(pdf(second));
   vi.stubGlobal("fetch", request);
   const collect = researchCollector(undefined, endpoint, "test-token");
-  expect(await collect(alias, false)).toMatchObject({ ok: false });
-  expect(await collect(alias, true)).toMatchObject({ ok: true, url: alias, finalUrl: attachment, kind: "pdf", sha256: sha256(bytes) });
+  expect(await collect(new URL("/not-a-document", alias).href, false)).toMatchObject({ ok: false });
+  expect(await collect(alias, false)).toMatchObject({ ok: true, url: alias, finalUrl: attachment, kind: "pdf", sha256: sha256(bytes) });
   expect(await collect(second, true)).toMatchObject({ ok: true });
   expect(request.mock.calls.map(([, opts]) => opts?.body)).toEqual(
     [landing, attachment, second].map(url => JSON.stringify({ url })),

@@ -14,6 +14,12 @@ const sourceApprovals: readonly {
 const repositories = new Set(sourceApprovals.filter(grant => grant.multipleDocuments).map(grant => grant.hostname));
 const canonicalHosts = new Map([["ecoi.net", "www.ecoi.net"], ["refworld.org", "www.refworld.org"], ["www.reliefweb.int", "reliefweb.int"]]);
 
+const repositoryDocumentPaths = new Map([
+  ["www.ecoi.net", /^\/(?:en\/document|de\/dokument)\/\d+\.html$|^\/(?:en|de)\/file\/local\/\d+\/[^/]+\.pdf$/i],
+  ["reliefweb.int", /^\/report\/[a-z0-9-]+\/[a-z0-9-]+\/?$|^\/attachments\/[0-9a-f-]{36}\/[^/]+\.pdf$/i],
+  ["www.refworld.org", /^\/(?:reference|policy|jurisprudence|legal)\/.+\/\d+\/?$|^\/sites\/default\/files\/.+\.pdf$/i],
+]);
+
 function hostname(url: string): string | null {
   if (urlProblem(url)) return null;
   const parsed = new URL(url);
@@ -38,12 +44,16 @@ function collectionRoute(url: string, verified: boolean) {
     clean = parsed.href;
   }
   const host = hostname(clean);
+  const candidate = host ? new URL(clean) : undefined;
+  // A search can return the shorter published document URL before its canonical redirect.
+  const repositoryDocument = candidate && repositories.has(candidate.hostname) &&
+    repositoryDocumentPaths.get(candidate.hostname)?.test(candidate.pathname);
   const registered = !!host && allowed.has(host);
   const target = verified && registered ? url.split("#", 1)[0] : clean;
   const scopedCopy = host ? scopedOfficialCopyFor(new URL(url)) : undefined;
   const copy = scopedCopy?.url ?? (host ? copies.get(target) ?? copies.get(clean) : undefined);
   const targets: string[] = [];
-  if (registered || (verified && host && canCheckPublicHost(new URL(clean)) && !isBlocked(clean))) targets.push(target);
+  if (registered || (candidate && (verified || repositoryDocument) && canCheckPublicHost(candidate) && !isBlocked(clean))) targets.push(target);
   if (copy && (allowed.has(hostname(copy) ?? "") || (scopedCopy && canCheckPublicHost(new URL(copy))))) targets.push(copy);
   if (scopedCopy && host === "www.refworld.org") targets.reverse();
   return { target, targets, scopedCopy };
