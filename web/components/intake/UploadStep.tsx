@@ -136,7 +136,7 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
       maxWidth={860}
       title={null}
     >
-      <h1 className="mb-8 min-h-[2.7em] text-center text-[clamp(1.45rem,3.2vw,2rem)] font-normal leading-[1.35] tracking-[-0.03em] text-[#0f1b3d] [word-break:keep-all]">
+      <h1 className="rise-in mb-8 min-h-[2.7em] text-center text-[clamp(1.45rem,3.2vw,2rem)] font-normal leading-[1.35] tracking-[-0.03em] text-[#0f1b3d] [word-break:keep-all]">
         {/* 서버가 그린 빈 글자를 인라인 스크립트가 먼저 채우므로, 글자 차이는 hydration 경고에서 제외한다 */}
         <span key={`lead-${refill}`} ref={leadRef} id={HEADLINE_LEAD_ID} suppressHydrationWarning>
           {headline ? `${headline.greeting} ${headline.lead}` : ""}
@@ -153,7 +153,7 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
       </h1>
       <div className="mx-auto flex w-full flex-col gap-5 text-left">
         {/* 입력창 — 사건 개요를 직접 적는 길 */}
-        <div className="rounded-[1.75rem] border-[1.5px] border-brand-blue bg-white px-5 pb-3 pt-4 shadow-[0_10px_40px_-18px_rgb(37_99_235/0.35)] transition-shadow focus-within:shadow-[0_0_0_4px_rgb(37_99_235/0.12)]">
+        <div className="rise-in [--rise-delay:90ms] rounded-[1.75rem] border-[1.5px] border-brand-blue bg-white px-5 pb-3 pt-4 shadow-[0_10px_40px_-18px_rgb(37_99_235/0.35)] transition-shadow focus-within:shadow-[0_0_0_4px_rgb(37_99_235/0.12)]">
           <textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -188,7 +188,7 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
         {/* 드롭존 — 주 경로 */}
         <div
           className={[
-            "flex min-h-[300px] flex-col items-center justify-center gap-6 rounded-[1.75rem] border-[1.5px] border-dashed px-6 py-10 text-center transition-colors duration-200",
+            "rise-in [--rise-delay:180ms] flex min-h-[300px] flex-col items-center justify-center gap-6 rounded-[1.75rem] border-[1.5px] border-dashed px-6 py-10 text-center transition-colors duration-200",
             drag ? "border-brand-blue bg-secondary-50" : "border-gray-300 bg-[#f6f8fb]",
           ].join(" ")}
           onDragEnter={(e) => {
