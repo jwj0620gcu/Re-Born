@@ -170,6 +170,7 @@ export default function IntakeFlow() {
           <InterviewStep
             extracted={extracted}
             masks={masks}
+            docText={maskedText}
             saved={interview}
             onSave={saveInterview}
             onFinish={(pairs, said) => {
