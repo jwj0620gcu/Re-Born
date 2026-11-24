@@ -7,6 +7,7 @@
  */
 import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
 import { requireAccess } from "@/lib/access/server";
+import { archiveDocument, corpusCandidates, corpusConfig } from "@/lib/research/corpus";
 import { llmConfigFromEnv } from "@/lib/research/openai";
 import { DEFAULT_OPTIONS, runResearch } from "@/lib/research/pipeline";
 import { MAX_BODY_BYTES, hasPiiInInput, parseResearchRequest } from "@/lib/research/researchApi";
@@ -74,14 +75,27 @@ export async function POST(request: Request): Promise<Response> {
     signal.throwIfAborted();
   };
 
+  const corpus = corpusConfig();
+  const archives: Promise<number>[] = [];
   void (async () => {
     const heartbeat = setInterval(() => { void write(encoder.encode("\n")); }, 15_000);
     try {
-      await runResearch({ ...cfg, signal }, input, send, { ...DEFAULT_OPTIONS, deadline, preserveOriginal });
+      await runResearch({ ...cfg, signal }, input, send, {
+        ...DEFAULT_OPTIONS, deadline, preserveOriginal,
+        corpusCandidates: corpus?.search ? (vectors, country) => corpusCandidates(vectors, country, corpus) : undefined,
+        archiveDocument: corpus
+          ? (doc, vectors, ranked, country) => { archives.push(archiveDocument(doc, vectors, ranked, country, corpus).catch(() => 0)); }
+          : undefined,
+      });
     } catch {
       if (!errorSent) void send({ type: "error", code: "research_failed", message: "조사 중 오류가 났어요. 잠시 후 다시 시도해 주세요." });
       void send({ type: "done", cards: 0, docs: 0, elapsedMs: 0, keptIds: [] });
     } finally {
+      // 문서 창고 저장이 끝나길 잠시 기다린다 — 결과는 이미 다 보냈고, 함수 제한 시간 안에서만 기다린다
+      const wait = Math.min(15_000, deadline + 20_000 - Date.now());
+      if (archives.length > 0 && wait > 0) {
+        await Promise.race([Promise.allSettled(archives), new Promise((resolve) => setTimeout(resolve, wait))]);
+      }
       clearInterval(heartbeat);
       await writer.close().catch(() => {});
     }
