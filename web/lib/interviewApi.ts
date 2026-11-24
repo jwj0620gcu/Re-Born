@@ -9,6 +9,7 @@
  * - doc(업로드 자료 요약: 국가·연도별 사건·위험과 행위자)도 maskForAi를 거친다 — AI가 자료를 알고 묻게 한다.
  * - docText(비식별 화면에서 가린 자료 본문)도 같은 maskForAi를 거치고, 앞에서부터 MAX_DOC_BODY자만 보낸다.
  *   요약만으로는 빠지는 내용이 많아, AI가 원문을 직접 읽고 자료에 있는 것은 묻지 않게 한다.
+ * - 예외(raw): 파일 없이 직접 적은 글로 시작한 사건은 마스킹하지 않고 원문을 보낸다.
  *
  * 응답에는 다음 질문과 함께 facts(지금까지 대화에서 사용자가 직접 말한 사실)가 온다.
  * 답 하나에 국가·시기·박해가 함께 들어 있어도 칸마다 다시 묻지 않게 하려는 것. 말하지 않은 값은 null(미상).
@@ -69,6 +70,8 @@ export interface InterviewRequest {
   docText: string;
   /** 자료가 길어 본문 뒷부분을 잘랐는지 */
   docTruncated: boolean;
+  /** true면 마스킹하지 않은 원문 요청 (파일 없이 직접 적은 글로 시작한 사건). 서버도 AI 응답의 개인정보 검사를 건너뛴다 */
+  raw?: boolean;
 }
 
 /**
@@ -204,7 +207,8 @@ export function parseInterviewRequest(v: unknown): InterviewRequest | null {
   if (v.docTruncated !== undefined && typeof v.docTruncated !== "boolean") return null;
   const docText = typeof v.docText === "string" ? v.docText : "";
   const docTruncated = v.docTruncated === true;
-  return { history, issues, known, missing, doc, docText, docTruncated };
+  if (v.raw !== undefined && typeof v.raw !== "boolean") return null;
+  return { history, issues, known, missing, doc, docText, docTruncated, ...(v.raw ? { raw: true } : {}) };
 }
 
 /** 자리표시자 중간에서 잘려 "[이름" 같은 조각이 남지 않게, max자를 넘으면 마지막 줄바꿈·공백에서 끊는다 */
@@ -287,6 +291,7 @@ export function parseNextQuestion(v: unknown): NextQuestion | null {
  * conditions는 buildCaseConditions(extracted, qa)의 결과, missing은 askMissing의 결과, docNotes는 자료 요약(docNotesOf),
  * docText는 비식별 화면에서 가린 자료 본문(maskedText).
  * 본문 한도를 넘으면 오래된 이력부터 뺀다.
+ * raw가 true면(파일 없이 직접 적은 글로 시작한 사건) 마스킹하지 않고 원문 그대로 담는다.
  */
 export function buildInterviewRequest(
   qa: readonly HistoryItem[],
@@ -296,12 +301,14 @@ export function buildInterviewRequest(
   missing: readonly AskKey[] = [],
   docNotes: readonly string[] = [],
   docText = "",
+  raw = false,
 ): InterviewRequest {
   const recent = qa.slice(-MAX_HISTORY);
   const topIssues = issues.slice(0, MAX_ISSUES);
   const knownIn = KNOWN_KEYS.map((k) => conditions[k]?.trim() ?? "");
   const docIn = docNotes.slice(0, MAX_DOC_NOTES);
-  const masked = maskForAi([...recent.flatMap((h) => [h.q, h.a]), ...topIssues, ...knownIn, ...docIn, docText.trim()], masks);
+  const texts = [...recent.flatMap((h) => [h.q, h.a]), ...topIssues, ...knownIn, ...docIn, docText.trim()];
+  const masked = raw ? texts : maskForAi(texts, masks);
   const cut = (s: string) => s.slice(0, MAX_TEXT);
 
   let history: HistoryItem[] = recent.map((h, i) => ({ q: cut(masked[2 * i]), a: cut(masked[2 * i + 1]), kind: h.kind }));
@@ -324,6 +331,7 @@ export function buildInterviewRequest(
     doc,
     docText: body.text,
     docTruncated: body.truncated,
+    ...(raw ? { raw: true } : {}),
   });
   while (history.length > 0 && byteLength(JSON.stringify(make())) > MAX_BODY_BYTES) {
     history = history.slice(1);
