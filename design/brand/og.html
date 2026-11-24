@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="fonts.css">
+<style>
+  /* 서비스 첫 화면(UploadStep)을 그대로 옮긴 미리보기 — 위쪽 빛·제목·입력창의 값은 화면 코드와 같다 */
+  body { width: 1200px; height: 630px; overflow: hidden; background: #fff; color: #0f1b3d; position: relative; }
+  .glow { position: absolute; inset: 0;
+    background: radial-gradient(ellipse 48% 42% at 24% 0%, rgb(37 99 235 / .17), transparent 72%),
+                radial-gradient(ellipse 34% 40% at 74% 0%, rgb(255 216 96 / .42), transparent 74%); }
+  .brand { position: absolute; left: 64px; top: 52px; display: flex; align-items: center; gap: 14px; }
+  .mark { width: 52px; height: 52px; border-radius: 12px; background: #0f172a; position: relative; }
+  .mark b { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 34px; line-height: 1; color: #fff; letter-spacing: -.04em; }
+  .mark i { position: absolute; right: 8px; bottom: 11px; width: 8px; height: 8px; border-radius: 50%; background: #ffd860; }
+  .word { font-size: 34px; font-weight: 700; letter-spacing: -.035em; color: #0f172a; }
+  .tag { margin-left: 4px; padding-left: 16px; border-left: 2px solid #cbd5e1; font-size: 21px; font-weight: 500; color: #475569; letter-spacing: -.02em; }
+  .url { position: absolute; right: 64px; top: 66px; font-size: 21px; font-weight: 500; color: #2563eb; letter-spacing: -.01em; }
+  h1 { position: absolute; left: 0; right: 0; top: 188px; text-align: center; font-size: 54px; font-weight: 400; line-height: 1.3;
+    letter-spacing: -.045em; word-break: keep-all; color: #0f1b3d; }
+  h1 span { display: block; font-weight: 500;
+    background: linear-gradient(90deg, #2563eb, #22b4f0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .box { position: absolute; left: 150px; right: 150px; top: 402px; height: 170px; border-radius: 34px; border: 2px solid #2563eb; background: #fff;
+    box-shadow: 0 14px 52px -20px rgb(37 99 235 / .4); padding: 30px 34px; }
+  .box p { font-size: 25px; letter-spacing: -.02em; color: #94a3b8; }
+  .send { position: absolute; right: 24px; bottom: 22px; width: 56px; height: 56px; border-radius: 50%; background: #2563eb; display: flex; align-items: center; justify-content: center; }
+</style>
+<div class="glow"></div>
+<div class="brand">
+  <div class="mark"><b>R</b><i></i></div>
+  <span class="word">Record</span>
+  <span class="tag">COI 조사 에이전트</span>
+</div>
+<div class="url">record.io.kr</div>
+<h1>COI 조사에 필요한 정보를 알려주시면<span>다 찾아드릴게요</span></h1>
+<div class="box">
+  <p>사건을 한두 문장으로 적어주세요 (예: 출신국, 박해 사유, 겪은 일)</p>
+  <div class="send"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+</div>

@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="fonts.css">
+<style>
+  /* 크기는 ?s=512 처럼 주소로 받는다. 모든 치수는 한 변(--s)의 비율. */
+  html, body { background: transparent; }
+  .mark { --s: 512px; width: var(--s); height: var(--s); border-radius: calc(var(--s) * .225);
+    background: #0f172a; position: relative; overflow: hidden; }
+  .r { position: absolute; left: calc(var(--s) * .2); top: calc(var(--s) * .5); transform: translateY(-50%);
+    font-weight: 700; font-size: calc(var(--s) * .66); line-height: 1; color: #fff; letter-spacing: -.04em; }
+  .dot { position: absolute; right: calc(var(--s) * .15); bottom: calc(var(--s) * .215);
+    width: calc(var(--s) * .15); height: calc(var(--s) * .15); border-radius: 50%; background: #ffd860; }
+  .full { border-radius: 0; }
+</style>
+<div class="mark" id="m"><span class="r">R</span><span class="dot"></span></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const m = document.getElementById("m");
+  m.style.setProperty("--s", (q.get("s") || 512) + "px");
+  if (q.has("full")) m.classList.add("full"); // 애플 터치 아이콘: 모서리는 OS가 깎는다
+</script>
