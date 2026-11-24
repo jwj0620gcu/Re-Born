@@ -18,6 +18,7 @@ import {
   asksProtectionAfterReporting,
   buildCards,
   dedupeAcrossDocs,
+  expandedSelectionBatch,
   judgeDocument as judgeDefault,
   rankParagraphs as rankDefault,
   repairAnnotations as repairAnnotationsDefault,
@@ -241,7 +242,7 @@ async function runInner(
   let collected = 0;
   const hints = { countryEn: plan.countryEn, regionEn: plan.regionEn, period: input.period };
 
-  async function processOne(c: Candidate, token: { abandoned: boolean }, documentCfg: LlmConfig): Promise<boolean> {
+  async function processOne(c: Candidate, token: { abandoned: boolean }, documentCfg: LlmConfig, documentDeadline: number): Promise<boolean> {
     // 시간 초과로 포기한 문서는 늦게 끝나도 기록·카드를 내보내지 않는다
     const pushRow = (row: DocRow) => {
       if (!token.abandoned) pushRowRaw(row);
@@ -313,17 +314,19 @@ async function runInner(
     }
     const batches = selectionBatches(doc, ranked, issues);
     const viewed = new Set<number>();
+    const viewedByIssue = new Map<string, Set<number>>();
+    const directPagesByIssue = new Map<string, Set<number>>();
     const byId = new Map(paragraphs.map((p) => [p.paraId, p.text]));
     let title = doc.meta.title;
     let publisher = doc.meta.publisher;
     let published = doc.meta.published;
     let selectionFailure = "문단 선별 실패";
     // 쟁점별 완료분은 다음 요청이 중단되더라도 최종 카드 목록에 남긴다.
-    await pool(batches, 2, async ({ shown, issues: batchIssues }) => {
-      if (token.abandoned || documentCfg.signal?.aborted) return;
+    const judgeBatch = async ({ shown, issues: batchIssues }: typeof batches[number], batchCfg = documentCfg) => {
+      if (token.abandoned || batchCfg.signal?.aborted) return;
       let judgement;
       try {
-        judgement = await deps.judge(documentCfg, doc, shown, batchIssues, hints);
+        judgement = await deps.judge(batchCfg, doc, shown, batchIssues, hints);
       } catch (error) {
         if (token.abandoned) return;
         selectionFailure = error instanceof LlmError ? `문단 선별 실패(${error.code})` : "문단 선별 실패";
@@ -350,6 +353,11 @@ async function runInner(
       });
       if (rejected.length) emit({ type: "log", message: `${meta.title ?? doc.docId}: 게이트에서 ${rejected.length}건 제외 (${rejected.slice(0, 3).join(" / ")})` });
       for (const id of shown) viewed.add(id);
+      for (const issue of batchIssues) {
+        const seen = viewedByIssue.get(issue.issueId) ?? new Set<number>();
+        shown.forEach(id => seen.add(id));
+        viewedByIssue.set(issue.issueId, seen);
+      }
       if (opts.preserveOriginal && cards.length) {
         let original = sentOriginals.get(doc.sha256);
         if (!original) {
@@ -369,6 +377,13 @@ async function runInner(
       }
       const start = allCards.length;
       for (const card of cards) {
+        if (card.assessment.issue_fit === "direct") {
+          const pages = directPagesByIssue.get(card.issueId) ?? new Set<number>();
+          for (const paragraph of card.original) {
+            if (paragraph.page !== null) pages.add(paragraph.page);
+          }
+          directPagesByIssue.set(card.issueId, pages);
+        }
         allCards.push(card);
         emit({ type: "card", card });
       }
@@ -384,6 +399,20 @@ async function runInner(
           emit({ type: "card_annotations", id, sha256, annotations: { translation, relevance, limits, purpose, annotationReview } });
         });
       }
+    };
+    await pool(batches, 2, batch => judgeBatch(batch));
+    // 첫 검토에서 직접 근거가 두 쪽 미만인 쟁점은 긴 PDF의 다음 후보를 한 번 더 본다.
+    const followUps = issues.flatMap(issue => {
+      const seen = viewedByIssue.get(issue.issueId);
+      if (!seen || !c.issueIds.includes(issue.issueId) || (directPagesByIssue.get(issue.issueId)?.size ?? 0) >= 2) return [];
+      const next = expandedSelectionBatch(doc, ranked.get(issue.issueId) ?? [], issue, seen);
+      return next ? [next] : [];
+    });
+    await pool(followUps, 2, async batch => {
+      if (token.abandoned || documentDeadline - Date.now() < 30_000) return;
+      const signal = AbortSignal.any([documentCfg.signal ?? stopSignal, AbortSignal.timeout(25_000)]);
+      emit({ type: "log", message: `${doc.docId}: 쟁점 ${batch.issues[0].issueId} · ${batch.shown.length}문단 추가 검토` });
+      await judgeBatch(batch, { ...documentCfg, signal });
     });
     if (token.abandoned) return false;
     if (viewed.size === 0) return fail("select", selectionFailure);
@@ -399,7 +428,9 @@ async function runInner(
     const documentStop = new AbortController();
     const documentCfg = { ...cfg, signal: AbortSignal.any([stopSignal, documentStop.signal]) };
     try {
-      return await withTimeout(processOne(c, token, documentCfg), Math.min(PER_DOC_MS, Math.max(1_000, opts.deadline - Date.now())), stopSignal);
+      const now = Date.now();
+      const timeout = Math.min(PER_DOC_MS, Math.max(1_000, opts.deadline - now));
+      return await withTimeout(processOne(c, token, documentCfg, now + timeout), timeout, stopSignal);
     } catch (e) {
       token.abandoned = true;
       const msg = e instanceof Error ? e.message : "";

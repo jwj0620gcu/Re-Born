@@ -101,6 +101,25 @@ export function selectionBatches(
   }));
 }
 
+/** 긴 PDF의 2차 검토는 아직 보지 않은 다음 순위 문단과 문맥만 사용한다. */
+export function expandedSelectionBatch(
+  doc: CollectedDoc,
+  ranked: readonly { paraId: number; score: number }[],
+  issue: IssueQuery,
+  seen: ReadonlySet<number>,
+): { shown: number[]; issues: IssueQuery[] } | undefined {
+  if ((doc.pages ?? 0) < 40) return;
+  const next = ranked.filter(hit => !seen.has(hit.paraId)).slice(0, TOP_PER_ISSUE);
+  if (!next.length) return;
+  const existing = new Set(doc.paragraphs.map(para => para.paraId));
+  const ids = new Set<number>();
+  for (const [index, hit] of next.entries()) {
+    const context = index < CONTEXT_PER_ISSUE ? [hit.paraId - 1, hit.paraId, hit.paraId + 1] : [hit.paraId];
+    for (const id of context) if (existing.has(id) && !seen.has(id)) ids.add(id);
+  }
+  return { shown: [...ids].sort((a, b) => a - b), issues: [issue] };
+}
+
 // ── 모델 판정 ───────────────────────────────────────────────
 
 const ENUMS = {
