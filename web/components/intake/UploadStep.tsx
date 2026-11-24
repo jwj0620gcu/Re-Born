@@ -63,7 +63,7 @@ const PILL_BTN =
 /**
  * ① 첫 화면. 위: 사건 개요를 직접 적는 입력창, 아래: 큰 파일 드롭존(주 경로).
  * PDF·HWP·HWPX·DOCX·JPG·PNG를 브라우저에서 읽고(스캔본·사진은 OCR), 적은 글과 파일에서 읽은 글은 모두 onText로 넘어가 같은 길(비식별 → 분석 → 인터뷰)을 탄다 —
- * 직접 적은 글도 서버·AI로 가기 전에 브라우저에서 마스킹된다.
+ * 단, 파일 없이 글만 적으면 마스킹 없이 바로 인터뷰로 간다(IntakeFlow).
  */
 export default function UploadStep({ items, setItems, note, setNote, onText }: UploadStepProps) {
   // 첫 로드: layout의 인라인 스크립트가 이미 고르고 화면에 채운 값을 이어받는다. 단계 이동으로 다시 들어오면 새로 고른다
