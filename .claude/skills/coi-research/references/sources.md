@@ -15,7 +15,7 @@
 | 분쟁, 무장세력, 치안 | 안보리 전문가 패널, ACLED, International Crisis Group, UCDP, ReliefWeb, EUAA 국가별 지침 |
 | 세부 사실 질문 (제도, 절차, 특정 사건) | 캐나다 IRB RIR, Landinfo, 덴마크 이민청, Ireland RDC |
 
-## 통합 검색 (발견 전용)
+## 통합 검색·공개 원문
 
 | 소스 | 도메인 | 비고 |
 |---|---|---|
