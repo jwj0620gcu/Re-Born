@@ -5,6 +5,7 @@
  * 응답: { pdf(base64), pages, missing } — missing은 사본에서 찾지 못한 발췌문 번호.
  */
 import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
+import { requireAccess } from "@/lib/access/server";
 import { MAX_HTML_BYTES, renderPdfCopy } from "@/lib/research/pdfCopy";
 
 export const runtime = "nodejs";
@@ -16,6 +17,8 @@ const MAX_EXCERPTS = 60;
 
 export async function POST(request: Request): Promise<Response> {
   if (!sameOrigin(request)) return fail(403, "forbidden");
+  const denied = await requireAccess(request);
+  if (denied) return denied;
   if (Number(request.headers.get("content-length") ?? 0) > MAX_HTML_BYTES + 512 * 1024) return fail(413, "too_large");
   if (rateLimited(clientKey(request), Date.now())) return fail(429, "rate_limited");
   let form: FormData;

@@ -6,6 +6,7 @@
  * - 한 요청 안에서 끝낸다(maxDuration). 시간 예산을 넘기면 새 문서를 시작하지 않고 그때까지의 카드로 마친다.
  */
 import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
+import { requireAccess } from "@/lib/access/server";
 import { llmConfigFromEnv } from "@/lib/research/openai";
 import { DEFAULT_OPTIONS, runResearch } from "@/lib/research/pipeline";
 import { MAX_BODY_BYTES, hasPiiInInput, parseResearchRequest } from "@/lib/research/researchApi";
@@ -22,6 +23,8 @@ const rateLimited = createRateLimiter(60 * 60 * 1000, 6);
 
 export async function POST(request: Request): Promise<Response> {
   if (!sameOrigin(request)) return fail(403, "forbidden");
+  const denied = await requireAccess(request);
+  if (denied) return denied;
   const cfg = llmConfigFromEnv();
   if (!cfg) return fail(503, "llm_unavailable");
 

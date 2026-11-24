@@ -17,6 +17,7 @@
 import { maskForAi, type Mask } from "@/lib/deid";
 import { ASK_KEYS, type AskKey, type CaseConditions } from "@/lib/caseConditions";
 import { QUESTION_KINDS, isQuestionKind, isUnknownAnswer, type QuestionKind } from "@/lib/interviewCheck";
+import { authFetch } from "@/lib/access/client";
 
 export const INTERVIEW_ENDPOINT = "/api/interview";
 // 변호사가 사건 경위를 한 번에 길게 적을 수 있게 답변 길이·본문 한도를 넉넉히 둔다
@@ -366,7 +367,7 @@ export async function fetchNextQuestion(req: InterviewRequest, signal: AbortSign
   signal.addEventListener("abort", onAbort);
   const timer = setTimeout(onAbort, CLIENT_TIMEOUT_MS);
   try {
-    const res = await fetch(INTERVIEW_ENDPOINT, {
+    const res = await authFetch(INTERVIEW_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(req),

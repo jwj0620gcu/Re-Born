@@ -7,6 +7,7 @@
  * - 로그를 남기지 않는다(키·사건 내용 보호). 오류는 일반 코드로만 응답한다.
  */
 import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
+import { requireAccess } from "@/lib/access/server";
 import { hasUnmaskedPii } from "@/lib/deid";
 import {
   MAX_BODY_BYTES,
@@ -190,6 +191,8 @@ async function askOpenAI(req: InterviewRequest, apiKey: string, model: string): 
 export async function POST(request: Request): Promise<Response> {
   try {
     if (!sameOrigin(request)) return fail(403, "forbidden");
+    const denied = await requireAccess(request);
+    if (denied) return denied;
 
     const apiKey = process.env.OPENAI_API_KEY;
     const model = process.env.OPENAI_MODEL;
