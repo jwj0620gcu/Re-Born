@@ -407,7 +407,7 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
       dock={
         <>
           {showUnknown && (
-            // 입력칸과 같은 모서리(14px). 추천 칩 뒤에 "모르겠습니다"를 두고, 그것만 빛이 테두리를 따라 돈다(.unknown-shine)
+            // 입력칸과 같은 모서리(14px). 추천 칩과 "모르겠습니다" 모두 같은 모양 — 빛이 테두리를 따라 돈다(.chip-shine)
             // 입력창과 16px 띄운다 — 버튼과 입력창이 붙어 보이지 않으면서 한 묶음으로 읽히게
             <div className="mb-4 flex flex-wrap justify-center gap-2">
               {chips.map((c) => (
@@ -415,7 +415,7 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
                   key={c}
                   type="button"
                   onClick={() => send(c, false)}
-                  className="inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] border border-gray-200 bg-white px-4 text-[0.95rem] font-medium text-gray-700 transition-transform [word-break:keep-all] hover:scale-[1.04] hover:border-brand-blue active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                  className="chip-shine inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] px-6 text-[0.95rem] font-bold text-brand-blue transition-transform [word-break:keep-all] hover:scale-[1.04] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
                 >
                   {c}
                 </button>
@@ -423,7 +423,7 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
               <button
                 type="button"
                 onClick={() => send(UNKNOWN_A, false)}
-                className="unknown-shine inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] px-6 text-[0.95rem] font-bold text-brand-blue transition-transform hover:scale-[1.04] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                className="chip-shine inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] px-6 text-[0.95rem] font-bold text-brand-blue transition-transform hover:scale-[1.04] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
               >
                 {UNKNOWN_A}
               </button>
