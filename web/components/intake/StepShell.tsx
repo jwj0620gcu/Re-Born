@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import BrandMark from "@/components/brand/BrandMark";
 import ArrowButton from "@/components/ui/ArrowButton";
 import { OUTLINE_BTN } from "@/components/ui/outlineButton";
@@ -42,7 +42,15 @@ interface StepShellProps {
   hideProgress?: boolean;
   /** 진행 표시를 누를 수 없게 한다 — 조사 화면용(단계를 옮기면 조사 결과가 사라지므로) */
   lockNav?: boolean;
+  /**
+   * 하단 줄(입력창)을 본문 위에 띄운다 — 인터뷰 채팅용(메신저처럼 말풍선이 입력창 뒤로 흘러가며 흐릿하게 비친다).
+   * 하단 줄 높이는 CSS 변수 --dock-h로 알려 준다: 본문은 아래 여백을 그만큼 둬서 마지막 내용이 가려지지 않게 한다.
+   */
+  dockOverlay?: boolean;
 }
+
+/** 띄운 하단 줄 배경이 위쪽 48px에 걸쳐 서서히 생기게 */
+const DOCK_FADE_IN = "linear-gradient(to bottom, transparent, #000 48px)";
 
 /** 모든 위자드 단계가 공유하는 풀블리드 프레임: 상단 진행 표시 + 가운데 본문 + 하단 고정 액션. */
 export default function StepShell({
@@ -61,15 +69,30 @@ export default function StepShell({
   fillViewport = false,
   hideProgress = false,
   lockNav = false,
+  dockOverlay = false,
 }: StepShellProps) {
   const backAt = backPosition ?? (footer ? "footer" : "top");
   const currentIdx = STEPS.findIndex((s) => s.key === current);
   const centered = align === "center";
   const navContext = useContext(StepNavContext);
   const nav = lockNav ? null : navContext;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
+
+  // 하단 줄을 띄울 때: 그 높이(추천 칩·여러 줄 입력으로 바뀐다)를 --dock-h로 알린다
+  useEffect(() => {
+    const root = rootRef.current;
+    const foot = footerRef.current;
+    if (!dockOverlay || !root || !foot) return;
+    const sync = () => root.style.setProperty("--dock-h", `${foot.offsetHeight}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(foot);
+    return () => ro.disconnect();
+  }, [dockOverlay]);
 
   return (
-    <div className={["relative flex flex-col overflow-clip bg-white", fillViewport ? "h-dvh" : "min-h-dvh"].join(" ")}>
+    <div ref={rootRef} className={["relative flex flex-col overflow-clip bg-white", fillViewport ? "h-dvh" : "min-h-dvh"].join(" ")}>
       <div
         aria-hidden="true"
         className={[
@@ -176,7 +199,7 @@ export default function StepShell({
       <main
         className={[
           "relative z-[1] flex min-h-0 flex-1 flex-col px-[clamp(1rem,4vw,2.5rem)]",
-          hero ? "justify-center py-10" : "py-6",
+          hero ? "justify-center py-10" : dockOverlay ? "pt-6" : "py-6",
         ].join(" ")}
       >
         <div
@@ -231,9 +254,24 @@ export default function StepShell({
 
       {/* 하단 액션 */}
       {(footer || dock || (onBack && backAt === "footer")) && (
-        <footer className="sticky bottom-0 z-[2] bg-gradient-to-t from-white via-white/95 to-transparent pt-6">
+        <footer
+          ref={footerRef}
+          className={[
+            "bottom-0 z-[2] pt-6",
+            dockOverlay ? "absolute inset-x-0" : "sticky bg-gradient-to-t from-white via-white/95 to-transparent",
+          ].join(" ")}
+        >
+          {/* 띄운 하단 줄의 배경: 반투명 흰색 + 약한 흐림. 위쪽 48px은 서서히 생겨서 경계선이 보이지 않는다 */}
+          {dockOverlay && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-white/55 backdrop-blur-[5px]"
+              style={{ maskImage: DOCK_FADE_IN, WebkitMaskImage: DOCK_FADE_IN }}
+            />
+          )}
           <div
             className={[
+              "relative",
               // dock(입력창)이 있으면: 버튼을 입력창 아래 선에 맞추고(items-end — 위의 추천 칩과 겹쳐 보이지 않게) 입력창과 간격을 넓힌다
               dock
                 ? "mx-auto flex w-full flex-wrap items-end justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4 lg:gap-8"

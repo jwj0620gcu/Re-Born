@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState, useEffect } from "react";
+import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
+import ThinkingDots from "@/components/interview/ThinkingDots";
+import TypingText from "@/components/interview/TypingText";
 import type { Extracted, Mask } from "@/lib/deid";
 import {
   checkAnswer,
@@ -15,18 +17,18 @@ import {
   isUnknownAnswer,
   mentionsRegion,
   nextRuleIndex,
-  quickReplies,
   type QuestionKind,
 } from "@/lib/interviewCheck";
 import {
   EMPTY_FACTS,
   MAX_QUESTIONS,
   buildInterviewRequest,
+  docNotesOf,
   fetchNextQuestion,
   mergeFacts,
   type InterviewFacts,
 } from "@/lib/interviewApi";
-import { askMissing, buildCaseConditions, interviewProgress, type CaseConditions } from "@/lib/caseConditions";
+import { askMissing, buildCaseConditions, type CaseConditions } from "@/lib/caseConditions";
 
 interface Question {
   q: string;
@@ -35,6 +37,8 @@ interface Question {
   kind: QuestionKind;
   /** kind="confirm"일 때 제안한 조사 쟁점 (확정 화면 정리에 쓴다) */
   issue?: string;
+  /** 추천 답변 칩 — AI가 대화·자료를 보고 만든다. 고정 질문(AI를 못 쓸 때)에는 없다 */
+  chips?: string[];
 }
 interface Msg {
   role: "ai" | "user";
@@ -78,6 +82,10 @@ interface InterviewStepProps {
 }
 
 const EXTRA_Q = "추가로 알려 주신 내용";
+/** AI 질문 위 회색 글씨(ctx)를 보여 줄 최대 길이 — 서버 프롬프트는 20자 이내로 쓰라고 한다 */
+const MAX_CTX_SHOWN = 30;
+/** 대화 영역 맨 위 24px은 투명 → 불투명 (위로 올라간 말풍선이 위 끝에서 잘린 선 없이 자연스럽게 사라진다) */
+const LIST_TOP_FADE = "linear-gradient(to bottom, transparent, #000 24px)";
 const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
 const UNKNOWN_A = "모르겠습니다";
 const EXTRA_DONE_TEXT = "덧붙여 주신 내용도 반영했어요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
@@ -174,6 +182,13 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     return saved.messages;
   });
   const [startedAt] = useState(() => saved?.startedAt ?? new Date().toISOString());
+  /**
+   * 이 번호 앞의 말풍선은 다 보여 준 것 — 그 뒤 어시스턴트 말풍선은 한 글자씩 쓰이며 나온다(차례대로 하나씩).
+   * 돌아온 대화는 이미 본 것이라 다시 쓰지 않는다
+   */
+  const [typedUpTo, setTypedUpTo] = useState(() => saved?.messages.length ?? 0);
+  /** 아직 다 안 쓴 첫 어시스턴트 말풍선 번호 (없으면 -1) — 이것만 지금 쓰고, 그 뒤 것은 차례를 기다린다 */
+  const typingIdx = messages.findIndex((m, i) => i >= typedUpTo && m.role === "ai");
 
   /** AI 연속 실패 횟수 — MAX_LLM_FAILS에 닿으면 이 인터뷰는 규칙 질문으로 이어 간다 (한 번 실패로는 끄지 않는다) */
   const llmFails = useRef(0);
@@ -192,10 +207,9 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   const checkKind = currentKind === "countryRegion" && countryAnswered ? "region" : currentKind;
   // "모름" 버튼은 지금 질문이 "모름"을 받을 때만 보인다
   const showUnknown = !finished && !pending && checkKind !== undefined && checkAnswer(checkKind, UNKNOWN_A).ok;
-  // 추천 칩은 보정된 종류(checkKind) 기준 — 국가를 이미 답했으면 국가 칩을 내지 않는다
-  const chips = quickReplies(checkKind);
+  // 추천 칩: 지금 질문에 AI가 붙여 준 답 후보(대화·자료에 맞게). 고정 목록은 쓰지 않는다
+  const chips = finished ? [] : (questions[idx]?.chips ?? []);
   // 살펴본 항목 수 (박해 질문 포함, 새 상태 없이 qa에서 계산)
-  const progress = useMemo(() => interviewProgress(extracted, qa, facts), [extracted, qa, facts]);
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
   // 단계를 오가도 대화가 남도록 상위에 저장. 다음 질문을 묻는 중인 상태는 저장하지 않는다
@@ -216,6 +230,11 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   // 채팅은 자기 영역 안에서만 스크롤된다. 새 말풍선이 오면 그 영역의 맨 아래로 내린다
   // (effect는 화면이 그려진 뒤 실행되므로 바로 이동한다)
   const listRef = useRef<HTMLDivElement>(null);
+  /** 말풍선이 쓰이며 길어지는 동안 대화창을 맨 아래로 따라 내린다 — 위로 올려 보고 있으면(아래에서 120px 넘게) 그대로 둔다 */
+  const followBottom = useCallback(() => {
+    const el = listRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
+  }, []);
   useEffect(() => {
     const el = listRef.current;
     if (started && el) el.scrollTop = el.scrollHeight;
@@ -242,7 +261,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       abortRef.current = ctrl;
       setPending(true);
       const res = await fetchNextQuestion(
-        buildInterviewRequest(history, extracted?.issues ?? [], masks, known, askMissing(known, history)),
+        buildInterviewRequest(history, extracted?.issues ?? [], masks, known, askMissing(known, history), docNotesOf(extracted)),
         ctrl.signal,
       );
       if (ctrl.signal.aborted) return;
@@ -256,10 +275,12 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
         else if (!questions.some((q) => isNearlySame(q.q, res.question)))
           nextQ = {
             q: res.question,
-            ctx: res.ctx || undefined,
+            // 질문 위 회색 글씨는 짧을 때만 — 길면 말이 많아 보여 뺀다(confirm은 쟁점 문구라 그대로)
+            ctx: res.ctx && (res.kind === "confirm" || res.ctx.length <= MAX_CTX_SHOWN) ? res.ctx : undefined,
             kind: res.kind,
             // confirm이면 서버가 ctx에 확인할 쟁점을 담는다 (확정 화면의 쟁점 정리에 쓴다)
             issue: res.kind === "confirm" ? res.ctx || res.question : undefined,
+            chips: res.suggestions,
           };
       }
     }
@@ -306,6 +327,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
   function send(answer: string, clear = true) {
     const a = answer.trim();
     if (!a || pending) return;
+    // 쓰이던 말풍선이 있으면 마저 다 보여 준 것으로 친다(답한 뒤 다시 쓰이지 않게)
+    setTypedUpTo((t) => Math.max(t, messages.length));
 
     // 질문을 다 마친 뒤에도 추가로 적을 수 있다
     // 질문을 마친 뒤에도 덧붙이거나 정정할 수 있다 — AI에 보내 정리(facts)를 다시 하게 한다
@@ -368,6 +391,7 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       title={null}
       maxWidth={760}
       fillViewport
+      dockOverlay
       arrowFooter
       backPosition="footer"
       footer={
@@ -381,8 +405,9 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
       dock={
         <>
           {showUnknown && (
-            // 입력칸과 같은 모서리(14px). 추천 칩 뒤에 "모르겠습니다"를 두고, 그것만 파란 그라데이션이 흐른다(.unknown-shine)
-            <div className="mb-2 flex flex-wrap justify-center gap-2">
+            // 입력칸과 같은 모서리(14px). 추천 칩 뒤에 "모르겠습니다"를 두고, 그것만 빛이 테두리를 따라 돈다(.unknown-shine)
+            // 입력창과 16px 띄운다 — 버튼과 입력창이 붙어 보이지 않으면서 한 묶음으로 읽히게
+            <div className="mb-4 flex flex-wrap justify-center gap-2">
               {chips.map((c) => (
                 <button
                   key={c}
@@ -423,7 +448,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
     >
       {!started ? (
         // 히어로는 스크롤 영역 밖에 둔다 → 구슬의 빛·움직임이 잘리지 않는다
-        <div className="flex min-h-0 flex-1 flex-col overflow-visible pt-4">
+        // 입력창 줄이 떠 있으니 그 높이만큼 아래를 비워, 첫 화면 내용이 입력창에 가리지 않게
+        <div className="flex min-h-0 flex-1 flex-col overflow-visible pb-[var(--dock-h,0px)] pt-4">
           {/* 히어로: AI 페르소나 오브가 먼저 말을 건다 */}
             <div className="flex flex-1 flex-col items-center justify-center text-center">
               <PersonaOrb size={132} />
@@ -435,12 +461,8 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
               </h2>
               <p className="mt-3 text-[0.8rem] text-gray-400 [word-break:keep-all]">{NO_PII_NOTICE}</p>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
-              {/* 첫 질문을 AI가 만드는 동안에는 "준비 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
-              <div
-                key={messages[0]?.text ?? "pending"}
-                className="msg-in mt-7 flex w-full flex-col items-start text-left"
-                role={messages[0] ? undefined : "status"}
-              >
+              {/* 첫 질문을 AI가 만드는 동안에는 점 세 개가 튀는 "생각 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
+              <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex w-full flex-col items-start text-left">
                 {messages[0]?.ctx && <span className="mb-1 pl-1 text-[0.76rem] text-gray-400">{messages[0].ctx}</span>}
                 <div
                   className={[
@@ -448,7 +470,15 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                     messages[0] ? "text-gray-800" : "text-gray-500",
                   ].join(" ")}
                 >
-                  {messages[0]?.text ?? "첫 질문을 준비하고 있어요…"}
+                  {messages[0] ? (
+                    typingIdx === 0 ? (
+                      <TypingText text={messages[0].text} onDone={() => setTypedUpTo(1)} />
+                    ) : (
+                      messages[0].text
+                    )
+                  ) : (
+                    <ThinkingDots label="첫 질문을 준비하고 있어요" />
+                  )}
                 </div>
               </div>
               <style jsx>{`
@@ -467,24 +497,32 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
             </div>
         </div>
       ) : (
-        /* 대화 모드 (웹 메신저 스타일): "대화 시작"은 위에 고정, 말풍선만 이 영역 안에서 스크롤 */
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex flex-none flex-col items-center gap-0.5 pb-2 text-center">
-            <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
-            <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
-            <span className="mt-0.5 text-[0.72rem] text-gray-400">{NO_PII_NOTICE}</span>
-            <span className="mt-1 text-[0.76rem] font-medium text-brand-blue" aria-live="polite">
-              {progress.total}개 항목 중 {progress.n}개 살펴봤어요
-            </span>
-          </div>
+        /* 대화 모드 (웹 메신저 스타일): "대화 시작"·안내와 말풍선이 함께 스크롤된다 */
+        <div className="relative flex min-h-0 flex-1 flex-col">
           {/* 스크롤 영역을 좌우로 64px씩 넓히고(-mx-16) 같은 만큼 안쪽 여백(px-16)을 줘서, 말풍선 위치는 그대로 두고
               아바타 구슬의 빛(아래 22px·흐림 55px)과 떠다니는 움직임(최대 11px)이 영역 안에 들어오게 한다 */}
           {/* 스크롤바는 숨긴다(메신저처럼) — 휠·터치·키보드 스크롤은 그대로. 새 말풍선이 오면 맨 아래로 내려간다 */}
-          <div ref={listRef} className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-20 pt-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* 대화 영역은 화면 맨 아래까지 이어지고, 입력창 줄(dockOverlay)이 그 위에 떠 있다 — 위로 올려 볼 때 말풍선이
+              입력창 뒤로 흘러가며 반투명·흐림 너머로 비친다(메신저 앱처럼). 아래 여백 = 입력창 줄 높이(--dock-h) + 24px라서
+              맨 아래에서는 마지막 말풍선이 입력창에 가리지 않는다 */}
+          <div
+            ref={listRef}
+            className="-mx-16 min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-16 pb-[calc(var(--dock-h,0px)+1.5rem)] pt-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            // 영역 맨 위에 닿는 말풍선은 24px에 걸쳐 서서히 사라진다(잘린 선이 보이지 않게)
+            style={{ maskImage: LIST_TOP_FADE, WebkitMaskImage: LIST_TOP_FADE }}
+          >
+              {/* 대화 맨 앞: "대화 시작"·시간·안내 — 말풍선과 함께 스크롤된다 */}
+              <div className="mb-2 flex flex-col items-center gap-0.5 text-center">
+                <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
+                <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
+                <span className="mt-0.5 text-[0.72rem] text-gray-400">{NO_PII_NOTICE}</span>
+              </div>
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
                 const firstOfGroup = !prev || prev.role !== m.role;
                 if (m.role === "ai") {
+                  // 앞 말풍선이 아직 쓰이는 중이면 차례를 기다린다
+                  if (typingIdx >= 0 && i > typingIdx) return null;
                   return (
                     <div key={i} className={["flex items-start gap-2.5", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
                       <div className="w-8 flex-none pt-0.5">{firstOfGroup && <PersonaOrb size={32} />}</div>
@@ -494,7 +532,11 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                         )}
                         {m.ctx && <p className="mb-1 pl-1 text-[0.74rem] text-gray-400">{m.ctx}</p>}
                         <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-800 [word-break:keep-all]">
-                          {m.text}
+                          {i === typingIdx ? (
+                            <TypingText text={m.text} onTick={followBottom} onDone={() => setTypedUpTo(i + 1)} />
+                          ) : (
+                            m.text
+                          )}
                         </div>
                       </div>
                     </div>
@@ -502,19 +544,21 @@ export default function InterviewStep({ extracted, masks, saved, onSave, onFinis
                 }
                 return (
                   <div key={i} className={["flex justify-end", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
-                    <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-brand-blue px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
+                    {/* 여러 줄로 쓴 답변은 줄바꿈 그대로 보여 준다(whitespace-pre-wrap) */}
+                    <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-brand-blue px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
                       {m.text}
                     </div>
                   </div>
                 );
               })}
               {pending && (
-                <div className="mt-3 flex items-start gap-2.5" role="status">
+                // 어시스턴트가 생각하는 중: 점 세 개가 차례로 튄다
+                <div className="mt-3 flex items-start gap-2.5">
                   <div className="w-8 flex-none pt-0.5">
                     <PersonaOrb size={32} />
                   </div>
-                  <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-500">
-                    다음 질문을 고르고 있어요…
+                  <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed">
+                    <ThinkingDots label="다음 질문을 고르고 있어요" />
                   </div>
                 </div>
               )}

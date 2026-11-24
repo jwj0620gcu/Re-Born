@@ -447,11 +447,8 @@ export default function PdfMaskPreview({
       const nth = spotNth(term, pageTexts, pi, at);
       return nth === null ? [] : [{ term, nth }];
     });
-  /** 쪽 pi의 글자 범위들 → 그 자리 가리기 */
-  const pickSpots = (pi: number, runs: [number, number][]) => {
-    const spots = spotsOf(pi, runs);
-    if (spots.length) onPickSpots?.(spots);
-  };
+  /** 쪽 pi의 글자 범위들 → 그 자리 가리기. 고른 글자가 없어도 알린다(빈 배열) — 화면이 "못 찾았어요"를 보여 준다 */
+  const pickSpots = (pi: number, runs: [number, number][]) => onPickSpots?.(spotsOf(pi, runs));
 
   if (loading) {
     return (
@@ -673,7 +670,7 @@ export default function PdfMaskPreview({
 
                 {/* 글자 PDF 쪽: 끌어 그린 상자 속 글자를 그 자리만 가린다. 상자는 남기지 않고, 추가된 마스킹이 위 오버레이로 검게 보인다 */}
                 {!pg.scan && done && onPickSpots && (
-                  <DragLayer onBox={(b) => pickSpots(pageIdx, boxedRuns(pg.items, pg.text, b))}>
+                  <DragLayer onBox={(b) => pickSpots(pageIdx, boxedRuns(pg.items, pg.text, b, "x"))}>
                     {(draft) =>
                       draft && (
                         <span

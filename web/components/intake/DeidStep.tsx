@@ -6,7 +6,7 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import { SOFT_BTN } from "@/components/ui/outlineButton";
 import ScanMaskPreview from "./ScanMaskPreview";
 import PdfMaskPreview, { type ScanBox, type ScanBoxes } from "./PdfMaskPreview";
-import { applyMasks, makeManualMasks, makeSpotMask, undoEdit, type ManualEdit, type Mask } from "@/lib/deid";
+import { applyMasks, makeManualMasks, makeSpotMask, removeMask, undoEdit, type ManualEdit, type Mask } from "@/lib/deid";
 import type { FileOcr } from "@/lib/ocr";
 
 interface DeidStepProps {
@@ -27,6 +27,8 @@ interface DeidStepProps {
 /** ② 브라우저 내 비식별화 확인. 전송 전 사용자가 결과를 보고 추가로 가릴 수 있다. */
 const NO_FILES: File[] = [];
 const NO_OCR = new Map<File, FileOcr>();
+/** × 눌렀을 때 항목이 미끄러지며 사라지는 시간(ms) — 아래 .mask-leave 애니메이션과 같게 */
+const LEAVE_MS = 320;
 
 export default function DeidStep({
   rawText,
@@ -42,6 +44,8 @@ export default function DeidStep({
 }: DeidStepProps) {
   const [term, setTerm] = useState("");
   const [notFound, setNotFound] = useState<string | null>(null);
+  /** 미리보기에서 마우스로 고른 자리에 가릴 글자가 없었는지 */
+  const [pickMissed, setPickMissed] = useState(false);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   /** 직접 가린 것 되돌리기(Ctrl/Cmd+Z) 기록 — 이 화면을 떠나면 사라진다 */
   const [history, setHistory] = useState<ManualEdit[]>([]);
@@ -68,8 +72,10 @@ export default function DeidStep({
     return map;
   }, [masks]);
 
+  /** 체크 원을 눌러 가리기 해제 ↔ 다시 가리기. 다시 가리면 바로 파란 체크로 보인다 */
   function toggle(id: string) {
     setMasks(masks.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m)));
+    setRevealed((prev) => new Set(prev).add(id));
   }
   /** 입력 칸: 문서 전체에서 그 글자를 가린다 */
   function addManual() {
@@ -94,6 +100,13 @@ export default function DeidStep({
     // 직접 추가한 항목은 바로 체크 표시
     setRevealed((prev) => new Set([...prev, ...found.map((m) => m.id)]));
     setNotFound(null);
+    setPickMissed(false);
+  }
+  /** 미리보기에서 마우스로 고른 자리: 그 한 곳만 가린다. 가릴 글자를 못 찾으면 조용히 넘기지 않고 알린다 */
+  function pickSpots(spots: { term: string; nth: number }[]) {
+    const found = spotMasks(spots);
+    if (found.length) addMasks(found);
+    else setPickMissed(true);
   }
   const spotMasks = (spots: { term: string; nth: number }[]) => spots.flatMap((p) => makeSpotMask(p.term, p.nth, rawText) ?? []);
   /** 스캔 쪽에 그린 상자: 상자를 남기고, 상자 아래 OCR 낱말은 그 자리 한 곳만 가린다. 되돌리기·×는 상자와 그 마스킹을 같이 지운다 */
@@ -109,6 +122,32 @@ export default function DeidStep({
     setRevealed((prev) => new Set([...prev, ...found.map((m) => m.id)]));
     setHistory((h) => [...h, { file, pageNo, box }]);
   }
+  /** 목록의 ×: 항목을 목록에서 지운다 (스캔 쪽 상자에 연결된 것이면 상자도 같이) */
+  function remove(id: string) {
+    const out = removeMask(id, masks, scanBoxes ?? new Map());
+    setMasks(out.masks);
+    if (out.boxes !== scanBoxes) setScanBoxes?.(out.boxes);
+  }
+  /** 사라지는 중인 항목 — 오른쪽으로 미끄러지며 사라진 뒤(LEAVE_MS) 실제로 지운다 */
+  const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  function removeWithSlide(id: string) {
+    if (leaving.has(id)) return;
+    // 움직임 줄이기 설정이면 바로 지운다
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return remove(id);
+    setLeaving((prev) => new Set(prev).add(id));
+  }
+  // 애니메이션이 끝나면 지운다 — 최신 masks로 지우도록 effect에서 한다(그사이 다른 항목이 바뀌어도 덮어쓰지 않게)
+  useEffect(() => {
+    if (!leaving.size) return;
+    const t = setTimeout(() => {
+      let out = { masks, boxes: scanBoxes ?? new Map<File, Record<number, ScanBox[]>>() };
+      for (const id of leaving) out = removeMask(id, out.masks, out.boxes);
+      setLeaving(new Set());
+      setMasks(out.masks);
+      if (out.boxes !== scanBoxes) setScanBoxes?.(out.boxes);
+    }, LEAVE_MS);
+    return () => clearTimeout(t);
+  }, [leaving, masks, scanBoxes, setMasks, setScanBoxes]);
   function removeBox(file: File, pageNo: number, box: ScanBox) {
     const out = undoEdit({ file, pageNo, box }, masks, scanBoxes ?? new Map());
     if (out.masks !== masks) setMasks(out.masks);
@@ -157,12 +196,17 @@ export default function DeidStep({
         {/* 왼쪽: 마스킹 항목 */}
         <div className="flex flex-col gap-3">
           {ocrScan && (
-            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800">
-              스캔 문서·사진은 글자를 자동으로 읽었어요. 읽기가 틀리면 개인정보가 가려지지 않을 수 있으니, 쪽 이미지를 보며 빠진 곳을 끌어서 가려 주세요.
+            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800 [word-break:keep-all]">
+              {/* 뜻이 끊기지 않게 문장·구절 끝에서 줄을 바꾼다 */}
+              스캔 문서·사진은 글자를 자동으로 읽었어요.
+              <br />
+              읽기가 틀리면 개인정보가 가려지지 않을 수 있으니,
+              <br />
+              쪽 이미지를 보며 빠진 곳을 끌어서 가려 주세요.
             </p>
           )}
           {plainScan && (
-            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800">
+            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800 [word-break:keep-all]">
               글자를 읽을 수 없는 스캔 문서예요. 쪽 이미지에서 개인정보를 끌어서 가려 주세요. 스캔 문서 내용은 분석되지 않으니, 다음 인터뷰에서 질문에 답하며 알려 주세요.
               {!scanOnly && " 함께 올린 글자 문서(PDF·HWP·HWPX·DOCX)만 분석해요."}
             </p>
@@ -190,8 +234,14 @@ export default function DeidStep({
             </button>
           </div>
           {notFound && (
-            <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500">
+            <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500 [word-break:keep-all]">
               문서에서 ‘{notFound}’을(를) 찾지 못했어요. 문서에 적힌 그대로 입력하거나, 가릴 값 앞의 항목 이름(예: 생년월일)을 입력해 보세요.
+            </p>
+          )}
+
+          {pickMissed && (
+            <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500 [word-break:keep-all]">
+              마우스로 고른 자리에서 가릴 글자를 찾지 못했어요. 가릴 글자를 덮도록 조금 더 넓게 그려 보세요.
             </p>
           )}
 
@@ -209,8 +259,10 @@ export default function DeidStep({
                   <li
                     key={m.id}
                     className={[
-                      "group flex items-center gap-3 rounded-2xl border bg-white px-5 py-4 transition-colors duration-200",
+                      // 오른쪽 여백을 넓혀 체크 원과 오른쪽 위 ×가 겹치지 않게 (×가 없을 때도 같은 여백 — 체크를 풀 때 원이 움직이지 않게)
+                      "group relative flex items-center gap-3 rounded-2xl border bg-white py-4 pl-5 pr-9 transition-colors duration-200",
                       checked ? "border-secondary-200" : m.enabled ? "border-gray-200" : "border-gray-100 opacity-70",
+                      leaving.has(m.id) ? "mask-leave pointer-events-none" : "",
                     ].join(" ")}
                   >
                     {/* 라벨 (왼쪽) */}
@@ -224,37 +276,44 @@ export default function DeidStep({
                       {m.count > 1 && <span className="ml-1.5 text-[0.76rem] font-medium text-gray-400">· {m.count}곳</span>}
                     </span>
 
-                    {/* 유지/해제 (은은하게) */}
+                    {/* 오른쪽 위 ×: 가리기를 해제한 항목만 목록에서 지울 수 있다 (평소 회색, 마우스를 올리면 빨간색).
+                        가려진 항목에는 두지 않는다 — 지우려면 먼저 체크를 풀어야 해서 실수로 지우는 일이 없다 */}
+                    {!m.enabled && (
+                    <button
+                      type="button"
+                      onClick={() => removeWithSlide(m.id)}
+                      aria-label={`${labelById[m.id]} 목록에서 지우기`}
+                      title="목록에서 지우기"
+                      className="absolute right-2 top-1.5 flex size-5 cursor-pointer items-center justify-center rounded-full text-gray-400 transition-colors hover:text-red-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-500"
+                    >
+                      <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
+                        <path d="M6 6l12 12M18 6 6 18" />
+                      </svg>
+                    </button>
+                    )}
+
+                    {/* 체크 원 (오른쪽) — 누르면 가리기 해제, 다시 누르면 다시 가리기 */}
                     <button
                       type="button"
                       onClick={() => toggle(m.id)}
+                      aria-pressed={m.enabled}
+                      aria-label={`${labelById[m.id]} ${m.enabled ? "가리기 해제" : "다시 가리기"}`}
+                      title={m.enabled ? "누르면 가리기 해제" : "누르면 다시 가리기"}
                       className={[
-                        "flex-none cursor-pointer text-[0.78rem] font-medium transition-colors",
-                        m.enabled
-                          ? "text-red-400 hover:text-red-600"
-                          : "text-brand-blue hover:text-secondary-700",
-                      ].join(" ")}
-                    >
-                      {m.enabled ? "가리기 해제" : "다시 가리기"}
-                    </button>
-
-                    {/* 체크 원 (오른쪽) */}
-                    <span
-                      className={[
-                        "flex size-7 flex-none items-center justify-center rounded-full transition-colors",
+                        "flex size-7 flex-none cursor-pointer items-center justify-center rounded-full transition-[colors,transform] hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue",
                         checked
                           ? "mask-pop bg-brand-blue text-white shadow-[0_4px_12px_-3px_rgb(37_99_235/0.6)]"
                           : m.enabled
                             ? "border-2 border-gray-200"
-                            : "bg-gray-200",
+                            : "bg-gray-200 hover:bg-gray-300",
                       ].join(" ")}
                     >
                       {checked && (
-                        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
+                        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                           <path d="m20 6-11 11-5-5" />
                         </svg>
                       )}
-                    </span>
+                    </button>
                   </li>
                 );
               })}
@@ -276,8 +335,8 @@ export default function DeidStep({
               onRunStart={onRunStart}
               onReveal={onReveal}
               onDone={onDone}
-              // 미리보기에서 고른 자리는 그 한 곳만 — rawText에서 못 찾으면 조용히 무시
-              onPickSpots={(spots) => addMasks(spotMasks(spots))}
+              // 미리보기에서 고른 자리는 그 한 곳만 — 못 찾으면 목록 위에 알린다
+              onPickSpots={pickSpots}
               onBoxAdd={addBox}
               onBoxRemove={removeBox}
             />
@@ -302,6 +361,41 @@ export default function DeidStep({
           100% {
             transform: scale(1);
             opacity: 1;
+          }
+        }
+        /* × 눌렀을 때: 오른쪽으로 미끄러지며 흐려진 뒤, 높이를 접어 아래 항목이 부드럽게 올라온다 (목록 간격 12px도 같이 접는다) */
+        .mask-leave {
+          overflow: hidden;
+          animation: maskLeave ${LEAVE_MS}ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        }
+        @keyframes maskLeave {
+          /* 앞 절반은 높이를 그대로 두고 미끄러지기만, 뒤 절반에 높이를 접는다 (py-4 = 16px, 테두리 1px) */
+          0% {
+            transform: translateX(0);
+            opacity: 1;
+            max-height: 120px;
+            padding-top: 16px;
+            padding-bottom: 16px;
+            border-width: 1px;
+            margin-bottom: 0;
+          }
+          55% {
+            transform: translateX(48px);
+            opacity: 0;
+            max-height: 120px;
+            padding-top: 16px;
+            padding-bottom: 16px;
+            border-width: 1px;
+            margin-bottom: 0;
+          }
+          100% {
+            transform: translateX(48px);
+            opacity: 0;
+            max-height: 0;
+            padding-top: 0;
+            padding-bottom: 0;
+            border-width: 0;
+            margin-bottom: -12px;
           }
         }
         @media (prefers-reduced-motion: reduce) {
