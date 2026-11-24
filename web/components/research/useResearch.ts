@@ -4,6 +4,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import { RESEARCH_ENDPOINT, parseNdjsonChunk } from "@/lib/research/researchApi";
 import { collectOriginalChunk, type PartialOriginal } from "@/lib/research/originalChunks";
 import type { DocRow, EvidenceCard, IssueSupport, ResearchEvent, ResearchInput, Stage } from "@/lib/research/types";
+import { authFetch } from "@/lib/access/client";
 
 export type StageStatus = "wait" | "run" | "done";
 
@@ -101,7 +102,7 @@ export function useResearch(input: ResearchInput | null) {
     dispatch({ type: "start" });
     let res: Response;
     try {
-      res = await fetch(RESEARCH_ENDPOINT, {
+      res = await authFetch(RESEARCH_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
