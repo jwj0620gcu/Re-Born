@@ -212,3 +212,19 @@ it("ecoi.net의 본문에서만 발췌하고 문서 소개·메뉴는 제외한�
   const result = await extractParagraphs(html, "html", undefined, undefined, source);
   expect(result.paragraphs.map(p => p.text)).toEqual([body]);
 });
+
+it("검색 주소 대조를 통과하지 못한 EUAA PDF도 확인하고 Q54의 같은 게재본으로 대체한다", async () => {
+  const filename = "2024_08_EUAA_COI_Query_Response_Q54_Iran_Situation_of_Christian_Returnees.pdf";
+  const official = "https://coi.euaa.europa.eu/administration/easo/PLib/" + filename;
+  const copy = "https://www.ecoi.net/en/file/local/2113439/" + filename;
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ reason: "connection_failed" }, { status: 422 }))
+    .mockResolvedValueOnce(pdf(copy));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  expect(await collect("https://coi.euaa.europa.eu/other/public.pdf", false)).toMatchObject({ ok: false });
+  expect(await collect(official + "?tracking=1", false)).toMatchObject({
+    ok: true, finalUrl: copy, publicCopy: true, sha256: sha256(bytes),
+  });
+  expect(request.mock.calls.map(([, opts]) => JSON.parse(String(opts?.body)).url)).toEqual([official, copy]);
+});

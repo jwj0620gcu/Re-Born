@@ -20,6 +20,7 @@ import {
   dedupeAcrossDocs,
   judgeDocument as judgeDefault,
   rankParagraphs as rankDefault,
+  repairAnnotations as repairAnnotationsDefault,
   selectionBatches,
   verifyMeta,
   type IssueQuery,
@@ -35,6 +36,7 @@ export interface PipelineDeps {
   embed: typeof embedDefault;
   rank: typeof rankDefault;
   judge: typeof judgeDefault;
+  repairAnnotations?: typeof repairAnnotationsDefault;
 }
 
 export const defaultDeps: PipelineDeps = {
@@ -44,6 +46,7 @@ export const defaultDeps: PipelineDeps = {
   embed: embedDefault,
   rank: rankDefault,
   judge: judgeDefault,
+  repairAnnotations: repairAnnotationsDefault,
 };
 
 export interface PipelineOptions {
@@ -364,9 +367,22 @@ async function runInner(
         }
         if (token.abandoned || stopSignal.aborted) return;
       }
+      const start = allCards.length;
       for (const card of cards) {
         allCards.push(card);
         emit({ type: "card", card });
+      }
+      if (deps.repairAnnotations && cards.some(card => card.annotationReview)) {
+        const repaired = await deps.repairAnnotations(documentCfg, cards, batchIssues, doc.publicCopy).catch(() => []);
+        if (token.abandoned || documentCfg.signal?.aborted) return;
+        const byId = new Map(repaired.map(card => [card.id, card]));
+        cards.forEach((card, index) => {
+          const update = byId.get(card.id);
+          if (!update) return;
+          allCards[start + index] = update;
+          const { id, sha256, translation, relevance, limits, purpose, annotationReview } = update;
+          emit({ type: "card_annotations", id, sha256, annotations: { translation, relevance, limits, purpose, annotationReview } });
+        });
       }
     });
     if (token.abandoned) return false;

@@ -96,8 +96,9 @@ export interface EvidenceCard {
   paraIds: number[];
   /** 원문 문단 — 수집본에서 잘라낸 텍스트 */
   original: { paraId: number; page: number | null; pageEnd: number | null; text: string; fragment: boolean }[];
-  /** 문단별 국문 번역(기계 초벌). original과 길이가 같다 */
+  /** 문단별 국문 번역(기계 초벌). 검증 전에는 빈 배열이다. */
   translation: string[];
+  annotationReview?: { translation: boolean; notes: boolean };
   /** 표시 전용. 원문과 번역을 바꾸지 않고 문장 범위만 지정한다. */
   highlight?: { paraId: number; original: TextRange; translation: TextRange };
   relevance: string;
@@ -159,6 +160,7 @@ export type ResearchEvent =
   | { type: "plan"; issueId: string; caseTypes: string[]; queries: string[]; editions: string[] }
   | { type: "doc"; row: DocRow }
   | { type: "card"; card: EvidenceCard }
+  | { type: "card_annotations"; id: string; sha256: string; annotations: Pick<EvidenceCard, "translation" | "relevance" | "limits" | "purpose" | "annotationReview"> }
   | { type: "support"; support: IssueSupport[] }
   | { type: "log"; message: string }
   | { type: "error"; code: string; message: string }

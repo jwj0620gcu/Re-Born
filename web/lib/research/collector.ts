@@ -45,13 +45,15 @@ function collectionRoute(url: string, verified: boolean) {
   const candidate = host ? new URL(clean) : undefined;
   // A search can return the shorter published document URL before its canonical redirect.
   const repositoryDocument = candidate && repositoryDocumentPaths.get(candidate.hostname)?.test(candidate.pathname);
+  const officialReport = host === "coi.euaa.europa.eu" &&
+    /^\/administration\/easo\/PLib\/[^/]+\.pdf$/i.test(candidate?.pathname ?? "");
   const registered = !!host && allowed.has(host);
   const target = verified && registered ? url.split("#", 1)[0] : clean;
   const scopedCopy = host ? scopedOfficialCopyFor(new URL(url)) : undefined;
   const copy = scopedCopy?.url ?? (host ? copies.get(target) ?? copies.get(clean) : undefined);
   const targets: string[] = [];
-  if (registered || (candidate && (verified || repositoryDocument) && canCheckPublicHost(candidate) && !isBlocked(clean))) targets.push(target);
-  if (copy && (allowed.has(hostname(copy) ?? "") || (scopedCopy && canCheckPublicHost(new URL(copy))))) targets.push(copy);
+  if (registered || (candidate && (verified || repositoryDocument || officialReport) && canCheckPublicHost(candidate) && !isBlocked(clean))) targets.push(target);
+  if (copy && hostname(copy) && canCheckPublicHost(new URL(copy))) targets.push(copy);
   if (scopedCopy && host === "www.refworld.org") targets.reverse();
   return { target, targets, scopedCopy };
 }
