@@ -180,7 +180,7 @@ describe("비식별 정규식 보강", () => {
 
 describe("maskDoneText", () => {
   it("가린 개수를 넣고 확인을 요청한다", () => {
-    expect(maskDoneText(3)).toBe("자동으로 3곳을 가렸어요. 빠진 곳이 없는지 확인해 주세요.");
+    expect(maskDoneText(3)).toBe("3곳을 가렸어요. 빠진 곳이 없는지 확인해 주세요.");
   });
   it("0건이면 문서 확인을 요청한다", () => {
     expect(maskDoneText(0)).toBe("자동으로 찾은 항목이 없어요. 문서를 확인해 주세요.");

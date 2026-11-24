@@ -431,10 +431,17 @@ export default function PdfMaskPreview({
   const pageMaskIds = useMemo(() => pageRanges.map((p) => p.map((r) => r[0]?.id ?? null)), [pageRanges]);
   // "N곳" = 미리보기에서 가린 활성 마스킹 수(박스 조각 수가 아님) — 목록의 활성 항목 수와 맞춘다
   // 글자 문서 쪽까지 합쳐 전체 문서 기준으로 센다
-  const maskCount = useMemo(
-    () => new Set(pages.flatMap((pg, pi) => (pg.textDoc ? textMaskIds(pg.text, localMasks[pi]) : pageMaskIds[pi]).filter(Boolean))).size,
-    [pages, pageMaskIds, localMasks],
-  );
+  const maskCount = useMemo(() => {
+    const ids = new Set(pages.flatMap((pg, pi) => (pg.textDoc ? textMaskIds(pg.text, localMasks[pi]) : pageMaskIds[pi]).filter(Boolean)));
+    // 스캔 쪽의 직접 마스킹은 검은 칸 대신 사용자가 그린 상자로 덮여 위에서 빠진다 — 따로 센다
+    pages.forEach((pg, pi) => {
+      if (pg.scan) for (const m of localMasks[pi]) if (m.type === "직접" && m.enabled) ids.add(m.id);
+    });
+    // OCR 글자가 없어 마스킹 없이 그린 상자(도장·손글씨 등)도 가린 곳이다
+    let bare = 0;
+    for (const byPage of boxes.values()) for (const list of Object.values(byPage)) bare += list.filter((b) => !b.maskIds?.length).length;
+    return ids.size + bare;
+  }, [pages, pageMaskIds, localMasks, boxes]);
   // 지금 보는 글자 문서 쪽의 줄 조각 — applyMasks와 같은 범위, 글자 조각은 쪽 텍스트 위치(at)를 단다
   const textLines = useMemo(() => {
     const pg = pages[pageIdx];
@@ -479,7 +486,7 @@ export default function PdfMaskPreview({
                 <path d="m20 6-11 11-5-5" />
               </svg>
             </span>
-            {pages.some((pg) => !pg.scan || pg.text) ? maskDoneText(maskCount) : "쪽 이미지에서 개인정보를 끌어서 가려 주세요."}
+            {pages.some((pg) => !pg.scan || pg.text) || maskCount > 0 ? maskDoneText(maskCount) : "쪽 이미지에서 개인정보를 끌어서 가려 주세요."}
           </p>
         ) : (
           <p className="inline-flex items-center gap-2 text-[1.1rem] font-extrabold tracking-[-0.02em] text-[#415178]">
@@ -488,7 +495,7 @@ export default function PdfMaskPreview({
           </p>
         )}
         {/* 처음 쓰는 사람도 알 수 있게: 놓친 곳은 미리보기에서 직접 끌어 가린다 (스캔 쪽만 있으면 위 제목이 이미 그렇게 안내한다) */}
-        {done && pages.some((pg) => !pg.scan || pg.text) && (
+        {done && (pages.some((pg) => !pg.scan || pg.text) || maskCount > 0) && (
           <p className="mt-1 pl-8 text-[0.8rem] text-gray-500 [word-break:keep-all]">
             빠진 곳이 있으면 아래 문서에서 마우스로 끌어 바로 가릴 수 있어요.
           </p>
