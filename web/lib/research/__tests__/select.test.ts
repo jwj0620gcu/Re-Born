@@ -311,7 +311,9 @@ it("긴 보고서에는 첫 검토에서 보지 않은 다음 순위 문단만 �
   const doc = { ...DOC, pages: 86, paragraphs: Array.from({ length: 70 }, (_, i) => para(i + 1, `본문 문단 ${i + 1}`)) };
   const issue = { issueId: "1", englishIssue: "arbitrary detention" };
   const ranked = Array.from({ length: 60 }, (_, i) => ({ paraId: i + 8, score: 0.99 - i * 0.01 }));
-  const seen = new Set(shownSet(doc, new Map([[issue.issueId, ranked]])));
+  const [first] = selectionBatches(doc, new Map([[issue.issueId, ranked]]), [issue]);
+  expect(first.shown).toContain(23);
+  const seen = new Set(first.shown);
   const next = expandedSelectionBatch(doc, ranked, issue, seen)!;
   expect(next.issues).toEqual([issue]);
   expect(next.shown).toContain(25);

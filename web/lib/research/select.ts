@@ -19,6 +19,8 @@ import type { Assessment, CollectedDoc, DocMeta, EvidenceCard, Paragraph, TextRa
 const MIN_RANK_CHARS = 60;
 const MAX_RANK_PARAS = 4000;
 const TOP_PER_ISSUE = 12;
+const LONG_REPORT_PAGES = 40;
+const LONG_REPORT_TOP_PER_ISSUE = 16;
 const CONTEXT_PER_ISSUE = 8;
 const MAX_SHOWN = 60;
 const HEAD_PARAS = 6;
@@ -92,11 +94,12 @@ export function selectionBatches(
   ranked: Parameters<typeof shownSet>[1],
   issues: readonly IssueQuery[],
 ): { shown: number[]; issues: readonly IssueQuery[] }[] {
-  const combined = shownSet(doc, ranked);
+  const topPerIssue = (doc.pages ?? 0) >= LONG_REPORT_PAGES ? LONG_REPORT_TOP_PER_ISSUE : TOP_PER_ISSUE;
+  const combined = shownSet(doc, ranked, topPerIssue);
   const singleIssueLimit = CONTEXT_BATCH_LIMIT + TOP_PER_ISSUE - CONTEXT_PER_ISSUE;
   if (issues.length <= 1 || combined.length <= singleIssueLimit) return [{ shown: combined, issues }];
   return issues.map((issue) => ({
-    shown: shownSet(doc, new Map([[issue.issueId, ranked.get(issue.issueId) ?? []]])),
+    shown: shownSet(doc, new Map([[issue.issueId, ranked.get(issue.issueId) ?? []]]), topPerIssue),
     issues: [issue],
   }));
 }
@@ -108,7 +111,7 @@ export function expandedSelectionBatch(
   issue: IssueQuery,
   seen: ReadonlySet<number>,
 ): { shown: number[]; issues: IssueQuery[] } | undefined {
-  if ((doc.pages ?? 0) < 40) return;
+  if ((doc.pages ?? 0) < LONG_REPORT_PAGES) return;
   const next = ranked.filter(hit => !seen.has(hit.paraId)).slice(0, TOP_PER_ISSUE);
   if (!next.length) return;
   const existing = new Set(doc.paragraphs.map(para => para.paraId));
