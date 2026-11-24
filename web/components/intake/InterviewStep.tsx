@@ -88,7 +88,6 @@ const EXTRA_Q = "추가로 알려 주신 내용";
 const MAX_CTX_SHOWN = 30;
 /** 대화 영역 맨 위 24px은 투명 → 불투명 (위로 올라간 말풍선이 위 끝에서 잘린 선 없이 자연스럽게 사라진다) */
 const LIST_TOP_FADE = "linear-gradient(to bottom, transparent, #000 24px)";
-const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
 const EXTRA_DONE_TEXT = "덧붙여 주신 내용도 반영했어요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const DONE_TEXT = "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const UNKNOWN_DONE_TEXT =
@@ -452,7 +451,6 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
                 <br />
                 이제 함께 <strong className="font-bold text-brand-blue">쟁점을 좁혀</strong>볼게요.
               </h2>
-              <p className="mt-3 text-[0.8rem] text-gray-400 [word-break:keep-all]">{NO_PII_NOTICE}</p>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
               {/* 첫 질문을 AI가 만드는 동안에는 점 세 개가 튀는 "생각 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
               <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex w-full flex-col items-start text-left">
@@ -504,11 +502,10 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
             // 영역 맨 위에 닿는 말풍선은 24px에 걸쳐 서서히 사라진다(잘린 선이 보이지 않게)
             style={{ maskImage: LIST_TOP_FADE, WebkitMaskImage: LIST_TOP_FADE }}
           >
-              {/* 대화 맨 앞: "대화 시작"·시간·안내 — 말풍선과 함께 스크롤된다 */}
+              {/* 대화 맨 앞: "대화 시작"·시간 — 말풍선과 함께 스크롤된다 */}
               <div className="mb-2 flex flex-col items-center gap-0.5 text-center">
                 <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
                 <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
-                <span className="mt-0.5 text-[0.72rem] text-gray-400">{NO_PII_NOTICE}</span>
               </div>
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
