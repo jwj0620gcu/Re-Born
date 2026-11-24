@@ -1,3 +1,4 @@
+import { HEADLINE_SCRIPT } from "@/lib/headline";
 import "./globals.css";
 import type { Metadata } from "next";
 
@@ -13,7 +14,11 @@ export default function RootLayout({
 }) {
   return (
     <html lang="ko">
-      <body>{children}</body>
+      <body>
+        {children}
+        {/* 첫 화면 제목(시간대 인사말)을 React가 준비되기 전에 바로 채운다 — lib/headline.ts */}
+        <script dangerouslySetInnerHTML={{ __html: HEADLINE_SCRIPT }} />
+      </body>
     </html>
   );
 }

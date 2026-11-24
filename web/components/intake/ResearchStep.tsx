@@ -52,12 +52,14 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   }, [input, state.status, start]);
 
   const running = state.status === "running" || state.status === "idle";
-  const identities = useMemo(() => new Map(state.cards.map(card => [card.id, evidenceIdentity(card)])), [state.cards]);
+  // 쟁점에 답하지 않는 일반 정황(배경) 카드는 검토 대상에서 뺀다 — 문서 목록·카드 수·채택 모두 이 목록을 따른다
+  const cards = useMemo(() => state.cards.filter(card => card.assessment.issue_fit !== "background"), [state.cards]);
+  const identities = useMemo(() => new Map(cards.map(card => [card.id, evidenceIdentity(card)])), [cards]);
   const adoptedIds = useMemo(
     () => new Set([...identities].flatMap(([id, key]) => adopted.has(key) ? [id] : [])),
     [identities, adopted],
   );
-  const selectedByEvidence = new Map(state.cards.filter(card => adoptedIds.has(card.id)).map(card => [identities.get(card.id), card]));
+  const selectedByEvidence = new Map(cards.filter(card => adoptedIds.has(card.id)).map(card => [identities.get(card.id), card]));
   const adoptedCards = [...selectedByEvidence.values()];
   // 제출 서류(갑호증·증거설명서)에는 변호사가 원문에서 확인해 채운 값을 반영한다
   const submissionCards = adoptedCards.map(card => withSubmissionCorrection(card, corrections[card.sha256]));
@@ -66,21 +68,21 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const metadataReady = checkSubmissionMetadata(submissionCards).status === "ready";
   const evidenceByDocument = useMemo(() => {
     const result = new Map<string, Map<string, number>>();
-    for (const card of state.cards) {
+    for (const card of cards) {
       const byIssue = result.get(card.docId) ?? new Map<string, number>();
       byIssue.set(card.issueId, (byIssue.get(card.issueId) ?? 0) + 1);
       result.set(card.docId, byIssue);
     }
     return result;
-  }, [state.cards]);
+  }, [cards]);
   const reviewedIssues = input?.issues.map((item, index) => ({ id: item.id, text: issues[index] ?? item.text })) ?? [];
   const status = running ? "쟁점에 관련된 자료를 찾고 있어요"
     : state.status === "stopped" ? "조사를 중지했어요"
-    : state.error ? (state.cards.length ? "조사를 일부 마쳤어요" : "조사를 마치지 못했어요")
+    : state.error ? (cards.length ? "조사를 일부 마쳤어요" : "조사를 마치지 못했어요")
     : "조사를 마쳤어요";
   const researchSummary = [
     `찾은 문서 ${state.docs.length}건`,
-    `근거 카드 ${state.cards.length}개`,
+    `근거 카드 ${cards.length}개`,
     state.elapsedMs ? `${Math.round(state.elapsedMs / 1000)}초` : null,
   ].filter(Boolean).join(" · ");
 
@@ -186,7 +188,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
               </div>
               <div role="status">
                 <p className="break-keep text-base font-bold leading-relaxed text-gray-900">{status}</p>
-                {(!running || state.docs.length > 0 || state.cards.length > 0) && (
+                {(!running || state.docs.length > 0 || cards.length > 0) && (
                   <p className="mt-1 break-keep text-xs leading-relaxed text-gray-600">{researchSummary}</p>
                 )}
               </div>
@@ -200,7 +202,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           </aside>
 
           <div ref={reviewRef} tabIndex={-1} className="min-w-0 scroll-mt-5 rounded-2xl">
-            <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={state.cards} issues={reviewedIssues}
+            <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={cards} issues={reviewedIssues}
               running={running} source={source} adopted={adoptedIds} adoptedCount={adoptedCards.length}
               onClearSource={() => setSource(null)} onToggle={toggle}
               onExport={() => {exportDialog.current?.showModal(); }} />

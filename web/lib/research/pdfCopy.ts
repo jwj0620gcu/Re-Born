@@ -8,8 +8,7 @@
  * 수집한 HTML은 신뢰하지 않는다:
  *   - 페이지 스크립트를 실행하지 않는다
  *   - 겉모습에 필요한 것(CSS·이미지·글꼴)만, 공인 주소의 http(s) GET으로만 받는다 (fetchDoc과 같은 SSRF 기준)
- * shortcut: Chrome 실행 파일이 필요하다(COI_PDF_CHROME_PATH 또는 설치된 Chrome). 서버리스 배포에서는
- * 별도 Chromium 번들이나 렌더링 서비스로 바꿔야 한다.
+ * 로컬 Chrome을 우선 사용하고 Vercel에서는 변환 함수에 포함한 Chromium을 사용한다.
  */
 import { existsSync } from "node:fs";
 import { lookup } from "node:dns/promises";
@@ -19,6 +18,8 @@ import { isPublicAddress, urlProblem, USER_AGENT } from "./fetchDoc";
 
 export const MAX_HTML_BYTES = 10 * 1024 * 1024;
 const RENDER_TIMEOUT_MS = 25_000;
+/** 겉모습 자료(CSS·이미지·글꼴)를 기다리는 한도 — 넘으면 받던 것을 끊고 그때까지 그려진 대로 인쇄한다 */
+const LOAD_TIMEOUT_MS = 12_000;
 const ASSET_TYPES = new Set(["stylesheet", "image", "font"]);
 const CHROME_PATHS = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -26,6 +27,16 @@ const CHROME_PATHS = [
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
 ];
+
+let bundledChrome: Promise<string> | undefined;
+
+function bundledChromePath(getPath: () => Promise<string>): Promise<string> {
+  bundledChrome ??= getPath().catch((error: unknown) => {
+    bundledChrome = undefined;
+    throw error;
+  });
+  return bundledChrome;
+}
 
 export function chromePath(): string | null {
   const configured = process.env.COI_PDF_CHROME_PATH;
@@ -65,6 +76,13 @@ async function publicHost(host: string, cache: Map<string, boolean>): Promise<bo
   return ok;
 }
 
+/** 한도 안에 끝나지 않거나 실패해도 다음 단계로 넘어간다 */
+async function within(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([work.catch(() => undefined), new Promise(done => { timer = setTimeout(done, ms); })]);
+  clearTimeout(timer);
+}
+
 export type PdfCopyResult =
   | { ok: true; pdf: Uint8Array; pages: number; missing: number[] }
   | { ok: false; reason: "no_browser" | "bad_url" | "render_failed" };
@@ -78,10 +96,21 @@ export async function renderPdfCopy(input: {
   excerpts: readonly string[];
 }): Promise<PdfCopyResult> {
   if (urlProblem(input.url)) return { ok: false, reason: "bad_url" };
-  const executablePath = chromePath();
-  if (!executablePath) return { ok: false, reason: "no_browser" };
+  const localChrome = chromePath();
+  const serverless = !localChrome && process.env.VERCEL === "1" && !process.env.COI_PDF_CHROME_PATH;
+  if (!localChrome && !serverless) return { ok: false, reason: "no_browser" };
   const { default: puppeteer } = await import("puppeteer-core");
-  const browser = await puppeteer.launch({ executablePath, headless: true, args: ["--disable-gpu", "--no-first-run", "--disable-extensions"] });
+  const browser = await (async () => {
+    const chromium = serverless ? (await import("@sparticuz/chromium")).default : null;
+    const executablePath = chromium ? await bundledChromePath(() => chromium.executablePath()) : localChrome ?? undefined;
+    return puppeteer.launch({
+      executablePath,
+      headless: chromium ? "shell" : true,
+      protocolTimeout: 40_000,
+      args: chromium ? chromium.args : ["--disable-gpu", "--no-first-run", "--disable-extensions"],
+    });
+  })().catch(() => null);
+  if (!browser) return { ok: false, reason: "render_failed" };
   try {
     const page = await browser.newPage();
     await page.setUserAgent(USER_AGENT);
@@ -90,6 +119,7 @@ export async function renderPdfCopy(input: {
     await page.setRequestInterception(true);
     const hosts = new Map<string, boolean>();
     let served = false;
+    let loading = true;
     page.on("request", request => {
       void (async () => {
         try {
@@ -100,6 +130,7 @@ export async function renderPdfCopy(input: {
           }
           const target = request.url();
           if (target.startsWith("data:")) return await request.continue();
+          if (!loading) return await request.abort();
           if (request.method() !== "GET" || !ASSET_TYPES.has(request.resourceType()) || urlProblem(target)) return await request.abort();
           if (!(await publicHost(new URL(target).hostname, hosts))) return await request.abort();
           return await request.continue();
@@ -109,13 +140,18 @@ export async function renderPdfCopy(input: {
       })();
     });
     try {
-      await page.goto(input.url, { waitUntil: "networkidle2", timeout: RENDER_TIMEOUT_MS });
+      await page.goto(input.url, { waitUntil: "networkidle2", timeout: LOAD_TIMEOUT_MS });
     } catch {
       // 느린 이미지 등으로 시간이 넘으면 그때까지 그려진 대로 인쇄한다
       if (!served) return { ok: false, reason: "render_failed" };
+      // 답이 오지 않는 요청이 남아 있으면 인쇄가 그 요청(특히 글꼴)을 기다리다 멈춘다 — 받던 것을 끊는다
+      loading = false;
+      const session = await page.createCDPSession();
+      await session.send("Page.stopLoading").catch(() => undefined);
+      await session.detach().catch(() => undefined);
     }
     // 화면 고정 요소(상단 메뉴·쿠키 배너)가 모든 쪽에 겹쳐 찍히지 않게 풀고, 늦게 불러오는 이미지를 바로 불러온다
-    await page.evaluate(() => {
+    await within(page.evaluate(() => {
       for (const element of document.querySelectorAll<HTMLElement>("*")) {
         const position = getComputedStyle(element).position;
         if (position === "fixed" || position === "sticky") element.style.setProperty("position", "static", "important");
@@ -125,11 +161,11 @@ export async function renderPdfCopy(input: {
         const lazy = image.getAttribute("data-src") ?? image.getAttribute("data-lazy-src");
         if (lazy && !image.getAttribute("src")) image.setAttribute("src", lazy);
       }
-    }).catch(() => undefined);
-    await page.evaluate(() => Promise.race([
-      Promise.all([...document.images].map(image => image.complete ? null : new Promise(done => { image.onload = image.onerror = done; }))),
-      new Promise(done => setTimeout(done, 6000)),
-    ])).catch(() => undefined);
+    }), 5000);
+    // 스크립트를 꺼 둔 페이지에서는 페이지 안의 타이머가 돌지 않는다 — 기다리는 한도는 서버 쪽에서 건다
+    await within(page.evaluate(() => Promise.all(
+      [...document.images].map(image => image.complete ? null : new Promise(done => { image.onload = image.onerror = done; })),
+    )), loading ? 6000 : 500);
 
     const stamp = "font-size:7px;color:#666;width:100%;padding:0 12mm;display:flex;justify-content:space-between;gap:8mm;font-family:sans-serif";
     const clip = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0";

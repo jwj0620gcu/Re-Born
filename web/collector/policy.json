@@ -8,20 +8,11 @@
     "www.hrw.org", "hrw.org", "freedomhouse.org", "www.dfat.gov.au",
     "euaa.europa.eu", "www.euaa.europa.eu", "landinfo.no", "www.nyidanmark.dk", "www.crisisgroup.org"
   ],
+  "discoveryOnly": ["amnesty.org", "ecoi.net", "refworld.org", "reliefweb.int"],
+  "sourceApprovals": [
+    {"hostname": "www.amnesty.org", "exactPaths": [], "pathPrefixes": ["/"]}
+  ],
   "publicCopies": {
-    "https://www.unhcr.org/media/guidelines-international-protection-no-1-gender-related-persecution-within-context-article": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.unhcr.org/uk/media/guidelines-international-protection-no-2-membership-particular-social-group-within-context": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.unhcr.org/media/guidelines-international-protection-no-4-internal-flight-or-relocation-alternative-within": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.unhcr.org/media/guidelines-international-protection-no-6-religion-based-refugee-claims-under-article-1a-2": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.unhcr.org/us/media/guidelines-international-protection-no-6-religion-based-refugee-claims-under-article-1a-2": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.unhcr.org/uk/sites/uk/files/legacy-pdf/3f28d5cd4.pdf": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.unhcr.org/wp-content/uploads/sites/34/2017/07/Guidelines-on-International-Protection-No.4.pdf": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.refworld.org/policy/legalguidance/unhcr/2002/31754": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.refworld.org/policy/legalguidance/unhcr/2002/en/31754": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.refworld.org/policy/legalguidance/unhcr/2002/31818": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.refworld.org/policy/legalguidance/unhcr/2002/en/31818": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.refworld.org/policy/legalguidance/unhcr/2004/32412": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
-    "https://www.refworld.org/policy/legalguidance/unhcr/2004/en/32412": "https://digitallibrary.un.org/record/752983/files/4f33c8d92.pdf",
     "https://www.gov.uk/government/publications/afghanistan-country-policy-and-information-notes/country-policy-and-information-note-fear-of-the-taliban-afghanistan-february-2026-accessible": "https://assets.publishing.service.gov.uk/media/69a0669cc497bac082bc7743/AFG_CPIN_Fear_of_the_Taliban.pdf",
     "https://www.gov.uk/government/publications/afghanistan-country-policy-and-information-notes/country-policy-and-information-note-humanitarian-situation-afghanistan-april-2026-accessible": "https://assets.publishing.service.gov.uk/media/69df8d9fa68b527bd9408ecc/AFG_CPIN_Humanitarian_situation.pdf"
   }

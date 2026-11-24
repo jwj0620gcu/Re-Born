@@ -1,15 +1,53 @@
 import policy from "../../collector/policy.json";
 import { detectKind, fetchDocument, readCapped, sha256, stripQuery, urlProblem, type FetchResult } from "./fetchDoc";
 import { CHALLENGE } from "./extract";
+import { isBlocked } from "./sources";
+import { scopedOfficialCopyFor } from "./officialCopies";
 
 const automatic = new Set(policy.automatic);
 const allowed = new Set([...policy.automatic, ...policy.robotsRequired]);
 const copies = new Map(Object.entries(policy.publicCopies));
+const sourceApprovals: readonly { hostname: string; exactPaths: string[]; pathPrefixes: string[] }[] = policy.sourceApprovals;
 
 function hostname(url: string): string | null {
   if (urlProblem(url)) return null;
   const parsed = new URL(url);
   return parsed.protocol === "https:" ? parsed.hostname : null;
+}
+
+function canCheckPublicHost(url: URL) {
+  const host = url.hostname;
+  const approvalPath = !/%(?:25|2e|2f|5c)/i.test(url.pathname);
+  const approved = approvalPath && sourceApprovals.some(grant => host === grant.hostname &&
+    (grant.exactPaths.includes(url.pathname) || grant.pathPrefixes.some(prefix => prefix.endsWith("/") && url.pathname.startsWith(prefix))));
+  return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host) &&
+    (approved || !policy.discoveryOnly.some(domain => host === domain || host.endsWith(`.${domain}`)));
+}
+
+function collectionRoute(url: string, verified: boolean) {
+  const clean = stripQuery(url);
+  const host = hostname(clean);
+  const registered = !!host && allowed.has(host);
+  const target = verified && registered ? url.split("#", 1)[0] : clean;
+  const scopedCopy = host ? scopedOfficialCopyFor(new URL(url)) : undefined;
+  const copy = scopedCopy?.url ?? (host ? copies.get(target) ?? copies.get(clean) : undefined);
+  const targets: string[] = [];
+  if (registered || (verified && host && canCheckPublicHost(new URL(clean)) && !isBlocked(clean))) targets.push(target);
+  if (copy && (allowed.has(hostname(copy) ?? "") || (scopedCopy && canCheckPublicHost(new URL(copy))))) targets.push(copy);
+  return { target, targets, scopedCopy };
+}
+
+/** 현재 수집 정책에 원문 또는 등록된 대체본 경로가 있는지 확인한다. */
+export function hasCollectorRoute(url: string, verified: boolean): boolean {
+  return collectionRoute(url, verified).targets.length > 0;
+}
+
+/** 같은 조사에서 첫 시도만 허용되는 호스트의 키. */
+export function limitedCollectorHost(url: string, verified: boolean): string | null {
+  const first = collectionRoute(url, verified).targets[0];
+  if (!first) return null;
+  const host = new URL(first).hostname;
+  return automatic.has(host) ? null : host.replace(/^www\./, "");
 }
 
 async function collectRemote(endpoint: string, token: string, target: string, signal?: AbortSignal): Promise<FetchResult> {
@@ -41,7 +79,8 @@ async function collectRemote(endpoint: string, token: string, target: string, si
     if (kind === "html" && CHALLENGE.test(new TextDecoder().decode(bytes.subarray(0, 20_000)))) {
       return failed("Scrapling: 사람 확인·봇 차단 화면");
     }
-    return { ok: true, url: target, finalUrl, kind, bytes, sha256: digest, accessedAt: new Date().toISOString(), collectionMethod: "scrapling_http" };
+    const collectionMethod = allowed.has(hostname(target) ?? "") ? "scrapling_http" : "public_http";
+    return { ok: true, url: target, finalUrl, kind, bytes, sha256: digest, accessedAt: new Date().toISOString(), collectionMethod };
   } catch {
     return failed("Scrapling: 연결 실패 또는 시간 초과");
   }
@@ -55,13 +94,9 @@ export function researchCollector(
 ): (url: string, verified: boolean) => Promise<FetchResult> {
   if (!endpoint && !token) return (url, verified) => fetchDocument(url, { verified });
   const attempted = new Set<string>();
+  const archives = new Map<string, Promise<FetchResult>>();
   return async (url, verified) => {
-    const target = verified ? url.split("#", 1)[0] : stripQuery(url);
-    const host = hostname(target);
-    const copy = host ? copies.get(target) ?? copies.get(stripQuery(target)) : undefined;
-    // 발견 전용 출처는 등록된 공식 대체본이 있더라도 원래 URL에 요청하지 않는다.
-    const targets = [target, copy].filter((candidate): candidate is string =>
-      !!candidate && allowed.has(hostname(candidate) ?? ""));
+    const { target, targets, scopedCopy } = collectionRoute(url, verified);
     if (!targets.length) {
       return { ok: false, url, reason: "자동 수집 대상 외 출처 · 원문 수동 확인" };
     }
@@ -70,10 +105,16 @@ export function researchCollector(
     for (const candidate of targets) {
       const key = new URL(candidate).hostname.replace(/^www\./, "");
       const limited = !automatic.has(new URL(candidate).hostname);
-      if (limited && attempted.has(key)) continue;
-      if (limited) attempted.add(key);
-      const next = await collectRemote(endpoint, token, candidate, signal);
-      if (next.ok) return { ...next, url, publicCopy: candidate !== target };
+      const isScopedCopy = scopedCopy?.url === candidate;
+      let request = isScopedCopy ? archives.get(candidate) : undefined;
+      if (!request) {
+        if (limited && attempted.has(key)) continue;
+        if (limited) attempted.add(key);
+        request = collectRemote(endpoint, token, candidate, signal);
+        if (isScopedCopy) archives.set(candidate, request);
+      }
+      const next = await request;
+      if (next.ok) return { ...next, url, publicCopy: candidate !== target, scopedCopy: isScopedCopy ? scopedCopy : undefined };
       failures.push(candidate === target ? next.reason : `공식 대체본: ${next.reason}`);
     }
     return { ok: false, url, reason: failures.join(" / ") || "동일 출처의 자동 수집 시도 한도 도달" };

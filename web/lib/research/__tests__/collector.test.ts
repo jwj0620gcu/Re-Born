@@ -105,3 +105,65 @@ it("4 MiB를 넘는 스트림도 원본 해시를 대조한 뒤 넘긴다", asyn
   expect(result).toMatchObject({ ok: true, sha256: sha256(body) });
   if (result.ok) expect(result.bytes.byteLength).toBe(body.byteLength);
 });
+
+it("검색에서 확인된 새 공개 출처는 주소의 쿼리를 떼고 수집기로 넘긴다", async () => {
+  const target = "https://reports.example.org/election/report.pdf";
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(pdf(target));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  expect(await collect(target + "?tracking=value#page=7", false)).toMatchObject({ ok: false });
+  expect(await collect(target + "?tracking=value#page=7", true)).toMatchObject({
+    ok: true, finalUrl: target, collectionMethod: "public_http", sha256: sha256(bytes),
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][1]?.body).toBe(JSON.stringify({ url: target }));
+});
+
+it("새 수집 경로에서도 발견 전용 출처에 요청하지 않는다", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  for (const host of ["www.ecoi.net", "amnesty.org", "other.amnesty.org", "refworld.org", "reliefweb.int"]) {
+    expect(await collect(`https://${host}/public-document`, true)).toMatchObject({ ok: false });
+  }
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("허락받은 Amnesty 공개 호스트는 확인된 문서만 요청한다", async () => {
+  const document = "https://www.amnesty.org/en/documents/pol10/0320/2026/en/";
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(pdf(document));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  expect(await collect(document, false)).toMatchObject({ ok: false });
+  expect(await collect(document + "?tracking=1", true)).toMatchObject({
+    ok: true, finalUrl: document, collectionMethod: "public_http",
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][1]?.body).toBe(JSON.stringify({ url: document }));
+});
+
+it("UNHCR 합본을 한 번 수집하고 지침마다 다른 쪽 범위를 사용한다", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(pdf(archive));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  const results = await Promise.all([
+    collect("https://www.refworld.org/policy/legalguidance/unhcr/2004/en/32412", true),
+    collect("https://www.refworld.org/policy/legalguidance/unhcr/2006/en/38446", true),
+  ]);
+  expect(results).toMatchObject([
+    { ok: true, scopedCopy: { id: "unhcr-gip-2004-6", range: { from: 130, to: 139 } } },
+    { ok: true, scopedCopy: { id: "unhcr-gip-2006-7", range: { from: 140, to: 153 } } },
+  ]);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("미 국무부 구판 수집이 실패하면 GovInfo의 가나 장을 사용한다", async () => {
+  const state = "https://2009-2017.state.gov/j/drl/rls/hrrpt/2008/af/119004.htm";
+  const govinfo = "https://www.govinfo.gov/content/pkg/CPRT-111JPRT62930/pdf/CPRT-111JPRT62930.pdf";
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ reason: "robots_invalid" }, { status: 422 }))
+    .mockResolvedValueOnce(pdf(govinfo));
+  vi.stubGlobal("fetch", request);
+  expect(await researchCollector(undefined, endpoint, "test-token")(state, true)).toMatchObject({
+    ok: true, finalUrl: govinfo, publicCopy: true, scopedCopy: { range: { from: 302, to: 318 }, headings: { start: "GHANA", end: "GUINEA" } },
+  });
+});

@@ -873,7 +873,7 @@ export function hasUnmaskedPii(text: string): boolean {
   return detectMasks(text.replace(PLACEHOLDER_RE, ";")).length > 0;
 }
 
-// ── 로컬 추출 (휴리스틱 — 조사 에이전트 백엔드 연결 전 임시) ──────────────
+// ── 로컬 추출 (규칙 — AI 분석(lib/analyzeApi.ts)을 못 쓸 때의 예비) ──────────────
 
 export interface EventItem {
   when: string | null;
@@ -991,13 +991,17 @@ export function extract(text: string): Extracted {
     issues.push(`귀국 시 공항·당국 심문 등 재박해 위험`);
   }
 
-  const needsConfirm: string[] = [];
-  if (!country) needsConfirm.push("출신 국가");
-  if (!region) needsConfirm.push("출신 지역(도·주 단위)");
-  if (events.length === 0) needsConfirm.push("주요 사건과 시기");
-  if (risks.length === 0) needsConfirm.push("주장하는 위험과 행위자");
+  return { country, region, events, risks, issues, needsConfirm: needsConfirmOf({ country, region, events, risks }) };
+}
 
-  return { country, region, events, risks, issues, needsConfirm: [...new Set(needsConfirm)] };
+/** 자료에서 찾지 못해 인터뷰에서 확인해야 할 항목 (규칙 추출·AI 추출 공통) */
+export function needsConfirmOf(ex: Pick<Extracted, "country" | "region" | "events" | "risks">): string[] {
+  const needsConfirm: string[] = [];
+  if (!ex.country) needsConfirm.push("출신 국가");
+  if (!ex.region) needsConfirm.push("출신 지역(도·주 단위)");
+  if (ex.events.length === 0) needsConfirm.push("주요 사건과 시기");
+  if (ex.risks.length === 0) needsConfirm.push("주장하는 위험과 행위자");
+  return needsConfirm;
 }
 
 // ── 파일 읽기 (PDF 텍스트를 브라우저 안에서 추출) ──────────────────────────

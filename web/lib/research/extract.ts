@@ -368,7 +368,7 @@ export class PdfTooLongError extends Error {
 /** 이벤트 루프에 양보 — 큰 PDF를 읽는 동안 다른 문서·스트림 전송이 멈추지 않게 */
 const yieldToLoop = () => new Promise<void>((r) => setImmediate(r));
 
-export async function readPdf(bytes: Uint8Array, maxPages = Infinity): Promise<PdfPage[]> {
+export async function readPdf(bytes: Uint8Array, maxPages = Infinity, range?: { from: number; to: number }): Promise<PdfPage[]> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   // Node에는 Web Worker가 없어 pdf.js가 워커 파일을 경로로 불러오는데, Next 서버 번들에서는 그 경로가 깨진다
   // ("Setting up fake worker failed"). 워커 모듈을 직접 불러 globalThis.pdfjsWorker에 두면 경로 없이 그것을 쓴다.
@@ -384,9 +384,12 @@ export async function readPdf(bytes: Uint8Array, maxPages = Infinity): Promise<P
   const doc = await task.promise;
   try {
     // 쪽 수를 먼저 본다: 상한을 넘는 전권 PDF는 글자를 꺼내기 전에 거절한다
-    if (doc.numPages > maxPages) throw new PdfTooLongError(doc.numPages);
+    const from = range?.from ?? 1;
+    const to = range?.to ?? doc.numPages;
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || from > to || to > doc.numPages) throw new RangeError("Invalid PDF page range");
+    if (to - from + 1 > maxPages) throw new PdfTooLongError(to - from + 1);
     const pages: PdfPage[] = [];
-    for (let n = 1; n <= doc.numPages; n++) {
+    for (let n = from; n <= to; n++) {
       await yieldToLoop();
       const page = await doc.getPage(n);
       const vp = page.getViewport({ scale: 1 });
@@ -406,10 +409,14 @@ export async function readPdf(bytes: Uint8Array, maxPages = Infinity): Promise<P
 
 /**
  * 웹페이지가 스스로 밝힌 발행일(YYYY-MM-DD). 본문이 아니라 문서 머리의 메타데이터에서만 읽는다:
- * JSON-LD datePublished → article:published_time → 학술·더블린코어 날짜. 없거나 읽을 수 없으면 null(미상).
+ * JSON-LD datePublished → article:published_time → 학술 인용 날짜. 없거나 읽을 수 없으면 null(미상).
+ * 더블린코어(dcterms.issued)는 쓰지 않는다 — 문서가 아니라 페이지 틀의 생성일인 사이트가 있어(캐나다 IRB) 서로 다른 문서에 같은 날짜가 붙는다.
  * 수정일(modified)은 발행일이 아니므로 쓰지 않는다.
+ * 갱신되는 문서는 메타데이터가 첫 게시일인 경우가 있어(영국 내무부), 제목의 연도보다 이르면 버린다.
  */
-export function htmlPublished(html: string): string | null {
+export function htmlPublished(html: string, title?: string | null): string | null {
+  // 제목이 더 나중 연도를 밝히면(예: "…, March 2025", "(2022–July 2024)") 메타데이터 날짜는 그 판의 발행일이 아니다 → 미상
+  const titleYear = Math.max(0, ...(title?.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/g) ?? []).map(Number));
   const head = html.slice(0, 400_000);
   const metaContent = (name: string) => {
     const tag = head.match(new RegExp(`<meta[^>]+(?:property|name|itemprop)=["']${name}["'][^>]*>`, "i"))?.[0];
@@ -419,7 +426,6 @@ export function htmlPublished(html: string): string | null {
     head.match(/"datePublished"\s*:\s*"([^"]+)"/)?.[1] ?? null,
     metaContent("article:published_time"),
     metaContent("citation_publication_date"),
-    metaContent("dcterms\\.(?:issued|date)"),
     metaContent("datePublished"),
   ];
   for (const raw of candidates) {
@@ -430,7 +436,9 @@ export function htmlPublished(html: string): string | null {
     if (!year) continue;
     const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
     const valid = date.getUTCFullYear() === Number(year) && date.getUTCMonth() === Number(month) - 1 && date.getUTCDate() === Number(day);
-    if (valid && Number(year) >= 1990 && date.getTime() <= Date.now() + 86_400_000) return date.toISOString().slice(0, 10);
+    if (valid && Number(year) >= 1990 && date.getTime() <= Date.now() + 86_400_000) {
+      return Number(year) < titleYear ? null : date.toISOString().slice(0, 10);
+    }
   }
   return null;
 }
@@ -439,9 +447,10 @@ export async function extractParagraphs(
   bytes: Uint8Array,
   kind: "pdf" | "html",
   maxPages = Infinity,
+  range?: { from: number; to: number },
 ): Promise<{ paragraphs: Paragraph[]; pages: number | null }> {
   if (kind === "pdf") {
-    const pages = await readPdf(bytes, maxPages);
+    const pages = await readPdf(bytes, maxPages, range);
     return { paragraphs: pdfParagraphs(pages), pages: pages.length };
   }
   const html = new TextDecoder("utf-8", { fatal: false }).decode(bytes);

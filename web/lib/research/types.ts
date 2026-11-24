@@ -29,6 +29,7 @@ export interface Paragraph {
 }
 
 export type DocKind = "pdf" | "html";
+export type CollectionMethod = "scrapling_http" | "public_http";
 
 export interface DocMeta {
   publisher: string | null;
@@ -48,7 +49,7 @@ export interface CollectedDoc {
   sha256: string;
   bytes: number;
   accessedAt: string;
-  collectionMethod?: "scrapling_http";
+  collectionMethod?: CollectionMethod;
   publicCopy?: boolean;
   pages: number | null;
   paragraphs: Paragraph[];
@@ -90,7 +91,7 @@ export interface EvidenceCard {
   kind: DocKind;
   sha256: string;
   accessedAt: string;
-  collectionMethod?: "scrapling_http";
+  collectionMethod?: CollectionMethod;
   meta: DocMeta;
   paraIds: number[];
   /** 원문 문단 — 수집본에서 잘라낸 텍스트 */

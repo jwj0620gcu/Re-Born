@@ -6,9 +6,11 @@
  * 외부 호출(LLM·웹)은 deps로 주입해 테스트에서 바꿀 수 있게 한다.
  */
 import { chooseForCollection, discover as discoverDefault, planQueries, type Candidate } from "./discover";
-import { researchCollector } from "./collector";
+import { hasCollectorRoute, limitedCollectorHost, researchCollector } from "./collector";
 import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
 import { PdfTooLongError, extractParagraphs, htmlPublished, looksLikeErrorPage } from "./extract";
+import { handbookCopyForTitle, paragraphsInOfficialCopy } from "./officialCopies";
+import { matchesIrbOriginal } from "./irbOriginal";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
 import { issueSupport } from "./score";
@@ -29,6 +31,8 @@ export interface PipelineDeps {
   plan: typeof planDefault;
   discover: typeof discoverDefault;
   fetchDocument: (url: string, verified: boolean) => Promise<FetchResult>;
+  canCollect?: typeof hasCollectorRoute;
+  limitedHost?: typeof limitedCollectorHost;
   embed: typeof embedDefault;
   rank: typeof rankDefault;
   judge: typeof judgeDefault;
@@ -61,9 +65,10 @@ export interface PipelineOptions {
 }
 
 export const DEFAULT_OPTIONS: Omit<PipelineOptions, "deadline"> = {
-  maxDocs: 20,
+  // 6개 동시·20건이면 찾은 문서의 절반이 남았다. 12개 동시로 30건 안팎을 270초 예산 안에 읽는다(실측 243초)
+  maxDocs: 45,
   perIssueMin: 4,
-  concurrency: 6,
+  concurrency: 12,
   // Amnesty 연례보고서 전권(400쪽 남짓)은 받고, Freedom House 전권(900~1500쪽)은 거른다
   maxPdfPages: 600,
   discoverBudgetMs: 90_000,
@@ -93,7 +98,12 @@ export async function runResearch(
   if (outer) outer.addEventListener("abort", () => stop.abort(), { once: true });
   const cfg: LlmConfig = { ...baseCfg, signal: stop.signal };
   try {
-    const activeDeps = deps === defaultDeps ? { ...deps, fetchDocument: researchCollector(stop.signal) } : deps;
+    const remoteCollector = Boolean(process.env.COI_SCRAPLING_URL && process.env.COI_SCRAPLING_TOKEN);
+    const activeDeps = deps === defaultDeps ? {
+      ...deps,
+      fetchDocument: researchCollector(stop.signal),
+      ...(remoteCollector && { canCollect: hasCollectorRoute, limitedHost: limitedCollectorHost }),
+    } : deps;
     return await runInner(cfg, input, emit, opts, activeDeps, started, stop.signal);
   } finally {
     clearTimeout(stopTimer);
@@ -184,7 +194,7 @@ async function runInner(
         pushRow({ url: c.url, title: c.title, publisher: publisherForUrl(c.url), issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "found" } });
       }
     }
-  });
+  }, discoverStarted + discoverBudget);
   if (failedBatches > 0) emit({ type: "log", message: `웹 검색 ${failedBatches}묶음 실패·시간 초과 — 끝난 묶음의 후보로 진행` });
   emit({
     type: "stage",
@@ -205,6 +215,8 @@ async function runInner(
     caseTypes: [...new Set(plan.issues.flatMap((i) => i.caseTypes))],
     issueKeywords: new Map(plan.issues.map((i) => [i.issueId, issueKeywords([i.englishIssue, i.topic], plan.countryEn)])),
     countryEn: plan.countryEn,
+    canCollect: deps.canCollect,
+    limitedHost: deps.limitedHost,
     now,
   };
   const chosen = chooseForCollection(candidates, { ...priorityCtx, max: opts.maxDocs, perIssueMin: opts.perIssueMin });
@@ -238,8 +250,12 @@ async function runInner(
       return false;
     };
     // ⑤⑥ 접근·수집
-    const got = await deps.fetchDocument(c.url, c.verified);
+    const got = await deps.fetchDocument(c.irbOriginal?.url ?? c.url, c.verified);
     if (!got.ok) return fail("access", got.reason);
+    const scopedCopy = got.scopedCopy ?? handbookCopyForTitle(got.finalUrl, c.title);
+    if (scopedCopy && (got.kind !== "pdf" || got.sha256 !== scopedCopy.sha256)) {
+      return fail("access", "공식 보관본의 판본을 확인하지 못했어요");
+    }
     // ⑦ 추출
     let paragraphs, pages;
     try {
@@ -247,16 +263,23 @@ async function runInner(
         // 쪽 수를 먼저 보지 않고 추출하면 큰 전권 PDF에서 시간이 오래 걸린다 → 크기로 1차 거름(평균 1쪽 ≈ 100KB 미만 가정)
         if (got.bytes.byteLength > 25 * 1024 * 1024) return fail("extract", "PDF가 너무 큼 — 국가별 장 대신 전권일 수 있음");
       }
-      ({ paragraphs, pages } = await extractParagraphs(got.bytes, got.kind, opts.maxPdfPages));
+      ({ paragraphs, pages } = await extractParagraphs(got.bytes, got.kind, opts.maxPdfPages, scopedCopy?.range));
+      if (scopedCopy) {
+        paragraphs = paragraphsInOfficialCopy(paragraphs, scopedCopy);
+        if (!paragraphs.length) return fail("extract", "공식 보관본에서 지정한 원문 범위를 확인하지 못했어요");
+      }
     } catch (e) {
       if (e instanceof PdfTooLongError) return fail("extract", `PDF ${e.pages}쪽 — 상한 ${opts.maxPdfPages}쪽 초과(전권일 수 있음)`);
       return fail("extract", got.kind === "pdf" ? "PDF를 읽지 못함(손상·암호화)" : "본문 추출 실패");
     }
     if (paragraphs.length === 0) return fail("extract", got.kind === "pdf" ? "텍스트 없음(스캔본일 수 있음)" : "본문 없음");
     if (looksLikeErrorPage(paragraphs)) return fail("access", "오류·차단 페이지로 보임 — 근거로 쓰지 않음");
+    if (c.irbOriginal && !matchesIrbOriginal(c.irbOriginal, got.finalUrl, paragraphs)) {
+      return fail("access", "원 발행기관 문서의 IRB 번호를 확인하지 못했어요");
+    }
 
     const doc: CollectedDoc = {
-      docId: docIdFor(got.finalUrl),
+      docId: scopedCopy?.id ?? docIdFor(got.finalUrl),
       url: c.url,
       finalUrl: got.finalUrl,
       kind: got.kind,
@@ -269,8 +292,8 @@ async function runInner(
       paragraphs,
       // 웹페이지는 문서 머리에 적힌 발행일을 먼저 읽어 둔다 — 본문 문단에 날짜가 없어도 미상으로 남지 않게
       meta: {
-        publisher: publisherForUrl(got.finalUrl), title: c.title || null, coverage: null,
-        published: got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes)) : null,
+        publisher: scopedCopy?.publisher ?? publisherForUrl(got.finalUrl), title: scopedCopy?.title ?? (c.title || null), coverage: null,
+        published: scopedCopy?.published ?? (got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes), c.title) : null),
       },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
@@ -309,15 +332,17 @@ async function runInner(
       }
       if (token.abandoned) return;
       const shownText = shown.map((id) => byId.get(id) ?? "").join("\n");
-      const verified = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: c.title });
-      const meta = { ...verified, published: verified.published ?? doc.meta.published };
+      const verified = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: doc.meta.title ?? c.title });
+      const meta = scopedCopy
+        ? { ...verified, title: doc.meta.title, publisher: doc.meta.publisher, published: doc.meta.published }
+        : { ...verified, published: verified.published ?? doc.meta.published };
       title = meta.title ?? title;
       publisher = meta.publisher ?? publisher;
       published = meta.published ?? published;
       const { cards, rejected } = buildCards({ ...doc, meta }, shown, judgement, batchIssues.map((i) => i.issueId), {
         period: input.period,
         regionEn: plan.regionEn,
-        searchTitle: c.title,
+        searchTitle: doc.meta.title ?? c.title,
         now,
         protectionOutcomeIssues,
       });

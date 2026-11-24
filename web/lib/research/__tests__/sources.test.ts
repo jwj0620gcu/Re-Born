@@ -107,3 +107,9 @@ describe("소스 판별", () => {
     expect(isBlocked("https://www.hrw.org/x")).toBe(false);
   });
 });
+
+it("Refworld의 판례·타 기관 보고서는 UNHCR 자료로 잡지 않는다", () => {
+  expect(seriesForUrl("https://www.refworld.org/jurisprudence/caselaw/gbrutiac/2020/123137")).toBeNull();
+  expect(seriesForUrl("https://www.refworld.org/reference/annualreport/amnesty/2018/120523")).toBeNull();
+  expect(seriesForUrl("https://www.refworld.org/policy/legalguidance/unhcr/2004/en/32412")?.id).toBe("unhcr");
+});

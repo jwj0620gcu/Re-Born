@@ -206,3 +206,58 @@ it("전문 연례보고서 검색에서 확인된 다른 판을 해당 연도판
     vi.unstubAllGlobals();
   }
 });
+
+it("쟁점별 UK CPIN·캐나다 IRB·EUAA 질의를 연례보고서보다 먼저 배치한다", () => {
+  const ids = ["landinfo", "euaa", "irb_rir", "uk_cpin"];
+  const plan: ResearchPlan = {
+    countryEn: "Iran", regionEn: null,
+    editions: [{ seriesId: "uscirf", seriesName: "USCIRF", edition: 2020, covers: 2019, label: "USCIRF", query: "USCIRF Iran 2020" }],
+    issues: ["Christian converts", "Baha'i arrests"].map((topic, i) => ({
+      issueId: String(i + 1), issueText: topic, englishIssue: topic, topic, caseTypes: ["religion"],
+      queries: ids.map(seriesId => ({ text: `${seriesId} Iran ${topic}`, kind: "edition", seriesId })),
+    })),
+  };
+  expect(planQueries(plan).slice(0, 6).map(q => [q.seriesId, q.issueIds[0]])).toEqual([
+    ["uk_cpin", "1"], ["uk_cpin", "2"], ["irb_rir", "1"], ["irb_rir", "2"], ["euaa", "1"], ["euaa", "2"],
+  ]);
+});
+
+it("좁은 수집 예산에서 쟁점이 비슷한 후보라면 같은 기관 문서보다 독립된 기관을 먼저 읽는다", () => {
+  const first = cand("https://www.irb-cisr.gc.ca/en/country-information/rir/Pages/index.aspx?doc=1",
+    { title: "Eritrea: detention of draft evaders on return" });
+  const second = cand("https://irb.gc.ca/en/country-information/rir/Pages/index.aspx?doc=2",
+    { title: "Eritrea: draft evaders detention and treatment on return" });
+  const another = cand("https://www.gov.uk/government/publications/eritrea-country-policy-and-information-notes/draft-evaders",
+    { title: "Eritrea: detention and treatment of draft evaders on return" });
+  const unrelated = cand("https://www.euaa.europa.eu/sites/default/files/eritrea-housing.pdf",
+    { title: "Eritrea: housing market" });
+  const ctx = { max: 2, perIssueMin: 2, countryEn: "Eritrea", periodText: "2019", now: NOW,
+    caseTypes: ["conflict" as const, "return" as const],
+    issueKeywords: new Map([["1", ["detention", "draft", "evader", "return"]]]) };
+  expect(chooseForCollection([first, second, another, unrelated], ctx).map(c => c.url)).toEqual([first.url, another.url]);
+  expect(chooseForCollection([first, second, unrelated], ctx).map(c => c.url)).toEqual([first.url, second.url]);
+});
+
+it("운영 수집기로 원문을 받을 수 있는 경로를 발견 전용 주소보다 우선한다", () => {
+  const state = cand("https://2021-2025.state.gov/reports/2023-report-on-international-religious-freedom/iran/", {
+    title: "2023 Report on International Religious Freedom: Iran", seriesId: "usdos_irf", targetCovers: 2023,
+  });
+  const cpin = cand("https://www.gov.uk/government/publications/iran-country-policy-and-information-notes/christian-converts", {
+    title: "Iran: Christian converts and house churches", seriesId: "uk_cpin",
+  });
+  const ctx = { max: 2, perIssueMin: 1, countryEn: "Iran", periodText: "2023", now: NOW, caseTypes: ["religion" as const],
+    canCollect: (url: string) => url === cpin.url };
+  expect(chooseForCollection([state, cpin], ctx).map(c => c.url)).toEqual([cpin.url, state.url]);
+});
+
+it("수집기에서 조사당 한 문서만 허용하는 호스트의 추가 판본으로 앞쪽 자리를 채우지 않는다", () => {
+  const reports = [2023, 2024, 2025].map(year => cand(`https://freedomhouse.org/country/iran/freedom-world/${year}`, {
+    seriesId: "fh_fiw", title: `Freedom in the World ${year} Iran`,
+  }));
+  const targeted = cand("https://www.uscirf.gov/sites/default/files/Iran.pdf", {
+    seriesId: "uscirf", title: "Iran: Christian converts detained in house churches",
+  });
+  const ctx = { max: 2, perIssueMin: 2, countryEn: "Iran", periodText: "2022~2025", now: NOW,
+    caseTypes: ["religion" as const], limitedHost: (url: string) => new URL(url).hostname };
+  expect(chooseForCollection([...reports, targeted], ctx).map(c => c.url)).toEqual([reports[0].url, targeted.url]);
+});
