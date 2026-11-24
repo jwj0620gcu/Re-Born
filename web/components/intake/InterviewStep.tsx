@@ -29,6 +29,7 @@ import {
   type InterviewFacts,
 } from "@/lib/interviewApi";
 import { askMissing, buildCaseConditions, type CaseConditions } from "@/lib/caseConditions";
+import { isRejected, type Verdict } from "@/lib/answerCheck";
 
 interface Question {
   q: string;
@@ -52,6 +53,8 @@ export interface QA {
   a: string;
   kind: QuestionKind;
   issue?: string;
+  /** AI 판정 — 말이 안 되거나 무관한 답은 대화에 남기되 사건 조건에는 쓰지 않는다 */
+  verdict?: Verdict;
 }
 
 /** 단계를 오가도 대화가 이어지도록 상위(IntakeFlow)에 보관하는 인터뷰 상태 */
@@ -245,7 +248,8 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
    * 서버로는 buildInterviewRequest(= maskForAi)를 거친 qa·쟁점·조건·가린 자료 본문만 보낸다.
    * messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
    */
-  async function produceNext(history: QA[], nextIdx: number, prevFacts: InterviewFacts, afterDone = false) {
+  async function produceNext(answered: QA[], nextIdx: number, prevFacts: InterviewFacts, afterDone = false) {
+    let history = answered;
     let nextQ: Question | null = null;
     let nextRulePos = rulePos;
     let llmDone = false;
@@ -268,10 +272,16 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
       if (!res) llmFails.current += 1;
       else {
         llmFails.current = 0;
+        // 방금 답에 AI 판정을 붙인다 — 걸린 답은 조건에 쓰지 않고, 다음 차례 AI가 몇 번째 되묻기인지 안다
+        if (history.length > 0) {
+          history = history.map((p, i) => (i === history.length - 1 ? { ...p, verdict: res.judge.verdict } : p));
+          setQa(history);
+        }
         nextFacts = mergeFacts(prevFacts, res.facts);
         if (res.done || !underLimit) llmDone = true;
-        // 이미 한 질문을 그대로 되풀이하면 이번 차례만 규칙 질문으로 대신한다
-        else if (!questions.some((q) => isNearlySame(q.q, res.question)))
+        // 이미 한 질문을 그대로 되풀이하면 이번 차례만 규칙 질문으로 대신한다.
+        // 단, 방금 답이 판정에 걸려 다시 묻는 것은 되풀이가 아니다
+        else if (isRejected(res.judge.verdict) || !questions.some((q) => isNearlySame(q.q, res.question)))
           nextQ = {
             q: res.question,
             // 질문 위 회색 글씨는 짧을 때만 — 길면 말이 많아 보여 뺀다(confirm은 쟁점 문구라 그대로)
