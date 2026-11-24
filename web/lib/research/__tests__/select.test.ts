@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asksProtectionAfterReporting, buildCards, constrainAssessment, dedupeAcrossDocs, judgeDocument, selectionBatches, shownSet, verifyMeta, type RawJudgement } from "../select";
+import { asksProtectionAfterReporting, buildCards, constrainAssessment, dedupeAcrossDocs, expandedSelectionBatch, judgeDocument, selectionBatches, shownSet, verifyMeta, type RawJudgement } from "../select";
 import { orderForReview } from "../score";
 import type { Assessment, CollectedDoc, Paragraph } from "../types";
 
@@ -305,4 +305,18 @@ it("각 쟁점의 직접 근거와 관련 제한 근거를 백그라운드보다
   const background = { ...card, id: "background", pct: 99, assessment: { ...A, issue_fit: "background", stance: "limits" } } as const;
   expect(orderForReview([background, second, otherIssue, qualifying, first]).map(c => c.id))
     .toEqual(["first", "other", "qualification", "second", "background"]);
+});
+
+it("긴 보고서에는 첫 검토에서 보지 않은 다음 순위 문단만 추가한다", () => {
+  const doc = { ...DOC, pages: 86, paragraphs: Array.from({ length: 70 }, (_, i) => para(i + 1, `본문 문단 ${i + 1}`)) };
+  const issue = { issueId: "1", englishIssue: "arbitrary detention" };
+  const ranked = Array.from({ length: 60 }, (_, i) => ({ paraId: i + 8, score: 0.99 - i * 0.01 }));
+  const [first] = selectionBatches(doc, new Map([[issue.issueId, ranked]]), [issue]);
+  expect(first.shown).toContain(23);
+  const seen = new Set(first.shown);
+  const next = expandedSelectionBatch(doc, ranked, issue, seen)!;
+  expect(next.issues).toEqual([issue]);
+  expect(next.shown).toContain(25);
+  expect(next.shown.every(id => !seen.has(id))).toBe(true);
+  expect(expandedSelectionBatch({ ...doc, pages: 8 }, ranked, issue, seen)).toBeUndefined();
 });
