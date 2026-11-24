@@ -1,11 +1,14 @@
 "use client";
 
-import { useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import StepShell from "./StepShell";
 import { readFileText } from "@/lib/deid";
 import { createOcr, type FileOcr, type Ocr } from "@/lib/ocr";
 import ArrowButton from "@/components/ui/ArrowButton";
+import { HEADLINE_ACCENT_ID, HEADLINE_LEAD_ID, pickHeadline, type Headline } from "@/lib/headline";
 
+
+type HeadlineWindow = Window & { __coiHeadline?: Headline };
 
 interface UploadStepProps {
   /** 올린 파일 목록 — 단계를 오가도 남도록 IntakeFlow가 보관한다 */
@@ -63,6 +66,18 @@ const PILL_BTN =
  * 직접 적은 글도 서버·AI로 가기 전에 브라우저에서 마스킹된다.
  */
 export default function UploadStep({ items, setItems, note, setNote, onText }: UploadStepProps) {
+  // 첫 로드: layout의 인라인 스크립트가 이미 고르고 화면에 채운 값을 이어받는다. 단계 이동으로 다시 들어오면 새로 고른다
+  const [headline] = useState<Headline | null>(() => {
+    if (typeof window === "undefined") return null;
+    return (window as HeadlineWindow).__coiHeadline ?? pickHeadline();
+  });
+  const leadRef = useRef<HTMLSpanElement>(null);
+  const [refill, setRefill] = useState(0);
+  useEffect(() => {
+    delete (window as HeadlineWindow).__coiHeadline;
+    // 스크립트가 못 채웠으면(드문 경우) 제목 글자를 다시 그린다
+    if (!leadRef.current?.textContent) setRefill(1);
+  }, []);
   const [drag, setDrag] = useState(false);
   const pickRef = useRef<HTMLInputElement>(null);
 
@@ -119,14 +134,23 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
       hero
       align="center"
       maxWidth={860}
-      title={
-        <>
-          COI 조사를 시작할
-          <br />
-          <strong>사건 자료를 보내주세요</strong>
-        </>
-      }
+      title={null}
     >
+      <h1 className="mb-8 min-h-[2.7em] text-center text-[clamp(1.45rem,3.2vw,2rem)] font-normal leading-[1.35] tracking-[-0.03em] text-[#0f1b3d] [word-break:keep-all]">
+        {/* 서버가 그린 빈 글자를 인라인 스크립트가 먼저 채우므로, 글자 차이는 hydration 경고에서 제외한다 */}
+        <span key={`lead-${refill}`} ref={leadRef} id={HEADLINE_LEAD_ID} suppressHydrationWarning>
+          {headline ? `${headline.greeting} ${headline.lead}` : ""}
+        </span>
+        <br />
+        <span
+          key={`accent-${refill}`}
+          id={HEADLINE_ACCENT_ID}
+          suppressHydrationWarning
+          className="bg-linear-to-r from-brand-blue to-[#22b4f0] bg-clip-text font-medium text-transparent"
+        >
+          {headline ? headline.accent : ""}
+        </span>
+      </h1>
       <div className="mx-auto flex w-full flex-col gap-5 text-left">
         {/* 입력창 — 사건 개요를 직접 적는 길 */}
         <div className="rounded-[1.75rem] border-[1.5px] border-brand-blue bg-white px-5 pb-3 pt-4 shadow-[0_10px_40px_-18px_rgb(37_99_235/0.35)] transition-shadow focus-within:shadow-[0_0_0_4px_rgb(37_99_235/0.12)]">
