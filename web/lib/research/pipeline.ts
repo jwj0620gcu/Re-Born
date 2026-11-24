@@ -6,7 +6,7 @@
  * 외부 호출(LLM·웹)은 deps로 주입해 테스트에서 바꿀 수 있게 한다.
  */
 import { chooseForCollection, discover as discoverDefault, planQueries, type Candidate } from "./discover";
-import { hasCollectorRoute, limitedCollectorHost, researchCollector } from "./collector";
+import { hasCollectorRoute, researchCollector } from "./collector";
 import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
 import { PdfTooLongError, extractParagraphs, htmlPublished, looksLikeErrorPage } from "./extract";
 import { handbookCopyForTitle, paragraphsInOfficialCopy } from "./officialCopies";
@@ -20,6 +20,7 @@ import {
   dedupeAcrossDocs,
   judgeDocument as judgeDefault,
   rankParagraphs as rankDefault,
+  repairAnnotations as repairAnnotationsDefault,
   selectionBatches,
   verifyMeta,
   type IssueQuery,
@@ -32,10 +33,10 @@ export interface PipelineDeps {
   discover: typeof discoverDefault;
   fetchDocument: (url: string, verified: boolean) => Promise<FetchResult>;
   canCollect?: typeof hasCollectorRoute;
-  limitedHost?: typeof limitedCollectorHost;
   embed: typeof embedDefault;
   rank: typeof rankDefault;
   judge: typeof judgeDefault;
+  repairAnnotations?: typeof repairAnnotationsDefault;
 }
 
 export const defaultDeps: PipelineDeps = {
@@ -45,6 +46,7 @@ export const defaultDeps: PipelineDeps = {
   embed: embedDefault,
   rank: rankDefault,
   judge: judgeDefault,
+  repairAnnotations: repairAnnotationsDefault,
 };
 
 export interface PipelineOptions {
@@ -102,7 +104,7 @@ export async function runResearch(
     const activeDeps = deps === defaultDeps ? {
       ...deps,
       fetchDocument: researchCollector(stop.signal),
-      ...(remoteCollector && { canCollect: hasCollectorRoute, limitedHost: limitedCollectorHost }),
+      ...(remoteCollector && { canCollect: hasCollectorRoute }),
     } : deps;
     return await runInner(cfg, input, emit, opts, activeDeps, started, stop.signal);
   } finally {
@@ -216,7 +218,6 @@ async function runInner(
     issueKeywords: new Map(plan.issues.map((i) => [i.issueId, issueKeywords([i.englishIssue, i.topic], plan.countryEn)])),
     countryEn: plan.countryEn,
     canCollect: deps.canCollect,
-    limitedHost: deps.limitedHost,
     now,
   };
   const chosen = chooseForCollection(candidates, { ...priorityCtx, max: opts.maxDocs, perIssueMin: opts.perIssueMin });
@@ -366,9 +367,22 @@ async function runInner(
         }
         if (token.abandoned || stopSignal.aborted) return;
       }
+      const start = allCards.length;
       for (const card of cards) {
         allCards.push(card);
         emit({ type: "card", card });
+      }
+      if (deps.repairAnnotations && cards.some(card => card.annotationReview)) {
+        const repaired = await deps.repairAnnotations(documentCfg, cards, batchIssues, doc.publicCopy).catch(() => []);
+        if (token.abandoned || documentCfg.signal?.aborted) return;
+        const byId = new Map(repaired.map(card => [card.id, card]));
+        cards.forEach((card, index) => {
+          const update = byId.get(card.id);
+          if (!update) return;
+          allCards[start + index] = update;
+          const { id, sha256, translation, relevance, limits, purpose, annotationReview } = update;
+          emit({ type: "card_annotations", id, sha256, annotations: { translation, relevance, limits, purpose, annotationReview } });
+        });
       }
     });
     if (token.abandoned) return false;

@@ -83,6 +83,9 @@ export default function StepShell({
   const furthestIdx = Math.max(currentIdx, ...STEPS.map((st, i) => (nav?.reached.includes(st.key) ? i : 0)));
   // 단계마다 StepShell이 새로 그려지므로, 직전 단계 위치에서 시작해 지금 단계까지 선이 채워지게 한다
   const [shownIdx, setShownIdx] = useState(lastShownIdx);
+  // 화면 전환 효과의 방향: 앞 단계로 가면 오른쪽에서, 이전 단계로 돌아가면 왼쪽에서 들어온다 (같은 단계 안 전환은 제자리에서)
+  const [cameFromIdx] = useState(lastShownIdx);
+  const stepIn = currentIdx > cameFromIdx ? "step-in step-in-next" : currentIdx < cameFromIdx ? "step-in step-in-back" : "step-in";
   useEffect(() => {
     lastShownIdx = currentIdx;
     const id = requestAnimationFrame(() => setShownIdx(currentIdx));
@@ -112,7 +115,7 @@ export default function StepShell({
           // 첫 화면(hero): 위쪽 왼편 파랑 + 오른편 노랑 빛. 그 밖의 단계: 아래쪽 노랑 빛
           hero
             ? "hero-glow bg-[radial-gradient(ellipse_48%_30%_at_24%_0%,rgb(37_99_235/0.17),transparent_72%),radial-gradient(ellipse_34%_28%_at_74%_0%,rgb(255_216_96/0.42),transparent_74%)]"
-            : "bg-[radial-gradient(ellipse_62%_44%_at_50%_86%,rgb(255_216_96/0.22),rgb(255_216_96/0.08)_46%,transparent_72%)]",
+            : "step-glow bg-[radial-gradient(ellipse_62%_44%_at_50%_86%,rgb(255_216_96/0.22),rgb(255_216_96/0.08)_46%,transparent_72%)]",
         ].join(" ")}
       />
 
@@ -218,6 +221,8 @@ export default function StepShell({
         className={[
           "relative z-[1] flex min-h-0 flex-1 flex-col px-[clamp(1rem,4vw,2.5rem)]",
           hero ? "justify-center py-10" : dockOverlay ? "pt-6" : "py-6",
+          // 첫 화면(hero)은 제목·입력창·드롭존이 따로 차례로 떠오르므로(rise-in) 겹쳐 주지 않는다
+          hero ? "" : stepIn,
         ].join(" ")}
       >
         <div
@@ -290,6 +295,7 @@ export default function StepShell({
           <div
             className={[
               "relative",
+              hero ? "" : stepIn,
               // dock(입력창)이 있으면: 버튼을 입력창 아래 선에 맞추고(items-end — 위의 추천 칩과 겹쳐 보이지 않게) 입력창과 간격을 넓힌다
               dock
                 ? "mx-auto flex w-full flex-wrap items-end justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4 lg:gap-8"

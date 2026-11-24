@@ -111,11 +111,6 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사와 대화하며 
 // IP당 10분 20회 (메모리 방식 — 한계는 lib/apiGuard.ts 주석 참고)
 const rateLimited = createRateLimiter(10 * 60 * 1000, 20);
 
-function outboundTexts(req: InterviewRequest): string[] {
-  const known = Object.values(req.known).filter((v): v is string => v !== null);
-  return [...req.history.flatMap((h) => [h.q, h.a]), ...req.issues, ...known, ...req.doc, req.docText];
-}
-
 /**
  * 실패 원인 코드 — 응답에는 이 코드만 싣는다(질문·답변·OpenAI 오류 본문은 싣지 않는다).
  * llm_http_<상태> · llm_timeout · llm_truncated · llm_empty · llm_bad_format · llm_pii_output · llm_failed(그 밖의 네트워크 오류)
@@ -188,7 +183,8 @@ async function askOpenAI(req: InterviewRequest, apiKey: string, model: string): 
   const next = parseNextQuestion(parsed);
   if (!next) return { ok: false, code: "llm_bad_format" };
   // LLM이 개인정보처럼 보이는 값을 지어내 돌려주면 쓰지 않는다
-  if ([next.question, next.ctx, ...next.suggestions, ...factTexts(next.facts)].some(hasUnmaskedPii)) return { ok: false, code: "llm_pii_output" };
+  // (raw 요청은 원문을 그대로 받았으므로 질문에 그 값이 다시 나올 수 있다 — 검사하지 않는다)
+  if (!req.raw && [next.question, next.ctx, ...next.suggestions, ...factTexts(next.facts)].some(hasUnmaskedPii)) return { ok: false, code: "llm_pii_output" };
   return { ok: true, next };
 }
 
@@ -215,9 +211,6 @@ export async function POST(request: Request): Promise<Response> {
     }
     const req = parseInterviewRequest(body);
     if (!req) return fail(400, "invalid_request");
-
-    // 이중 방어: 자리표시자 밖에 개인정보 후보가 남아 있으면 OpenAI로 보내지 않는다
-    if (outboundTexts(req).some(hasUnmaskedPii)) return fail(400, "unmasked_pii");
 
     if (rateLimited(clientKey(request), Date.now())) return fail(429, "rate_limited");
 

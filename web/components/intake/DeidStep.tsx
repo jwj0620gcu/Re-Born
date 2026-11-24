@@ -67,7 +67,8 @@ export default function DeidStep({
     const map: Record<string, string> = {};
     masks.forEach((m) => {
       seen[m.type] = (seen[m.type] ?? 0) + 1;
-      map[m.id] = total[m.type] > 1 ? `${m.type} ${seen[m.type]}` : m.type;
+      // 사용자가 직접 넣은 항목(입력칸·마우스)은 번호 대신 가린 내용으로 구분한다 (버튼 이름에도 쓴다)
+      map[m.id] = m.source === "manual" ? `직접: ${m.original}` : total[m.type] > 1 ? `${m.type} ${seen[m.type]}` : m.type;
     });
     return map;
   }, [masks]);
@@ -246,10 +247,12 @@ export default function DeidStep({
           )}
 
           {masks.length === 0 ? (
-            <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-[0.85rem] text-gray-400">
+            <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-[0.85rem] text-gray-400 [word-break:keep-all]">
               자동으로 찾은 항목이 없어요.
               <br />
-              그래도 놓친 개인정보가 있을 수 있으니 문서를 확인하고, 있으면 직접 추가해 주세요.
+              그래도 놓친 개인정보가 있을 수 있으니
+              <br />
+              문서를 확인하고, 있으면 직접 추가해 주세요.
             </p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -272,7 +275,14 @@ export default function DeidStep({
                         m.enabled ? "text-[#334155]" : "text-gray-400 line-through",
                       ].join(" ")}
                     >
-                      {labelById[m.id]}
+                      {m.source === "manual" ? (
+                        // 사용자가 직접 넣은 항목(입력칸·마우스)은 무엇을 가렸는지 함께 보여 준다 (이 목록은 화면에만 있고 밖으로 나가지 않는다)
+                        <>
+                          직접<span className="font-medium text-gray-500"> : {m.original}</span>
+                        </>
+                      ) : (
+                        labelById[m.id]
+                      )}
                       {m.count > 1 && <span className="ml-1.5 text-[0.76rem] font-medium text-gray-400">· {m.count}곳</span>}
                     </span>
 

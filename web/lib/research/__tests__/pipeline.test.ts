@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { extractParagraphs } from "../extract";
 import { sha256 } from "../fetchDoc";
 import type { LlmConfig } from "../openai";
-import { runResearch, type PipelineDeps } from "../pipeline";
+import { DEFAULT_OPTIONS, runResearch, type PipelineDeps } from "../pipeline";
 import type { ResearchPlan } from "../plan";
-import type { RawJudgement } from "../select";
+import { repairAnnotations, type RawJudgement } from "../select";
 import type { ResearchEvent, ResearchInput } from "../types";
 
 const PDF = new Uint8Array(readFileSync(path.join(__dirname, "fixtures", "layout.pdf")));
@@ -236,4 +236,38 @@ it("keeps completed evidence when another issue fails on a long shortlist", asyn
   expect(calls).toEqual([["1"], ["2"]]);
   expect(cards.map(c => c.issueId)).toEqual(["1"]);
   expect(events).toContainEqual(expect.objectContaining({type: "log", message: expect.stringContaining("쟁점 2")}));
+});
+
+it("번역 재검증에 실패해도 원문 카드를 유지하고, 성공한 설명만 갱신한다", async () => {
+  const deps = makeDeps([]);
+  const judge = deps.judge;
+  deps.judge = async (...args) => {
+    const result = await judge(...args);
+    result.selections[0].translation[0] += "[999]";
+    result.selections[1].relevance += "[이름1]";
+    return result;
+  };
+  const events: ResearchEvent[] = [];
+  deps.repairAnnotations = repairAnnotations;
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+    expect(body.text.format.name).toBe("evidence_annotation_repair");
+    expect(events.filter(e => e.type === "card")).toHaveLength(2);
+    const inputs = JSON.parse(body.input);
+    expect(inputs.map((card: { pending: { notes: boolean; translation: boolean } }) => card.pending)).toEqual([
+      { translation: true, notes: false }, { translation: false, notes: true },
+    ]);
+    return Response.json({ output: [{ type: "message", content: [{
+      type: "output_text", text: JSON.stringify({ cards: [
+        { id: inputs[0].id, translation: ["잘못된 각주[999]", "기록하였다."], relevance: "", limits: "", purpose: "" },
+        { id: inputs[1].id, translation: [], relevance: "공항 심문 보고", limits: "빈도 미상", purpose: "" },
+      ] }),
+    }] }] });
+  });
+  const options = { ...DEFAULT_OPTIONS, maxDocs: 1, concurrency: 1, deadline: Date.now() + 120_000 };
+  const cards = await runResearch(cfg, input, e => events.push(e), options, deps).finally(() => fetch.mockRestore());
+  expect(cards.find(card => card.issueId === "1")).toMatchObject({ translation: [], annotationReview: { translation: true } });
+  const repaired = cards.find(card => card.issueId === "2")!;
+  expect(repaired.relevance).toBe("공항 심문 보고");
+  expect(events).toContainEqual(expect.objectContaining({ type: "card_annotations", id: repaired.id, sha256: repaired.sha256 }));
 });

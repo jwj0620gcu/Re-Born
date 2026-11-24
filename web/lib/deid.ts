@@ -1101,9 +1101,9 @@ export interface ReadResult {
  */
 export const MIN_CHARS_PER_PAGE = 30;
 
-/** 자동 비식별 완료 안내. Scan/PdfMaskPreview 공용 */
+/** 비식별 완료 안내. Scan/PdfMaskPreview 공용. n에는 직접 가린 곳도 들어가므로 "자동으로"를 붙이지 않는다 */
 export const maskDoneText = (n: number) =>
-  n === 0 ? "자동으로 찾은 항목이 없어요. 문서를 확인해 주세요." : `자동으로 ${n}곳을 가렸어요. 빠진 곳이 없는지 확인해 주세요.`;
+  n === 0 ? "자동으로 찾은 항목이 없어요. 문서를 확인해 주세요." : `${n}곳을 가렸어요. 빠진 곳이 없는지 확인해 주세요.`;
 
 export const SCAN_REASON =
   "자동 비식별이 어려운 파일입니다. 이름·사건번호 등 개인정보를 직접 가린 뒤 다시 올려 주세요.";
