@@ -50,6 +50,8 @@ export async function rankParagraphs(
   doc: CollectedDoc,
   issues: readonly IssueQuery[],
   issueVectors: Map<string, number[]>,
+  /** 문단 벡터를 받아 갈 곳(문서 창고). 순위에는 영향을 주지 않는다 */
+  onVectors?: (paraIds: number[], vectors: number[][]) => void,
 ): Promise<Map<string, { paraId: number; score: number }[]>> {
   const rankable = doc.paragraphs.filter((p) => p.text.length >= MIN_RANK_CHARS && !p.heading).slice(0, MAX_RANK_PARAS);
   const out = new Map<string, { paraId: number; score: number }[]>();
@@ -58,6 +60,7 @@ export async function rankParagraphs(
     return out;
   }
   const vecs = await embed(cfg, rankable.map((p) => p.text));
+  onVectors?.(rankable.map((p) => p.paraId), vecs);
   for (const i of issues) {
     const q = issueVectors.get(i.issueId);
     if (!q) continue;
