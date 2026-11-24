@@ -67,8 +67,8 @@ export default function DeidStep({
     const map: Record<string, string> = {};
     masks.forEach((m) => {
       seen[m.type] = (seen[m.type] ?? 0) + 1;
-      // 직접 가린 항목은 번호 대신 가린 내용으로 구분한다 (버튼 이름에도 쓴다)
-      map[m.id] = m.type === "직접" ? `직접: ${m.original}` : total[m.type] > 1 ? `${m.type} ${seen[m.type]}` : m.type;
+      // 사용자가 직접 넣은 항목(입력칸·마우스)은 번호 대신 가린 내용으로 구분한다 (버튼 이름에도 쓴다)
+      map[m.id] = m.source === "manual" ? `직접: ${m.original}` : total[m.type] > 1 ? `${m.type} ${seen[m.type]}` : m.type;
     });
     return map;
   }, [masks]);
@@ -275,8 +275,8 @@ export default function DeidStep({
                         m.enabled ? "text-[#334155]" : "text-gray-400 line-through",
                       ].join(" ")}
                     >
-                      {m.type === "직접" ? (
-                        // 마우스로 직접 가린 항목은 무엇을 가렸는지 함께 보여 준다 (이 목록은 화면에만 있고 밖으로 나가지 않는다)
+                      {m.source === "manual" ? (
+                        // 사용자가 직접 넣은 항목(입력칸·마우스)은 무엇을 가렸는지 함께 보여 준다 (이 목록은 화면에만 있고 밖으로 나가지 않는다)
                         <>
                           직접<span className="font-medium text-gray-500"> : {m.original}</span>
                         </>
