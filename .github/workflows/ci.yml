@@ -1,7 +1,7 @@
 # PR마다 도는 검사. **여기서 깨지면 머지하지 않는다.**
 #
 # 이 저장소의 정적 검사는 세 축이다:
-#   1) web 프런트가 타입·빌드를 통과하는가
+#   1) web 프런트가 타입·테스트·빌드를 통과하는가
 #   2) web 코드가 lint 규칙(Next.js 권장 + TypeScript)을 경고 없이 통과하는가
 #   3) 비식별 전 원본·정답셋이 저장소에 섞여 들어오지 않았는가 (프로젝트 절대 규칙)
 name: CI
@@ -32,7 +32,7 @@ jobs:
           fi
           echo "OK — 민감 디렉터리 추적 없음"
 
-  # 프런트가 타입 검사와 빌드를 통과하는가.
+  # 프런트가 타입 검사·테스트·빌드를 통과하는가.
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -50,6 +50,11 @@ jobs:
 
       - name: 타입 검사
         run: npx tsc --noEmit
+
+      # 단위 테스트. 실제 AI·배포 주소를 부르는 테스트는 환경변수(LIVE·SMOKE_URL)가 없으면 건너뛴다.
+      - name: 테스트
+        if: always()
+        run: npm test
 
       - name: 빌드
         if: always()

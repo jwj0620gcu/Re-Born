@@ -10,6 +10,7 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:smoke": "vitest run lib/__tests__/smoke.test.ts",
     "test:live": "LIVE=1 vitest run lib/research/__tests__/live.test.ts",
     "test:live:interview": "LIVE=1 vitest run lib/__tests__/interviewEngine.live.test.ts",
     "postinstall": "node scripts/copy-ocr.mjs"
