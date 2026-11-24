@@ -658,7 +658,8 @@ export default function PdfMaskPreview({
                           className="group absolute rounded-[2px] bg-[#0b1220]"
                           style={{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%`, height: `${b.h}%` }}
                         >
-                          {bi < own.length && (
+                          {/* ×는 OCR 글자가 없어 왼쪽 목록에 항목이 안 생긴 상자에만 — 글자가 있으면 목록에서 지운다(상자도 같이 지워진다) */}
+                          {bi < own.length && !own[bi].maskIds?.length && (
                             <button
                               type="button"
                               aria-label="가림 지우기"
