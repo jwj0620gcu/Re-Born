@@ -8,13 +8,15 @@
 ```bash
 supabase link --project-ref <프로젝트 ref>   # 저장소 루트에서
 supabase db push                              # migrations 적용
-supabase config push                          # 인증 설정 적용(익명 로그인 켬, 이메일 가입 끔)
+supabase config push                          # 인증 설정 적용(익명 로그인 켬). 확인 없이 바로 적용되니 먼저 config.toml을 본다
 ```
 
 `config.toml`에서 바꿔 둔 것:
 
 - `enable_anonymous_sign_ins = true` — 접근 코드는 익명 로그인에 붙는다. 꺼져 있으면 아무도 못 들어온다.
-- `[auth.email] enable_signup = false` — 이메일 계정은 운영자만 쓰고, 대시보드에서 직접 만든다.
+- `[auth.email] enable_signup = true` — 끄면 이메일 로그인 자체가 막혀 운영자도 못 들어온다. 그래서 켜 둔다.
+  누가 이메일로 가입해도 권한은 없다: 운영자 표시는 SQL로만 바꿀 수 있고, 접근 코드는 익명 로그인에만 붙는다.
+- 그 밖의 값은 프로젝트 기본값과 같게 맞춰 둔 것이다. `config push`는 파일 전체를 적용하므로 함부로 바꾸지 않는다.
 
 웹앱(`web/`) 환경변수 두 개를 넣는다. 둘 다 공개 키다.
 
