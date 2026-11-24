@@ -89,7 +89,6 @@ const MAX_CTX_SHOWN = 30;
 /** 대화 영역 맨 위 24px은 투명 → 불투명 (위로 올라간 말풍선이 위 끝에서 잘린 선 없이 자연스럽게 사라진다) */
 const LIST_TOP_FADE = "linear-gradient(to bottom, transparent, #000 24px)";
 const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
-const UNKNOWN_A = "모르겠습니다";
 const EXTRA_DONE_TEXT = "덧붙여 주신 내용도 반영했어요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const DONE_TEXT = "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const UNKNOWN_DONE_TEXT =
@@ -207,10 +206,9 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
   const currentKind = questions[idx]?.kind;
   const countryAnswered = qa.some((p) => p.kind === "country" || p.kind === "countryRegion");
   const checkKind = currentKind === "countryRegion" && countryAnswered ? "region" : currentKind;
-  // "모름" 버튼은 지금 질문이 "모름"을 받을 때만 보인다
-  const showUnknown = !finished && !pending && checkKind !== undefined && checkAnswer(checkKind, UNKNOWN_A).ok;
-  // 추천 칩: 지금 질문에 AI가 붙여 준 답 후보(대화·자료에 맞게). 고정 목록은 쓰지 않는다
-  const chips = finished ? [] : (questions[idx]?.chips ?? []);
+  // 추천 칩: 지금 질문에 AI가 붙여 준 답 후보(대화·자료에 맞게). 고정 목록은 쓰지 않는다.
+  // "모르겠습니다" 버튼은 두지 않는다 — 모르면 입력칸에 적는다
+  const chips = finished || pending ? [] : (questions[idx]?.chips ?? []);
   // 살펴본 항목 수 (박해 질문 포함, 새 상태 없이 qa에서 계산)
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
@@ -406,8 +404,8 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
       // 질문을 다 마친 뒤에도 추가 내용을 적을 수 있고, 다 됐으면 바로 아래 줄의 "다음 단계".
       dock={
         <>
-          {showUnknown && (
-            // 입력칸과 같은 모서리(14px). 추천 칩과 "모르겠습니다" 모두 같은 모양 — 빛이 테두리를 따라 돈다(.chip-shine)
+          {chips.length > 0 && (
+            // 입력칸과 같은 모서리(14px). 빛이 테두리를 따라 돈다(.chip-shine)
             // 입력창과 16px 띄운다 — 버튼과 입력창이 붙어 보이지 않으면서 한 묶음으로 읽히게
             <div className="mb-4 flex flex-wrap justify-center gap-2">
               {chips.map((c) => (
@@ -420,13 +418,6 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
                   {c}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => send(UNKNOWN_A, false)}
-                className="chip-shine inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] px-6 text-[0.95rem] font-bold text-brand-blue transition-transform hover:scale-[1.04] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
-              >
-                {UNKNOWN_A}
-              </button>
             </div>
           )}
           <Composer
