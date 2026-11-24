@@ -2,16 +2,16 @@
  * AI 인터뷰 API(/api/interview)의 요청·응답 형식과 검증. 서버와 클라이언트가 함께 쓴다.
  *
  * 비식별 경계: 서버로 가는 요청은 반드시 buildInterviewRequest로 만든다.
- * - 질문·답변·쟁점은 maskOutbound를 거친 마스킹본만 넣는다.
+ * - 질문·답변·쟁점은 maskForAi(해제한 항목도 다시 가림)를 거친 마스킹본만 넣는다.
  * - messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
- * - known(이미 확인된 조건)도 같은 maskOutbound를 거치고, 항목마다 MAX_KNOWN_TEXT자로 자른다.
+ * - known(이미 확인된 조건)도 같은 maskForAi를 거치고, 항목마다 MAX_KNOWN_TEXT자로 자른다.
  * - missing은 고정된 항목 이름(ASK_KEYS)만 담는다 — 사건 내용이 없다.
- * - doc(업로드 자료 요약: 국가·연도별 사건·위험과 행위자)도 maskOutbound를 거친다 — AI가 자료를 알고 묻게 한다.
+ * - doc(업로드 자료 요약: 국가·연도별 사건·위험과 행위자)도 maskForAi를 거친다 — AI가 자료를 알고 묻게 한다.
  *
  * 응답에는 다음 질문과 함께 facts(지금까지 대화에서 사용자가 직접 말한 사실)가 온다.
  * 답 하나에 국가·시기·박해가 함께 들어 있어도 칸마다 다시 묻지 않게 하려는 것. 말하지 않은 값은 null(미상).
  */
-import { maskOutbound, type Mask } from "@/lib/deid";
+import { maskForAi, type Mask } from "@/lib/deid";
 import { ASK_KEYS, type AskKey, type CaseConditions } from "@/lib/caseConditions";
 import { QUESTION_KINDS, isQuestionKind, isUnknownAnswer, type QuestionKind } from "@/lib/interviewCheck";
 
@@ -261,7 +261,7 @@ export function parseNextQuestion(v: unknown): NextQuestion | null {
 
 /**
  * 서버로 보낼 요청을 만든다 (클라이언트). 외부로 나가는 인터뷰 데이터는 반드시 이 함수를 거친다.
- * 질문·답변·쟁점·known을 한 번에 maskOutbound에 넣어 같은 값은 같은 자리표시자가 되게 한다.
+ * 질문·답변·쟁점·known을 한 번에 maskForAi에 넣어 같은 값은 같은 자리표시자가 되게 한다.
  * conditions는 buildCaseConditions(extracted, qa)의 결과, missing은 askMissing의 결과, docNotes는 자료 요약(docNotesOf).
  * 본문 한도를 넘으면 오래된 이력부터 뺀다.
  */
@@ -277,7 +277,7 @@ export function buildInterviewRequest(
   const topIssues = issues.slice(0, MAX_ISSUES);
   const knownIn = KNOWN_KEYS.map((k) => conditions[k]?.trim() ?? "");
   const docIn = docNotes.slice(0, MAX_DOC_NOTES);
-  const masked = maskOutbound([...recent.flatMap((h) => [h.q, h.a]), ...topIssues, ...knownIn, ...docIn], masks);
+  const masked = maskForAi([...recent.flatMap((h) => [h.q, h.a]), ...topIssues, ...knownIn, ...docIn], masks);
   const cut = (s: string) => s.slice(0, MAX_TEXT);
 
   let history: HistoryItem[] = recent.map((h, i) => ({ q: cut(masked[2 * i]), a: cut(masked[2 * i + 1]), kind: h.kind }));
