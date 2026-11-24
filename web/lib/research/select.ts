@@ -19,7 +19,7 @@ import type { Assessment, CollectedDoc, DocMeta, EvidenceCard, Paragraph, TextRa
 const MIN_RANK_CHARS = 60;
 const MAX_RANK_PARAS = 4000;
 const TOP_PER_ISSUE = 12;
-const LONG_REPORT_PAGES = 40;
+export const LONG_REPORT_PAGES = 40;
 const LONG_REPORT_TOP_PER_ISSUE = 16;
 const CONTEXT_PER_ISSUE = 8;
 const MAX_SHOWN = 60;
@@ -290,7 +290,7 @@ export async function judgeDocument(
   doc: CollectedDoc,
   shown: readonly number[],
   issues: readonly IssueQuery[],
-  hints: { countryEn: string; regionEn: string | null; period: string | null },
+  hints: { countryEn: string; regionEn: string | null; period: string | null; keepFullSelection?: boolean },
 ): Promise<RawJudgement> {
   const byId = new Map(doc.paragraphs.map((p) => [p.paraId, p]));
   const lines = shown.map((id) => {
@@ -311,7 +311,7 @@ export async function judgeDocument(
     `문단(전체 ${doc.paragraphs.length}개 중 ${shown.length}개):`,
     ...lines,
   ].join("\n");
-  const expanded = shown.length > CONTEXT_BATCH_LIMIT;
+  const expanded = !hints.keepFullSelection && shown.length > CONTEXT_BATCH_LIMIT;
   const { value } = await structured(cfg, {
     name: "evidence_selection",
     schema: SELECT_SCHEMA as unknown as Record<string, unknown>,
