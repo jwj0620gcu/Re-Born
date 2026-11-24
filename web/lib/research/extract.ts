@@ -10,6 +10,7 @@
  *   - 줄 끝 하이픈 분철(exam-\nple)은 붙인다
  */
 import { Parser } from "htmlparser2";
+import { repositoryPage } from "./repositoryPage";
 import type { Paragraph } from "./types";
 
 const BLOCK_TAGS = new Set([
@@ -448,13 +449,15 @@ export async function extractParagraphs(
   kind: "pdf" | "html",
   maxPages = Infinity,
   range?: { from: number; to: number },
+  sourceUrl?: string,
 ): Promise<{ paragraphs: Paragraph[]; pages: number | null }> {
   if (kind === "pdf") {
     const pages = await readPdf(bytes, maxPages, range);
     return { paragraphs: pdfParagraphs(pages), pages: pages.length };
   }
   const html = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-  return { paragraphs: htmlParagraphs(html), pages: null };
+  const body = sourceUrl ? repositoryPage(sourceUrl, html)?.body : undefined;
+  return { paragraphs: htmlParagraphs(body ?? html), pages: null };
 }
 
 /** 오류·차단 페이지 판별 (coi.py ERROR_PAGE·CHALLENGE와 같은 문구) */
