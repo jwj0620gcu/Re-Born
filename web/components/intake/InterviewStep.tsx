@@ -22,6 +22,7 @@ import {
 import {
   EMPTY_FACTS,
   MAX_QUESTIONS,
+  MAX_TEXT,
   buildInterviewRequest,
   docNotesOf,
   fetchNextQuestion,
@@ -436,6 +437,8 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
               pending ? "다음 질문을 고르고 있어요…" : finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"
             }
             onSend={send}
+            // 답 하나는 MAX_TEXT자까지 AI에 간다 — 넘으면 보내지 않고 나눠 보내라고 안내한다
+            maxLength={MAX_TEXT}
           />
         </>
       }
