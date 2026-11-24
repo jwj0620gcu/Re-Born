@@ -37,6 +37,8 @@ export default function IntakeFlow() {
   const [scanBoxes, setScanBoxes] = useState<ScanBoxes>(new Map());
   /** 업로드 화면의 파일 목록 — 이전 단계로 돌아와도 남아 있어, 빠뜨린 파일만 더 올릴 수 있다 */
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
+  /** 업로드 화면 입력창에 적은 사건 개요 — 파일 목록처럼 단계를 오가도 남는다 */
+  const [uploadNote, setUploadNote] = useState("");
   const [masks, setMasks] = useState<Mask[]>([]);
   const [maskedText, setMaskedText] = useState("");
   /** 마지막으로 분석한 비식별 텍스트 (같으면 다시 분석해도 대화를 지우지 않는다) */
@@ -78,14 +80,16 @@ export default function IntakeFlow() {
           <UploadStep
             items={uploadItems}
             setItems={setUploadItems}
+            note={uploadNote}
+            setNote={setUploadNote}
             onText={(text, name, files, scans, ocr) => {
               setFileName(name);
-              if (sameFiles([...pdfFiles, ...scanFiles], [...files, ...scans])) {
-                // 파일을 바꾸지 않고 돌아온 것뿐 → 비식별 설정과 이후 단계를 그대로 둔다
+              if (text === rawText && sameFiles([...pdfFiles, ...scanFiles], [...files, ...scans])) {
+                // 파일도 적은 글도 바꾸지 않고 돌아온 것뿐 → 비식별 설정과 이후 단계를 그대로 둔다
                 advance("deid");
                 return;
               }
-              // 자료가 바뀜(파일 추가·삭제) → 비식별 설정은 이어받고, 분석 이후는 새로 시작
+              // 자료가 바뀜(파일 추가·삭제, 적은 글 수정) → 비식별 설정은 이어받고, 분석 이후는 새로 시작
               setPdfFiles(files);
               setScanFiles(scans);
               setOcrPages(ocr);
@@ -103,18 +107,6 @@ export default function IntakeFlow() {
               clearDownstream();
               setReached(["upload", "deid"]);
               setStep("deid");
-            }}
-            onSkip={() => {
-              // 파일 없이 → 비식별·분석은 건너뛰고 인터뷰부터 새로
-              setRawText("");
-              setPdfFiles([]);
-              setScanFiles([]);
-              setOcrPages(new Map());
-              setScanBoxes(new Map());
-              setMasks([]);
-              clearDownstream();
-              setReached(["upload", "interview"]);
-              setStep("interview");
             }}
           />
         );
