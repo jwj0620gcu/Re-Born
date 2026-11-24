@@ -487,6 +487,12 @@ export default function PdfMaskPreview({
             개인정보를 가리는 중…
           </p>
         )}
+        {/* 처음 쓰는 사람도 알 수 있게: 놓친 곳은 미리보기에서 직접 끌어 가린다 (스캔 쪽만 있으면 위 제목이 이미 그렇게 안내한다) */}
+        {done && pages.some((pg) => !pg.scan || pg.text) && (
+          <p className="mt-1 pl-8 text-[0.8rem] text-gray-500 [word-break:keep-all]">
+            빠진 곳이 있으면 아래 문서에서 마우스로 끌어 바로 가릴 수 있어요.
+          </p>
+        )}
       </div>
       <style jsx>{`
         .mask-pop {
