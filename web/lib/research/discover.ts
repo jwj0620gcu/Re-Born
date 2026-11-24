@@ -274,7 +274,6 @@ export interface PriorityContext {
   issueKeywords?: ReadonlyMap<string, readonly string[]>;
   now?: Date;
   canCollect?: (url: string, verified: boolean) => boolean;
-  limitedHost?: (url: string, verified: boolean) => string | null;
 }
 
 function matchedIssueTerms(candidate: Candidate, issueId: string, ctx: PriorityContext): number {
@@ -362,8 +361,6 @@ export function chooseForCollection(
     const euaa = domainOf(candidate.url).replace(/^www\./, "") === "euaa.europa.eu";
     return { candidate, series, path, pdf, covered, uscChapter, euaa };
   });
-  // USCIRF는 조사당 한 문서만 요청한다. 확인된 국가별 장이 있으면 전권에 그 기회를 쓰지 않는다.
-  const hasUscirfChapter = documents.some((d) => d.uscChapter && d.candidate.verified);
   // 공식 보고서 PDF가 보이면 같은 보고서의 소개 페이지에 수집 기회를 쓰지 않는다.
   const euaaReports = new Set(documents
     .filter((d) => d.euaa && d.pdf && d.candidate.verified)
@@ -371,13 +368,12 @@ export function chooseForCollection(
     .filter(Boolean));
   const scored = documents.flatMap(({ candidate, series, path, pdf, covered, uscChapter, euaa }) => {
     const fullAnnualReport = series === "uscirf" && !uscChapter && /annual[-_ ]*report|20\d{2}[_-]ar/i.test(`${candidate.title} ${path}`);
-    if (hasUscirfChapter && fullAnnualReport) return [];
     if (euaa && !pdf && euaaReports.has(reportKey(candidate.title)) && /^\/(?:publications|news-events)\//.test(path)) return [];
     const historicalChapter = uscChapter && covered !== null && covered >= firstYear && covered <= lastYear;
     const topicalPriority = euaa && pdf && candidate.verified && (hasCountry(candidate.title) || hasCountry(path))
       ? topicalPublicationPriority(path, firstYear, lastYear)
       : 0;
-    return [{ ...candidate, priority: prioritize(candidate, opts) + (historicalChapter ? 15 : 0) + topicalPriority }];
+    return [{ ...candidate, priority: prioritize(candidate, opts) + (historicalChapter ? 15 : 0) + topicalPriority - (fullAnnualReport ? 20 : 0) }];
   });
   const collectable = (c: Candidate) => opts.canCollect?.(c.irbOriginal?.url ?? c.url, c.verified) ?? true;
   scored.sort((a, b) => Number(collectable(b)) - Number(collectable(a)) || b.priority - a.priority);
@@ -400,21 +396,13 @@ export function chooseForCollection(
   });
   const issueIds = [...new Set(pool.flatMap((c) => c.issueIds))];
   const chosen = new Set<Candidate>();
-  const usedHosts = new Set<string>();
-  const hostKey = (c: Candidate) => opts.limitedHost?.(c.irbOriginal?.url ?? c.url, c.verified);
-  const hasFreeHost = (c: Candidate) => !usedHosts.has(hostKey(c) ?? "");
-  const select = (c: Candidate) => {
-    chosen.add(c);
-    const host = hostKey(c);
-    if (host) usedHosts.add(host);
-  };
 
   // 공통 보고서만으로 쟁점별 수집 기회가 채워지지 않도록 전용 후보를 먼저 시도한다.
   if (opts.perIssueMin > 0 && opts.max >= issueIds.length) {
     for (const id of issueIds) {
-      const candidate = pool.find(c => collectable(c) && hasFreeHost(c) && c.verified &&
+      const candidate = pool.find(c => collectable(c) && c.verified &&
         c.issueIds.length === 1 && c.issueIds[0] === id);
-      if (candidate) select(candidate);
+      if (candidate) chosen.add(candidate);
     }
   }
   // 쟁점마다 번갈아 한 건을 더 배정한다. 비슷한 관련성이면 이미 배정한 기관을 반복하지 않는다.
@@ -423,7 +411,7 @@ export function chooseForCollection(
       if (chosen.size >= opts.max) break;
       const selected = [...chosen].filter(c => c.issueIds.includes(id));
       if (selected.length >= opts.perIssueMin) continue;
-      const available = pool.filter(c => collectable(c) && hasFreeHost(c) && c.issueIds.includes(id) && !chosen.has(c));
+      const available = pool.filter(c => collectable(c) && c.issueIds.includes(id) && !chosen.has(c));
       const best = available[0];
       if (!best) continue;
       const publishers = new Set(selected.map(collectionPublisher));
@@ -431,13 +419,13 @@ export function chooseForCollection(
       const differentPublisher = available.find(c => c.verified && !publishers.has(collectionPublisher(c)) &&
         c.priority >= best.priority - 20 &&
         matchedIssueTerms(c, id, opts) >= Math.max(1, bestMatch - 1));
-      select(differentPublisher ?? best);
+      chosen.add(differentPublisher ?? best);
     }
   }
   // 등록된 경로가 있고 이번 조사에서 요청할 수 있는 문서를 먼저 채운다.
   for (const c of pool) {
     if (chosen.size >= opts.max) break;
-    if (collectable(c) && hasFreeHost(c) && !chosen.has(c)) select(c);
+    if (collectable(c)) chosen.add(c);
   }
   for (const c of pool) {
     if (chosen.size >= opts.max) break;
