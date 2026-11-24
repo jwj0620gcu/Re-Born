@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:live": "LIVE=1 vitest run lib/research/__tests__/live.test.ts",
+    "test:live:interview": "LIVE=1 vitest run lib/__tests__/interviewEngine.live.test.ts",
     "postinstall": "node scripts/copy-ocr.mjs"
   },
   "dependencies": {
