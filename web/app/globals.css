@@ -10,9 +10,11 @@ body {
   height: 100%;
 }
 
-/* 스크롤바를 항상 표시 → 화면마다 보이는 가장자리가 같아서 ←/→ 버튼의 좌우 여백이 대칭으로 유지된다 */
+/* 스크롤바 자리를 항상 비워 둔다 → 화면마다 보이는 가장자리가 같아서 ←/→ 버튼의 좌우 여백이 대칭으로 유지된다.
+   (overflow-y: scroll은 스크롤할 게 없어도 회색 막대 자리를 그려서, 자리만 비우는 scrollbar-gutter를 쓴다) */
 html {
-  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  background: #fff;
 }
 
 body {
