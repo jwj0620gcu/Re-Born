@@ -250,7 +250,8 @@ async function runInner(
       return false;
     };
     // ⑤⑥ 접근·수집
-    const got = await deps.fetchDocument(c.irbOriginal?.url ?? c.url, c.verified);
+    const original = c.irbOriginal ? await deps.fetchDocument(c.irbOriginal.url, c.verified) : undefined;
+    const got = original?.ok ? original : await deps.fetchDocument(c.url, c.verified);
     if (!got.ok) return fail("access", got.reason);
     const scopedCopy = got.scopedCopy ?? handbookCopyForTitle(got.finalUrl, c.title);
     if (scopedCopy && (got.kind !== "pdf" || got.sha256 !== scopedCopy.sha256)) {
@@ -263,7 +264,7 @@ async function runInner(
         // 쪽 수를 먼저 보지 않고 추출하면 큰 전권 PDF에서 시간이 오래 걸린다 → 크기로 1차 거름(평균 1쪽 ≈ 100KB 미만 가정)
         if (got.bytes.byteLength > 25 * 1024 * 1024) return fail("extract", "PDF가 너무 큼 — 국가별 장 대신 전권일 수 있음");
       }
-      ({ paragraphs, pages } = await extractParagraphs(got.bytes, got.kind, opts.maxPdfPages, scopedCopy?.range));
+      ({ paragraphs, pages } = await extractParagraphs(got.bytes, got.kind, opts.maxPdfPages, scopedCopy?.range, got.finalUrl));
       if (scopedCopy) {
         paragraphs = paragraphsInOfficialCopy(paragraphs, scopedCopy);
         if (!paragraphs.length) return fail("extract", "공식 보관본에서 지정한 원문 범위를 확인하지 못했어요");
@@ -274,7 +275,7 @@ async function runInner(
     }
     if (paragraphs.length === 0) return fail("extract", got.kind === "pdf" ? "텍스트 없음(스캔본일 수 있음)" : "본문 없음");
     if (looksLikeErrorPage(paragraphs)) return fail("access", "오류·차단 페이지로 보임 — 근거로 쓰지 않음");
-    if (c.irbOriginal && !matchesIrbOriginal(c.irbOriginal, got.finalUrl, paragraphs)) {
+    if (c.irbOriginal && original?.ok && !matchesIrbOriginal(c.irbOriginal, got.finalUrl, paragraphs)) {
       return fail("access", "원 발행기관 문서의 IRB 번호를 확인하지 못했어요");
     }
 

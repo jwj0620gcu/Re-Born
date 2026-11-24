@@ -42,16 +42,13 @@ it.each(directAndCopy)("차단 응답 뒤 등록된 공식 대체본의 해시�
   ]);
 });
 
-it("Refworld 발견 주소는 요청하지 않고, 주소가 등록된 경우에만 공식 사본을 요청한다", async () => {
+it("Refworld 지침은 검증된 공식 합본을 먼저 사용한다", async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValueOnce(pdf(archive));
   vi.stubGlobal("fetch", request);
   const collect = researchCollector(undefined, endpoint, "test-token");
   const url = "https://www.refworld.org/policy/legalguidance/unhcr/2004/en/32412?order=desc#document";
   expect(await collect(url, true)).toMatchObject({ ok: true, url, finalUrl: archive, publicCopy: true });
-  expect(await collect("https://www.refworld.org/policy/legalguidance/unhcr/2004/en/99999", true)).toMatchObject({ ok: false });
-  expect(request.mock.calls.map(([address, opts]) => [address, opts?.body])).toEqual([
-    [endpoint, JSON.stringify({ url: archive })],
-  ]);
+  expect(request.mock.calls.map(([, opts]) => opts?.body)).toEqual([JSON.stringify({ url: archive })]);
 });
 
 it("공식 원문이 정상 응답하면 등록된 대체본을 추가 요청하지 않는다", async () => {
@@ -65,7 +62,7 @@ it("발견 전용 출처를 요청하지 않고 약관 미확인 출처당 한 �
   const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ reason: "http_403" }, { status: 422 }));
   vi.stubGlobal("fetch", request);
   const collect = researchCollector(undefined, endpoint, "test-token");
-  expect(await collect("https://www.refworld.org/document", true)).toMatchObject({ ok: false });
+  expect(await collect("https://portal.refworld.org/document", true)).toMatchObject({ ok: false });
   expect(await collect("https://www.uscirf.gov/first.pdf", true)).toMatchObject({ ok: false });
   expect(await collect("https://uscirf.gov/second.pdf", true)).toMatchObject({ ok: false });
   expect(request).toHaveBeenCalledTimes(1);
@@ -123,7 +120,7 @@ it("새 수집 경로에서도 발견 전용 출처에 요청하지 않는다", 
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
   const collect = researchCollector(undefined, endpoint, "test-token");
-  for (const host of ["www.ecoi.net", "amnesty.org", "other.amnesty.org", "refworld.org", "reliefweb.int"]) {
+  for (const host of ["other.ecoi.net", "amnesty.org", "other.amnesty.org", "other.refworld.org", "api.reliefweb.int"]) {
     expect(await collect(`https://${host}/public-document`, true)).toMatchObject({ ok: false });
   }
   expect(request).not.toHaveBeenCalled();
@@ -166,4 +163,43 @@ it("미 국무부 구판 수집이 실패하면 GovInfo의 가나 장을 사용�
   expect(await researchCollector(undefined, endpoint, "test-token")(state, true)).toMatchObject({
     ok: true, finalUrl: govinfo, publicCopy: true, scopedCopy: { range: { from: 302, to: 318 }, headings: { start: "GHANA", end: "GUINEA" } },
   });
+});
+
+
+it.each([
+  ["https://ecoi.net/en/document/123.html?tracking=1", "https://www.ecoi.net/en/document/123.html",
+    '<div class="document-content"><a href="/en/file/local/456/unrelated.pdf">Other</a><a href="/en/file/local/123/report.pdf">PDF</a></div>',
+    "https://www.ecoi.net/en/file/local/123/report.pdf"],
+  ["https://reliefweb.int/report/example/report", "https://reliefweb.int/report/example/report",
+    '<section class="rw-attachment--report"><a href="/attachments/12345678-abcd-1234-abcd-123456789abc/report.pdf">Download Report</a></section>',
+    "https://reliefweb.int/attachments/12345678-abcd-1234-abcd-123456789abc/report.pdf"],
+  ["https://refworld.org/reference/countryrep/org/2025/123", "https://www.refworld.org/reference/countryrep/org/2025/123",
+    '<main><a href="/sites/default/files/2025-01/report.pdf">Download</a></main>',
+    "https://www.refworld.org/sites/default/files/2025-01/report.pdf"],
+])("공개 문서 소개에서 원문 첨부를 받아 같은 출처의 두 번째 문서도 읽는다 (%s)", async (alias, landing, markup, attachment) => {
+  const html = new TextEncoder().encode(markup);
+  const second = new URL("/another.pdf", landing).href;
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(html, { headers: {
+      "Content-Type": "text/html", "X-Coi-Final-Url": landing, "X-Coi-Sha256": sha256(html),
+    } }))
+    .mockResolvedValueOnce(pdf(attachment))
+    .mockResolvedValueOnce(pdf(second));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  expect(await collect(alias, false)).toMatchObject({ ok: false });
+  expect(await collect(alias, true)).toMatchObject({ ok: true, url: alias, finalUrl: attachment, kind: "pdf", sha256: sha256(bytes) });
+  expect(await collect(second, true)).toMatchObject({ ok: true });
+  expect(request.mock.calls.map(([, opts]) => opts?.body)).toEqual(
+    [landing, attachment, second].map(url => JSON.stringify({ url })),
+  );
+});
+
+it("ecoi.net의 본문에서만 발췌하고 문서 소개·메뉴는 제외한다", async () => {
+  const { extractParagraphs } = await import("../extract");
+  const source = "https://www.ecoi.net/en/document/123.html";
+  const body = "The document body contains a paragraph of country information that can be quoted.";
+  const html = new TextEncoder().encode(`<main><div class="document-content"><p>${body}</p></div><aside>Catalog only.</aside></main>`);
+  const result = await extractParagraphs(html, "html", undefined, undefined, source);
+  expect(result.paragraphs.map(p => p.text)).toEqual([body]);
 });

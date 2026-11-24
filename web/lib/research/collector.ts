@@ -2,12 +2,17 @@ import policy from "../../collector/policy.json";
 import { detectKind, fetchDocument, readCapped, sha256, stripQuery, urlProblem, type FetchResult } from "./fetchDoc";
 import { CHALLENGE } from "./extract";
 import { isBlocked } from "./sources";
+import { repositoryPage } from "./repositoryPage";
 import { scopedOfficialCopyFor } from "./officialCopies";
 
 const automatic = new Set(policy.automatic);
 const allowed = new Set([...policy.automatic, ...policy.robotsRequired]);
 const copies = new Map(Object.entries(policy.publicCopies));
-const sourceApprovals: readonly { hostname: string; exactPaths: string[]; pathPrefixes: string[] }[] = policy.sourceApprovals;
+const sourceApprovals: readonly {
+  hostname: string; exactPaths: string[]; pathPrefixes: string[]; multipleDocuments?: boolean;
+}[] = policy.sourceApprovals;
+const repositories = new Set(sourceApprovals.filter(grant => grant.multipleDocuments).map(grant => grant.hostname));
+const canonicalHosts = new Map([["ecoi.net", "www.ecoi.net"], ["refworld.org", "www.refworld.org"], ["www.reliefweb.int", "reliefweb.int"]]);
 
 function hostname(url: string): string | null {
   if (urlProblem(url)) return null;
@@ -25,7 +30,13 @@ function canCheckPublicHost(url: URL) {
 }
 
 function collectionRoute(url: string, verified: boolean) {
-  const clean = stripQuery(url);
+  let clean = stripQuery(url);
+  const canonical = canonicalHosts.get(hostname(clean) ?? "");
+  if (canonical) {
+    const parsed = new URL(clean);
+    parsed.hostname = canonical;
+    clean = parsed.href;
+  }
   const host = hostname(clean);
   const registered = !!host && allowed.has(host);
   const target = verified && registered ? url.split("#", 1)[0] : clean;
@@ -34,6 +45,7 @@ function collectionRoute(url: string, verified: boolean) {
   const targets: string[] = [];
   if (registered || (verified && host && canCheckPublicHost(new URL(clean)) && !isBlocked(clean))) targets.push(target);
   if (copy && (allowed.has(hostname(copy) ?? "") || (scopedCopy && canCheckPublicHost(new URL(copy))))) targets.push(copy);
+  if (scopedCopy && host === "www.refworld.org") targets.reverse();
   return { target, targets, scopedCopy };
 }
 
@@ -47,7 +59,7 @@ export function limitedCollectorHost(url: string, verified: boolean): string | n
   const first = collectionRoute(url, verified).targets[0];
   if (!first) return null;
   const host = new URL(first).hostname;
-  return automatic.has(host) ? null : host.replace(/^www\./, "");
+  return automatic.has(host) || repositories.has(host) ? null : host.replace(/^www\./, "");
 }
 
 async function collectRemote(endpoint: string, token: string, target: string, signal?: AbortSignal): Promise<FetchResult> {
@@ -94,6 +106,17 @@ export function researchCollector(
 ): (url: string, verified: boolean) => Promise<FetchResult> {
   if (!endpoint && !token) return (url, verified) => fetchDocument(url, { verified });
   const attempted = new Set<string>();
+  const waiting = new Map<string, Promise<FetchResult>>();
+  const requestDocument = (url: string) => {
+    const host = new URL(url).hostname;
+    if (!repositories.has(host)) return collectRemote(endpoint!, token!, url, signal);
+    // Keep requests to each approved repository sequential, including its first-party PDF attachments.
+    const request = Promise.resolve(waiting.get(host)).then(() => signal?.aborted
+      ? { ok: false as const, url, reason: "조사가 중단됐어요" }
+      : collectRemote(endpoint!, token!, url, signal));
+    waiting.set(host, request);
+    return request;
+  };
   const archives = new Map<string, Promise<FetchResult>>();
   return async (url, verified) => {
     const { target, targets, scopedCopy } = collectionRoute(url, verified);
@@ -104,17 +127,35 @@ export function researchCollector(
     const failures: string[] = [];
     for (const candidate of targets) {
       const key = new URL(candidate).hostname.replace(/^www\./, "");
-      const limited = !automatic.has(new URL(candidate).hostname);
+      const host = new URL(candidate).hostname;
+      const limited = !automatic.has(host) && !repositories.has(host);
       const isScopedCopy = scopedCopy?.url === candidate;
       let request = isScopedCopy ? archives.get(candidate) : undefined;
       if (!request) {
         if (limited && attempted.has(key)) continue;
         if (limited) attempted.add(key);
-        request = collectRemote(endpoint, token, candidate, signal);
+        request = requestDocument(candidate);
         if (isScopedCopy) archives.set(candidate, request);
       }
       const next = await request;
-      if (next.ok) return { ...next, url, publicCopy: candidate !== target, scopedCopy: isScopedCopy ? scopedCopy : undefined };
+      if (next.ok) {
+        const page = next.kind === "html" && repositories.has(host)
+          ? repositoryPage(next.finalUrl, new TextDecoder().decode(next.bytes))
+          : undefined;
+        if (page?.attachment) {
+          const attachment = await requestDocument(page.attachment);
+          if (attachment.ok && attachment.kind === "pdf") return { ...attachment, url, publicCopy: true };
+          if (!page.body) {
+            failures.push(attachment.ok ? "첨부 파일이 PDF로 열리지 않았어요" : `첨부 원문: ${attachment.reason}`);
+            continue;
+          }
+        }
+        if (page?.body === "") {
+          failures.push("문서 소개만 있고 인용할 원문이 없어요");
+          continue;
+        }
+        return { ...next, url, publicCopy: candidate !== target, scopedCopy: isScopedCopy ? scopedCopy : undefined };
+      }
       failures.push(candidate === target ? next.reason : `공식 대체본: ${next.reason}`);
     }
     return { ok: false, url, reason: failures.join(" / ") || "동일 출처의 자동 수집 시도 한도 도달" };
