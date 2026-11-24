@@ -19,8 +19,8 @@
 
 | 소스 | 도메인 | 비고 |
 |---|---|---|
-| ecoi.net | ecoi.net | TDM 유보. 문서를 찾은 뒤 원 발행처 URL로 수집 |
-| UNHCR Refworld | refworld.org | 봇 차단. UNHCR 자체 문서(Eligibility Guidelines, Position Paper)는 unhcr.org에서 찾음 |
+| ecoi.net | ecoi.net | 프로젝트에 허락된 비상업적 조사에서 공개 본문·PDF 수집. 원 발행처도 확인 |
+| UNHCR Refworld | refworld.org | 프로젝트에 허락된 비상업적 조사에서 공개 본문·PDF 수집. 차단 시 UNHCR·유엔 디지털도서관의 공식 게재본 확인 |
 | EUAA COI Portal | coi.euaa.europa.eu | 미확인 |
 | 스웨덴 Lifos | lifos.migrationsverket.se | 미확인. 스웨덴어 문서 다수 |
 
@@ -38,7 +38,7 @@
 | EUAA Country Guidance | euaa.europa.eu | 미확인 |
 | UNHCR | unhcr.org | 미확인 |
 | OHCHR UPR, 조약기구 | ohchr.org, uhri.ohchr.org | 미확인. UHRI는 권고 색인이므로 발견 용도 |
-| ReliefWeb | reliefweb.int | 개인·비상업, API 승인 전 발견만 |
+| ReliefWeb | reliefweb.int | 프로젝트에 허락된 비상업적 조사에서 공개 보고서 웹페이지·첨부 PDF 수집. API는 별도의 승인된 appname 필요 |
 | 안보리 전문가 패널 | main.un.org/securitycouncil, undocs.org | 미확인 |
 | Ireland RDC | rdc.ie | 미확인 |
 | Netherlands BZ, Switzerland SEM | government.nl, sem.admin.ch | 미확인 |

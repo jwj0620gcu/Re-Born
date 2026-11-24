@@ -10,7 +10,10 @@
   ],
   "discoveryOnly": ["amnesty.org", "ecoi.net", "refworld.org", "reliefweb.int"],
   "sourceApprovals": [
-    {"hostname": "www.amnesty.org", "exactPaths": [], "pathPrefixes": ["/"]}
+    {"hostname": "www.amnesty.org", "exactPaths": [], "pathPrefixes": ["/"]},
+    {"hostname": "www.ecoi.net", "exactPaths": [], "pathPrefixes": ["/"], "multipleDocuments": true},
+    {"hostname": "www.refworld.org", "exactPaths": [], "pathPrefixes": ["/"], "multipleDocuments": true},
+    {"hostname": "reliefweb.int", "exactPaths": [], "pathPrefixes": ["/"], "multipleDocuments": true}
   ],
   "publicCopies": {
     "https://www.gov.uk/government/publications/afghanistan-country-policy-and-information-notes/country-policy-and-information-note-fear-of-the-taliban-afghanistan-february-2026-accessible": "https://assets.publishing.service.gov.uk/media/69a0669cc497bac082bc7743/AFG_CPIN_Fear_of_the_Taliban.pdf",

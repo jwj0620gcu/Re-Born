@@ -14,7 +14,7 @@ class PublicCollectionTests(unittest.TestCase):
         self.assertTrue(collect.allowed_origin(self.url))
         for url in ("http://reports.example.org/report", self.url + "?tracking=1",
                     "https://username@reports.example.org/report", "https://reports.example.org:8443/report",
-                    "https://localhost/report", "https://www.ecoi.net/report"):
+                    "https://localhost/report", "https://other.ecoi.net/report"):
             with self.subTest(url=url):
                 self.assertFalse(collect.allowed_origin(url))
 
@@ -75,3 +75,14 @@ class PublicCollectionTests(unittest.TestCase):
                 patch.object(collect, "get_public", return_value=(404, {}, b"")) as request:
             self.assertEqual(collect.collect(document), "robots_http_404")
         request.assert_called_once()
+
+
+    def test_approved_repositories_still_check_robots_before_document(self):
+        for host in ("www.ecoi.net", "www.refworld.org", "reliefweb.int"):
+            document = f"https://{host}/report.pdf"
+            self.assertTrue(collect.allowed_origin(document))
+            with self.subTest(host=host), \
+                    patch.object(collect, "resolve_public", return_value=self.endpoint), \
+                    patch.object(collect, "get_public", return_value=(403, {}, b"")) as request:
+                self.assertEqual(collect.collect(document), "robots_http_403")
+            request.assert_called_once_with(f"https://{host}/robots.txt", self.endpoint, collect.MAX_ROBOTS_BYTES)
