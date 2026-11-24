@@ -7,7 +7,7 @@ import type { QA } from "./InterviewStep";
 import { maskOutbound, type Extracted, type Mask } from "@/lib/deid";
 import type { InterviewFacts } from "@/lib/interviewApi";
 import { displayAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
-import { buildCaseConditions, canStartResearch, normalizePeriod } from "@/lib/caseConditions";
+import { buildCaseConditions, canStartResearch, normalizePeriod, usableAnswers } from "@/lib/caseConditions";
 import { PRIMARY_SM_BTN, QUIET_BTN } from "@/components/ui/outlineButton";
 
 interface ConfirmStepProps {
@@ -49,7 +49,8 @@ const answer = (a: string) => (isUnknownAnswer(a) ? UNKNOWN_LABEL : a);
  */
 function buildPlan(extracted: Extracted | null, qa: QA[], facts: InterviewFacts): Plan {
   const c = buildCaseConditions(extracted, qa, facts);
-  const of = (...kinds: QA["kind"][]) => qa.filter((p) => kinds.includes(p.kind));
+  // AI가 말이 안 되거나 무관하다고 판정한 답은 정리에 쓰지 않는다 (확인 필요 목록으로 따로 보여 준다)
+  const of = (...kinds: QA["kind"][]) => usableAnswers(qa).filter((p) => kinds.includes(p.kind));
 
   // "모름" 답은 빼고 보여 준다 — 국가 질문에 모름이라 했다가 다른 답에서 밝힌 국가(c.country)를 가리지 않게
   // 조사에 실제로 쓰는 국가·지역(조건)을 보여 준다 — 정정하기 전 답("투발루")이 정정한 값과 함께 보이지 않게
@@ -122,6 +123,18 @@ export default function ConfirmStep({ extracted, qa, facts, masks, onBack }: Con
       }
     >
       <div className="flex flex-col gap-3">
+        {/* 인터뷰에서 되물어도 말이 안 되거나 자료와 어긋난 답 — 조사 조건에는 넣지 않았다 */}
+        {facts.unsure.length > 0 && (
+          <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[0.85rem] text-amber-800 [word-break:keep-all]">
+            <p className="font-semibold">확인이 필요한 답이 있어요</p>
+            <ul className="mt-1 list-disc pl-5">
+              {facts.unsure.map((u) => (
+                <li key={u}>{u}</li>
+              ))}
+            </ul>
+            <p className="mt-1 text-[0.8rem] text-amber-700">이 답은 조사 조건에 넣지 않았어요. 맞는 값이 있으면 아래 항목의 ‘고치기’로 적어 주세요.</p>
+          </div>
+        )}
         <Section label="출신 국가·지역" edited={originEdited} onEdit={editBtn("origin")}>
           {editing === "origin" ? (
             <OriginEditor
