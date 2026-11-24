@@ -246,10 +246,12 @@ export default function DeidStep({
           )}
 
           {masks.length === 0 ? (
-            <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-[0.85rem] text-gray-400">
+            <p className="rounded-lg bg-gray-50 px-3 py-4 text-center text-[0.85rem] text-gray-400 [word-break:keep-all]">
               자동으로 찾은 항목이 없어요.
               <br />
-              그래도 놓친 개인정보가 있을 수 있으니 문서를 확인하고, 있으면 직접 추가해 주세요.
+              그래도 놓친 개인정보가 있을 수 있으니
+              <br />
+              문서를 확인하고, 있으면 직접 추가해 주세요.
             </p>
           ) : (
             <ul className="flex flex-col gap-3">
