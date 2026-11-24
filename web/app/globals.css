@@ -167,3 +167,42 @@ body {
     animation: none;
   }
 }
+
+/* 상단 진행 표시: 지금 단계 점이 톡 나타나고, 뒤에서 은은하게 번진다 */
+@keyframes stepPop {
+  0% {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.step-pop {
+  animation: stepPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s both;
+}
+@keyframes stepHalo {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  70%,
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+.step-halo {
+  animation: stepHalo 2.2s ease-out 0.6s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .step-pop,
+  .step-halo {
+    animation: none;
+  }
+  .step-halo {
+    opacity: 0;
+  }
+}

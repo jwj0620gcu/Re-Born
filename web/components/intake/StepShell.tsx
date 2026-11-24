@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import BrandMark from "@/components/brand/BrandMark";
 import ArrowButton from "@/components/ui/ArrowButton";
 import { OUTLINE_BTN } from "@/components/ui/outlineButton";
@@ -14,6 +14,9 @@ export const STEPS = [
 ] as const;
 
 export type StepKey = (typeof STEPS)[number]["key"];
+
+/** 진행 표시 선이 마지막으로 채워져 있던 단계 — 단계가 바뀌어도 이어서 움직이도록 컴포넌트 밖에 둔다 */
+let lastShownIdx = 0;
 
 /** 진행 표시에서 단계 이동: reached(가 본 단계)만 누를 수 있다. IntakeFlow가 제공한다 */
 export const StepNavContext = createContext<{ reached: StepKey[]; go: (k: StepKey) => void } | null>(null);
@@ -67,6 +70,15 @@ export default function StepShell({
   const centered = align === "center";
   const navContext = useContext(StepNavContext);
   const nav = lockNav ? null : navContext;
+  // 가 본 가장 먼 단계 (선의 연파랑 구간)
+  const furthestIdx = Math.max(currentIdx, ...STEPS.map((st, i) => (nav?.reached.includes(st.key) ? i : 0)));
+  // 단계마다 StepShell이 새로 그려지므로, 직전 단계 위치에서 시작해 지금 단계까지 선이 채워지게 한다
+  const [shownIdx, setShownIdx] = useState(lastShownIdx);
+  useEffect(() => {
+    lastShownIdx = currentIdx;
+    const id = requestAnimationFrame(() => setShownIdx(currentIdx));
+    return () => cancelAnimationFrame(id);
+  }, [currentIdx]);
 
   return (
     <div className={["relative flex flex-col overflow-clip bg-white", fillViewport ? "h-dvh" : "min-h-dvh"].join(" ")}>
@@ -97,79 +109,85 @@ export default function StepShell({
         ) : (
           <BrandMark className="!w-[128px]" />
         )}
-        {!hideProgress && <ol aria-label="진행 단계" className="flex items-start">
-          {STEPS.map((s, i) => {
-            const done = i < currentIdx;
-            const active = i === currentIdx;
-            // 가 본 단계: 앞 단계로 돌아왔어도, 이미 가 봤던 뒤 단계로 다시 갈 수 있다
-            const visited = nav ? nav.reached.includes(s.key) : done || active;
-            const ahead = visited && i > currentIdx; // 가 봤던 뒤 단계
-            const reached = done || active || ahead;
-            const canGo = !!nav && visited && !active;
-            const Item = canGo ? "button" : "div";
-            return (
-              <li
-                key={s.key}
-                aria-current={active ? "step" : undefined}
-                className="flex items-start"
-              >
-                <Item
-                  {...(canGo
-                    ? {
-                        type: "button" as const,
-                        onClick: () => nav!.go(s.key),
-                        title: `${s.label} 단계로 이동`,
-                        "aria-label": `${i + 1}단계 ${s.label} 단계로 이동`,
-                      }
-                    : {})}
-                  className={[
-                    "group flex w-9 flex-col items-center gap-1 sm:w-11",
-                    canGo
-                      ? "cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
-                      : "cursor-default",
-                  ].join(" ")}
-                >
-                  <span
+        {!hideProgress && (
+          <ol aria-label="진행 단계" className="relative flex items-start">
+            {/* 가는 선 하나가 첫 점 중심에서 마지막 점 중심까지 — 가 본 데까지는 연파랑, 지금 단계까지는 파랑으로 채운다 */}
+            <span aria-hidden="true" className="pointer-events-none absolute left-[18px] right-[18px] top-[7px] h-[2px] rounded-full bg-gray-200 sm:left-[22px] sm:right-[22px]">
+              <span
+                className="absolute inset-y-0 left-0 rounded-full bg-secondary-200 transition-[width] duration-500 ease-out motion-reduce:transition-none"
+                style={{ width: `${(furthestIdx / (STEPS.length - 1)) * 100}%` }}
+              />
+              <span
+                className="absolute inset-y-0 left-0 rounded-full bg-brand-blue transition-[width] duration-500 ease-out motion-reduce:transition-none"
+                style={{ width: `${(shownIdx / (STEPS.length - 1)) * 100}%` }}
+              />
+            </span>
+            {STEPS.map((s, i) => {
+              const done = i < currentIdx;
+              const active = i === currentIdx;
+              // 가 본 단계: 앞 단계로 돌아왔어도, 이미 가 봤던 뒤 단계로 다시 갈 수 있다
+              const visited = nav ? nav.reached.includes(s.key) : done || active;
+              const ahead = visited && i > currentIdx; // 가 봤던 뒤 단계
+              const reached = done || active || ahead;
+              const canGo = !!nav && visited && !active;
+              const Item = canGo ? "button" : "div";
+              return (
+                <li key={s.key} aria-current={active ? "step" : undefined} className="relative flex items-start">
+                  <Item
+                    {...(canGo
+                      ? {
+                          type: "button" as const,
+                          onClick: () => nav!.go(s.key),
+                          title: `${s.label} 단계로 이동`,
+                          "aria-label": `${i + 1}단계 ${s.label} 단계로 이동`,
+                        }
+                      : {})}
                     className={[
-                      "flex size-7 items-center justify-center rounded-full border-2 text-[0.78rem] font-bold tabular-nums transition-all duration-300",
-                      active
-                        ? "border-brand-blue bg-brand-yellow text-brand-blue shadow-[0_0_0_4px_rgb(37_99_235/0.14)]"
-                        : done
-                          ? "border-brand-blue bg-brand-yellow/45 text-brand-blue"
-                          : ahead
-                            ? "border-brand-blue bg-white text-brand-blue"
-                            : "border-gray-300 bg-white text-gray-400",
-                      canGo ? "group-hover:scale-110 group-hover:shadow-[0_0_0_4px_rgb(37_99_235/0.16)]" : "",
+                      "group flex w-9 flex-col items-center gap-1.5 sm:w-11",
+                      canGo
+                        ? "cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                        : "cursor-default",
                     ].join(" ")}
                   >
-                    {i + 1}
-                  </span>
-                  <span
-                    className={[
-                      "hidden whitespace-nowrap text-[0.68rem] font-medium sm:block",
-                      active
-                        ? "text-brand-blue"
-                        : reached
-                          ? "text-brand-blue/70"
-                          : "text-gray-400",
-                    ].join(" ")}
-                  >
-                    {s.label}
-                  </span>
-                </Item>
-                {i < STEPS.length - 1 && (
-                  <span
-                    aria-hidden="true"
-                    className={[
-                      "mt-[13px] h-[2px] w-4 rounded-full transition-colors duration-300 sm:w-6",
-                      done ? "bg-brand-blue" : "bg-gray-200",
-                    ].join(" ")}
-                  />
-                )}
-              </li>
-            );
-          })}
-        </ol>}
+                    {/* 점: 끝난 단계 = 파란 체크, 지금 = 노란 점 + 파란 테두리(은은히 번짐), 가 봤던 뒤 단계 = 빈 파란 테두리, 남은 단계 = 작은 회색 점 */}
+                    <span className="relative flex size-4 items-center justify-center">
+                      {active && <span aria-hidden="true" className="step-halo absolute inset-0 rounded-full bg-brand-blue/25" />}
+                      <span
+                        className={[
+                          "relative flex items-center justify-center rounded-full transition-all duration-300 motion-reduce:transition-none",
+                          active
+                            ? "step-pop size-4 border-2 border-brand-blue bg-brand-yellow"
+                            : done
+                              ? "size-3.5 bg-brand-blue text-white"
+                              : ahead
+                                ? "size-2.5 border-2 border-brand-blue bg-white"
+                                : "size-1.5 bg-gray-300",
+                          canGo ? "group-hover:scale-125" : "",
+                        ].join(" ")}
+                      >
+                        {done && (
+                          <svg viewBox="0 0 24 24" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="m20 6-11 11-5-5" />
+                          </svg>
+                        )}
+                      </span>
+                    </span>
+                    <span
+                      className={[
+                        "hidden whitespace-nowrap text-[0.68rem] transition-colors duration-300 sm:block",
+                        active ? "font-bold text-[#0f1b3d]" : reached ? "font-medium text-brand-blue/80" : "font-medium text-gray-400",
+                      ].join(" ")}
+                    >
+                      {s.label}
+                    </span>
+                  </Item>
+                  {/* 점 사이 간격 — 선은 위의 한 줄이 그린다 */}
+                  {i < STEPS.length - 1 && <span aria-hidden="true" className="w-4 sm:w-6" />}
+                </li>
+              );
+            })}
+          </ol>
+        )}
       </header>
 
       {/* 본문 */}
@@ -238,7 +256,7 @@ export default function StepShell({
               dock
                 ? "mx-auto flex w-full flex-wrap items-end justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4 lg:gap-8"
                 : "mx-auto flex w-full flex-wrap items-center justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] py-4",
-              // 진행 표시 기준: 원 44px + 선 24px → "3 분석" 원 중심이 오른쪽 여백에서 158px, 152px 버튼(ArrowButton)이면 오른쪽 끝은 82px.
+              // 진행 표시 기준: 단계 칸 44px + 간격 24px → "3 분석" 점 중심이 오른쪽 여백에서 158px, 152px 버튼(ArrowButton)이면 오른쪽 끝은 82px.
               // "이전 단계"도 왼쪽에서 같은 거리에 둬서 좌우 여백을 맞춘다.
               arrowFooter ? "lg:px-[calc(clamp(1rem,4vw,2.5rem)+82px)]" : "",
             ].join(" ")}
