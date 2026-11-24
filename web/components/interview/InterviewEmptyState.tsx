@@ -35,7 +35,7 @@ export default function InterviewEmptyState() {
             <Composer
               value={value}
               onChange={setValue}
-              placeholder="국가를 입력하거나 파일을 끌어다 놓으세요"
+              placeholder="국가를 입력하세요"
               onSend={() => {}}
             />
           </div>

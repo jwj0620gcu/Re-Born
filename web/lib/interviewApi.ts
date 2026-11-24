@@ -239,7 +239,7 @@ export function parseFacts(v: unknown): InterviewFacts | null {
 
 /**
  * 추천 답변 검증: 없으면 빈 배열(예전 응답), 있으면 문자열 배열. 앞뒤 공백 정리, 빈 것·긴 것·중복·"모름" 류는 뺀다
- * ("모르겠습니다"는 화면에 따로 버튼이 있다). 최대 MAX_SUGGESTIONS개
+ * (모르면 사용자가 직접 적는다). 최대 MAX_SUGGESTIONS개
  */
 export function parseSuggestions(v: unknown): string[] | null {
   if (v === undefined) return [];
