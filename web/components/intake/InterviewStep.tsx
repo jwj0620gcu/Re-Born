@@ -458,14 +458,10 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
         // 입력창 줄이 떠 있으니 그 높이만큼 아래를 비워, 첫 화면 내용이 입력창에 가리지 않게
         <div className="flex min-h-0 flex-1 flex-col overflow-visible pb-[var(--dock-h,0px)] pt-4">
           {/* 히어로: AI 페르소나 오브가 먼저 말을 건다 */}
-            <div className="flex flex-1 flex-col items-center justify-center text-center">
-              <PersonaOrb size={132} />
-              <p className="mt-9 text-[0.9rem] font-semibold tracking-wide text-brand-blue">COI 리서치 어시스턴트</p>
-              <h2 className="mt-3 text-[clamp(1.5rem,3.6vw,2.2rem)] font-thin leading-[1.3] tracking-[-0.04em] text-[#0f1b3d] [word-break:keep-all]">
-                자료를 다 읽었어요.
-                <br />
-                이제 함께 <strong className="font-bold text-brand-blue">쟁점을 좁혀</strong>볼게요.
-              </h2>
+            {/* 가운데보다 조금 위에 둔다(아래 여백 22vh) — 첫 질문 말풍선과 입력창 사이가 비어 보이지 않게 */}
+            <div className="flex flex-1 flex-col items-center justify-center pb-[22vh] text-center">
+              <PersonaOrb size={112} />
+              <p className="glass-text mt-7 text-[1.5rem] font-bold tracking-[-0.01em]">인터뷰 어시스턴트</p>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
               {/* 첫 질문을 AI가 만드는 동안에는 점 세 개가 튀는 "생각 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
               <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex w-full flex-col items-start text-left">
@@ -533,7 +529,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
                       <div className="w-8 flex-none pt-0.5">{firstOfGroup && <PersonaOrb size={32} />}</div>
                       <div className="max-w-[80%]">
                         {firstOfGroup && (
-                          <p className="mb-1 pl-1 text-[0.78rem] font-semibold text-gray-500">COI 리서치 어시스턴트</p>
+                          <p className="mb-1 pl-1 text-[0.78rem] font-semibold text-gray-500">인터뷰 어시스턴트</p>
                         )}
                         {m.ctx && <p className="mb-1 pl-1 text-[0.74rem] text-gray-400">{m.ctx}</p>}
                         <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-800 [word-break:keep-all]">
