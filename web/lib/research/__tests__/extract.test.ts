@@ -229,3 +229,20 @@ describe("웹페이지 발행일 (문서 머리 메타데이터)", () => {
     expect(htmlPublished(firstPublished, "2021 Country Reports on Human Rights Practices: Sampleland")).toBe("2022-02-11");
   });
 });
+
+it("반복되는 중앙 여백이 있으면 두 단의 원문을 섞지 않는다", () => {
+  const line = (x: number, y: number, str: string, width: number) =>
+    ({ str, transform: [11, 0, 0, 11, x, y], width, height: 11 });
+  const first = Array.from({ length: 8 }, (_, i) =>
+    line(50, 735 - i * 14, `Left section line ${i + 1} is about medical access.`, 222));
+  const second = Array.from({ length: 8 }, (_, i) =>
+    line(315, 735 - i * 14, `Right section line ${i + 1} describes land disputes.`, 222));
+  const heading = line(50, 765, "Heading across both columns of the document", 485);
+  const paragraphs = pdfParagraphs([{ number: 9, width: 595, height: 842, items: [heading, ...first, ...second] }]);
+  expect(paragraphs.map(p => p.text)).toEqual([
+    heading.str,
+    first.map(p => p.str).join(" "),
+    second.map(p => p.str).join(" "),
+  ]);
+  expect(paragraphs.every(p => p.page === 9 && p.pageEnd === 9)).toBe(true);
+});
