@@ -10,6 +10,7 @@ import type { FileOcr } from "@/lib/ocr";
 import AnalyzeStep from "./AnalyzeStep";
 import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
 import ConfirmStep from "./ConfirmStep";
+import type { AnalysisSource } from "@/lib/analyzeApi";
 import { EMPTY_FACTS, type InterviewFacts } from "@/lib/interviewApi";
 
 /** 분석 결과에 기대는 단계 — 가릴 내용이 바뀌면 다시 분석하기 전까지 잠근다 */
@@ -44,6 +45,8 @@ export default function IntakeFlow() {
   /** 마지막으로 분석한 비식별 텍스트 (같으면 다시 분석해도 대화를 지우지 않는다) */
   const [analyzedText, setAnalyzedText] = useState<string | null>(null);
   const [extracted, setExtracted] = useState<Extracted | null>(null);
+  /** 마지막 분석을 AI로 했는지 규칙으로 했는지 (같은 글로 분석 화면에 돌아왔을 때 그대로 보여 준다) */
+  const [analysisSource, setAnalysisSource] = useState<AnalysisSource>("ai");
   const [qa, setQa] = useState<QA[]>([]);
   /** 인터뷰에서 AI가 뽑은, 사용자가 말한 사실 (확정 화면 정리에 쓴다) */
   const [facts, setFacts] = useState<InterviewFacts>(EMPTY_FACTS);
@@ -139,11 +142,14 @@ export default function IntakeFlow() {
         return (
           <AnalyzeStep
             maskedText={maskedText}
+            masks={masks}
             maskCount={masks.filter((m) => m.enabled).length}
-            onDone={(ex) => {
+            previous={maskedText === analyzedText && extracted ? { extracted, source: analysisSource } : null}
+            onDone={({ extracted: ex, source }) => {
               if (maskedText !== analyzedText) {
                 // 가린 내용이 달라졌으면 새로 분석한 결과로 인터뷰를 처음부터
                 setExtracted(ex);
+                setAnalysisSource(source);
                 setAnalyzedText(maskedText);
                 setQa([]);
                 setFacts(EMPTY_FACTS);
