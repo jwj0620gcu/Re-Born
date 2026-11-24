@@ -10,6 +10,9 @@ import type { FileOcr } from "@/lib/ocr";
 import AnalyzeStep from "./AnalyzeStep";
 import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
 import ConfirmStep from "./ConfirmStep";
+import ResearchStep from "./ResearchStep";
+import SavedCases from "./SavedCases";
+import type { StoredRun } from "@/lib/caseStore/store";
 import type { AnalysisSource } from "@/lib/analyzeApi";
 import { EMPTY_FACTS, type InterviewFacts } from "@/lib/interviewApi";
 
@@ -40,6 +43,8 @@ export default function IntakeFlow() {
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
   /** 업로드 화면 입력창에 적은 사건 개요 — 파일 목록처럼 단계를 오가도 남는다 */
   const [uploadNote, setUploadNote] = useState("");
+  /** 저장해 둔 조사 결과를 다시 연 경우 — 업로드·인터뷰 단계 없이 바로 검토 화면을 보여 준다 */
+  const [resumed, setResumed] = useState<StoredRun | null>(null);
   const [masks, setMasks] = useState<Mask[]>([]);
   const [maskedText, setMaskedText] = useState("");
   /** 마지막으로 분석한 비식별 텍스트 (같으면 다시 분석해도 대화를 지우지 않는다) */
@@ -87,6 +92,7 @@ export default function IntakeFlow() {
             setItems={setUploadItems}
             note={uploadNote}
             setNote={setUploadNote}
+            below={<SavedCases onOpen={setResumed} />}
             onText={(text, name, files, scans, ocr) => {
               setFileName(name);
               // 파일 없이 글만 적은 경우: 비식별·분석 화면을 건너뛰고 바로 인터뷰로 간다
@@ -205,6 +211,19 @@ export default function IntakeFlow() {
       default:
         return null;
     }
+  }
+
+  if (resumed) {
+    return (
+      <ResearchStep
+        key={resumed.runId}
+        issues={resumed.issues}
+        exportIssues={resumed.issues}
+        conditions={resumed.conditions}
+        resume={resumed}
+        onBack={() => setResumed(null)}
+      />
+    );
   }
 
   return <StepNavContext.Provider value={nav}>{render()}</StepNavContext.Provider>;

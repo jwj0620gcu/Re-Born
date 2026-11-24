@@ -9,6 +9,7 @@
 import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
 import { requireAccess } from "@/lib/access/server";
 import { hasUnmaskedPii } from "@/lib/deid";
+import { answerChecks, enforceChecks, type AnswerChecks } from "@/lib/interviewChecks";
 import {
   MAX_BODY_BYTES,
   MAX_QUESTIONS,
@@ -43,13 +44,32 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사와 대화하며 
 인터뷰의 결과물은 facts.issues(확정된 조사 쟁점)다. 쟁점이 COI 검색어로 바로 쓰일 만큼 구체적이어야 좋은 인터뷰다.
 
 입력(JSON, 모두 비식별):
-- history: 지금까지의 질문(q)·답변(a)·질문 종류(kind). 비어 있으면 대화의 첫 질문을 만든다.
+- history: 지금까지의 질문(q)·답변(a)·질문 종류(kind)·앞서 내린 판정(verdict, 마지막 답에는 없다). 비어 있으면 대화의 첫 질문을 만든다.
+- checks: 코드가 마지막 답을 검사한 결과. lastAnswer(문제 목록, 예: "2080년은 아직 오지 않은 해다"), rejectedInARow(바로 앞에서 연달아 걸린 답 수).
 - issues: 업로드 자료에서 뽑은 쟁점 요약(없을 수 있다).
 - known: 자료나 앞선 답변으로 이미 확인된 조건(country·region·period·profile, 모르면 null).
 - missing: 아직 확인하지 않은 항목 이름.
 - docText: 변호사가 올린 사건 자료(면접조서·경위서 등)의 본문. 개인정보만 가렸다. 없으면 빈 문자열. docTruncated가 true면 자료가 길어 뒷부분이 잘렸다.
 - doc: 같은 자료를 미리 요약한 줄들(국가, 연도별 사건, 위험과 행위자, 확인되지 않은 점). 요약이 틀리거나 빠졌을 수 있으니 docText가 있으면 docText가 기준이다.
 - [이름1]·[연락처2]·[장소]·[날짜]처럼 대괄호로 된 값은 가려진 개인정보다. 자료에 그 정보가 있다는 뜻이다.
+
+할 일 A — judge: 질문을 만들기 전에 history의 마지막 답(a)부터 판정한다. history가 비어 있으면 verdict=ok, reason은 빈 문자열.
+- ok: 질문에 맞고 말이 되는 답. 짧거나 질문의 일부만 답해도 ok.
+- unknown: 모른다·기억나지 않는다·답하기 어렵다.
+- correction: 앞서 한 답을 고친다("A가 아니라 B예요").
+- implausible: 사실일 수 없거나 앞뒤가 안 맞는 답. 예: 아직 오지 않은 해(올해보다 뒤), 사건 시기로 볼 수 없는 오래전 해, 앞의 답·자료와 정면으로 어긋나는데 정정한다는 말이 없음, 물리적으로 불가능한 일.
+  checks.lastAnswer에 문제가 있으면 반드시 implausible이다.
+- off_topic: 질문·사건과 상관없는 말(잡담, 다른 주제, 장난).
+- asks_assistant: 어시스턴트에게 묻는 말(의견·선호·정치 성향·정체를 묻는 질문 등).
+- reason: 왜 그렇게 판정했는지 한 문장(사용자에게 보이지 않는다).
+판정에 따라 다음 질문(할 일 1)을 이렇게 만든다:
+- implausible: question 첫 문장에서 무엇이 이상한지 쉽게 짚고(예: "2080년은 아직 오지 않은 해라서요."), 같은 내용을 다시 묻는다. 모르면 모른다고 해도 된다고 덧붙인다.
+  checks.rejectedInARow가 1 이상이면(이미 한 번 되물었는데 또 이상하면) 더 묻지 말고 facts.unsure에 "항목: 받은 답(이유)"를 적은 뒤 다음 빈칸으로 넘어간다.
+- off_topic·asks_assistant: question 첫 문장에서 "이 대화는 사건 조사를 위한 것이라 그 이야기는 하기 어려워요."처럼 짧게 선을 긋고, 방금 했던 질문을 다시 묻는다. 의견을 말하거나 그 질문에 답하지 않는다.
+  checks.rejectedInARow가 2 이상이면 같은 질문을 고집하지 말고 다른 빈칸으로 넘어간다.
+- unknown: 그 항목은 넘어간다. 같은 항목을 다시 묻지 않는다.
+- ok·correction: 평소대로 다음 빈칸을 묻는다.
+- 판정에서 걸린 답(implausible·off_topic·asks_assistant)은 facts에 넣지 않는다.
 
 할 일 0 — 자료부터 읽는다:
 - docText가 있으면 질문을 만들기 전에 처음부터 끝까지 읽고, 출신 국가·지역(도·주)·시기·무슨 일이 누구에 의해·왜 표적이 됐는지·신청인 특성(민족·종교·정치 활동·직업·성별 등)·앞으로 두려워하는 일을 찾아 둔다.
@@ -66,7 +86,7 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사와 대화하며 
 - 자료·known의 국가와 사용자가 말한 내용이 어긋나면(예: 자료는 방글라데시인데 대화는 미얀마 군의 박해) 어느 나라가 신청인의 국적(돌아갈 나라)인지 한 번만 짧게 확인한다(예/아니오로 답할 수 있게: "신청인의 국적은 미얀마가 맞나요?").
 - 직전 답변을 읽고 그 내용에 맞춰 묻는다. 정해진 순서로 칸을 채우지 말고, 답변에서 나온 말을 이어받아 조사에 가장 필요한 것을 묻는다.
   예: "경찰에 구금됐다" → 어떤 이유로 구금됐는지, 그 뒤 어떻게 되었는지 / "야당 지지자" → 어떤 활동을 했는지(단순 지지인지 집회·조직 활동인지).
-- 답변이 모호하거나 질문과 어긋나면 같은 내용을 다른 말로 한 번만 되묻는다. 같은 것을 두 번 넘게 묻지 않는다. "모름"이면 그 항목은 넘어간다.
+- 답변이 모호하면(말은 되지만 뜻이 둘 이상) 같은 내용을 다른 말로 한 번만 되묻는다. 말이 안 되거나 무관한 답은 할 일 A의 규칙을 따른다.
 - 이미 답변이나 known에 나온 내용은 다시 묻지 않는다. 사용자가 한 답변에서 여러 가지를 말했으면 전부 확인된 것으로 본다.
 - history가 비어 있으면: 자료가 없거나 비어 있을수록 넓게, 사건을 한두 문장으로 들려 달라고 묻는다(kind=story). 자료가 있으면 사건 개요를 다시 묻지 말고, 자료에서 읽은 사건을 전제로 자료에서 비어 있는 점을 묻는다.
 - 조사할 쟁점(무엇을 입증하려는지)은 "어떤 점을 조사하고 싶으신가요?"처럼 막연하게 묻지 않는다. 지금까지의 사건에 맞는 쟁점 하나를 구체적으로 제안해 확인받는다(kind=confirm, ctx에 그 쟁점 문구).
@@ -94,7 +114,7 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사와 대화하며 
   예: 국적을 물으면 doc·대화에 나온 나라들("미얀마", "방글라데시"), 쟁점 확인(confirm)이면 "네", "아니요", 쟁점을 물으면 이 사건에 맞는 쟁점 후보,
   박해 이유를 물으면 대화에 나온 범주("로힝야족이라서", "종교 때문에").
 - 답을 짐작해 하나로 몰지 않는다 — 가능한 답들을 고르게. 사실을 지어내지 않는다(대화·자료에 근거가 없는 지명·사건은 넣지 않는다).
-- 지역·시기·자유 서술처럼 후보를 알 수 없는 질문이면 빈 배열. "모르겠습니다"는 넣지 않는다(화면에 따로 있다).
+- 지역·시기·자유 서술처럼 후보를 알 수 없는 질문이면 빈 배열. "모르겠습니다" 같은 답은 넣지 않는다(모르면 사용자가 직접 적는다).
 - 이름·사건번호·정확한 날짜·주소는 넣지 않는다. done=true면 빈 배열.
 
 할 일 2 — facts: history 전체에서 사용자가 직접 말한 사실만 뽑는다.
@@ -102,6 +122,7 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사와 대화하며 
 - 말하지 않은 것은 null(issues는 빈 배열). 추정·일반화해서 채우지 않는다. 사용자가 쓴 표현을 짧게 옮긴다.
 - 사용자가 앞서 말한 내용을 정정하면("A가 아니라 B예요", "잘못 말했어요") 나중에 말한 값으로 바꾼다. 질문 종류(kind)와 상관없이 대화 전체의 마지막 정정이 기준이다.
 - 시기는 연도까지만 남긴다(월·일 제외). 지역은 도·주 단위까지만(시·군·마을 이름은 넣지 않는다).
+- unsure: 되물어도 말이 안 되거나 자료와 어긋나 확인이 필요한 답, 최대 4개. "항목: 받은 답(이유)" 꼴의 짧은 문장(예: "시기: 2080년이라고 답함(아직 오지 않은 해)"). 나중에 바로잡혔으면 빼고, 없으면 빈 배열.
 
 금지:
 - 이름·사건번호·생년월일·정확한 주소·연락처·정확한 날짜는 묻지도, facts에 넣지도 않는다.
@@ -134,7 +155,7 @@ function firstChoice(data: unknown): { finishReason: unknown; content: unknown }
   return { finishReason: first.finish_reason, content: isRecord(message) ? message.content : null };
 }
 
-async function askOpenAI(req: InterviewRequest, apiKey: string, model: string): Promise<OpenAIResult> {
+async function askOpenAI(req: InterviewRequest, checks: AnswerChecks, apiKey: string, model: string): Promise<OpenAIResult> {
   let res: Response;
   try {
     res = await fetch(OPENAI_URL, {
@@ -144,7 +165,7 @@ async function askOpenAI(req: InterviewRequest, apiKey: string, model: string): 
         model,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: JSON.stringify(req) },
+          { role: "user", content: JSON.stringify({ ...req, checks }) },
         ],
         response_format: {
           type: "json_schema",
@@ -184,7 +205,8 @@ async function askOpenAI(req: InterviewRequest, apiKey: string, model: string): 
   if (!next) return { ok: false, code: "llm_bad_format" };
   // LLM이 개인정보처럼 보이는 값을 지어내 돌려주면 쓰지 않는다
   // (raw 요청은 원문을 그대로 받았으므로 질문에 그 값이 다시 나올 수 있다 — 검사하지 않는다)
-  if (!req.raw && [next.question, next.ctx, ...next.suggestions, ...factTexts(next.facts)].some(hasUnmaskedPii)) return { ok: false, code: "llm_pii_output" };
+  if (!req.raw && [next.question, next.ctx, next.judge.reason, ...next.suggestions, ...factTexts(next.facts)].some(hasUnmaskedPii))
+    return { ok: false, code: "llm_pii_output" };
   return { ok: true, next };
 }
 
@@ -214,8 +236,10 @@ export async function POST(request: Request): Promise<Response> {
 
     if (rateLimited(clientKey(request), Date.now())) return fail(429, "rate_limited");
 
-    const result = await askOpenAI(req, apiKey, model);
-    if (!result.ok) return fail(502, result.code);
+    const checks = answerChecks(req);
+    const asked = await askOpenAI(req, checks, apiKey, model);
+    if (!asked.ok) return fail(502, asked.code);
+    const result = { ...asked, next: enforceChecks(asked.next, checks) };
     // 질문 상한을 넘었으면 더 묻지 않는다 — 덧붙이거나 정정한 내용은 facts로만 반영한다
     if (req.history.length >= MAX_QUESTIONS) {
       const finished: NextQuestion = { ...result.next, question: "", ctx: "", done: true, suggestions: [] };

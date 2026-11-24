@@ -29,6 +29,7 @@ import {
 } from "./select";
 import { CASE_TYPE_LABEL, issueKeywords, publisherForUrl, seriesForUrl } from "./sources";
 import type { CollectedDoc, DocRow, EvidenceCard, ResearchEvent, ResearchInput, Stage } from "./types";
+import type { DocVectors } from "./corpus";
 
 export interface PipelineDeps {
   plan: typeof planDefault;
@@ -66,6 +67,10 @@ export interface PipelineOptions {
   discoverBudgetMs: number;
   now?: Date;
   preserveOriginal?: (digest: string, bytes: Uint8Array, signal: AbortSignal) => Promise<void>;
+  /** 문서 창고에서 쟁점과 가까운 문서를 수집 후보로 더한다 (없으면 웹 검색 후보만 쓴다) */
+  corpusCandidates?: (issueVectors: ReadonlyMap<string, readonly number[]>, countryEn: string) => Promise<Candidate[]>;
+  /** 근거 카드가 나온 문서를 창고에 넣는다. 기다리지 않는다 — 조사 속도에 영향을 주지 않게 */
+  archiveDocument?: (doc: CollectedDoc, vectors: DocVectors, ranked: ReadonlyMap<string, readonly { paraId: number }[]>, countryEn: string) => void;
 }
 
 export const DEFAULT_OPTIONS: Omit<PipelineOptions, "deadline"> = {
@@ -238,6 +243,21 @@ async function runInner(
   const vecs = await deps.embed(cfg, issues.map((i) => i.englishIssue));
   issues.forEach((i, k) => issueVecs.set(i.issueId, vecs[k]));
 
+  // 문서 창고: 이전 조사에서 근거가 나온 문서 중 이번 쟁점과 가까운 것을 후보에 더한다. 평소처럼 원 주소에서 다시 받아 확인한다
+  if (opts.corpusCandidates) {
+    const known = new Set(chosen.map((c) => canonUrl(c.url)));
+    const fromCorpus = (await opts.corpusCandidates(issueVecs, plan.countryEn).catch(() => [])).filter((c) => !known.has(canonUrl(c.url)));
+    if (fromCorpus.length > 0) {
+      const added = new Set(fromCorpus.map((c) => canonUrl(c.url)));
+      for (let i = reserve.length - 1; i >= 0; i--) if (added.has(canonUrl(reserve[i].url))) reserve.splice(i, 1);
+      chosen.push(...fromCorpus);
+      for (const c of fromCorpus) {
+        pushRow({ url: c.url, title: c.title, publisher: publisherForUrl(c.url), issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "found" } });
+      }
+      emit({ type: "log", message: `문서 창고에서 후보 ${fromCorpus.length}건 추가` });
+    }
+  }
+
   const allCards: EvidenceCard[] = [];
   const sentOriginals = new Map<string, Promise<void>>();
   let collected = 0;
@@ -307,8 +327,10 @@ async function runInner(
 
     // ⑧ 의미검색 — 이 문서를 찾은 쟁점뿐 아니라 모든 쟁점에 대해 순위를 매긴다(다른 쟁점 근거도 놓치지 않게)
     let ranked;
+    let docVectors: DocVectors | null = null;
+    let docCards = 0;
     try {
-      ranked = await deps.rank(documentCfg, doc, issues, issueVecs);
+      ranked = await deps.rank(documentCfg, doc, issues, issueVecs, (paraIds, vectors) => { docVectors = { paraIds, vectors }; });
     } catch (error) {
       const reason = error instanceof LlmError ? `의미검색 실패(${error.code})` : "의미검색 실패";
       return fail("rank", reason);
@@ -388,6 +410,7 @@ async function runInner(
           directPagesByIssue.set(card.issueId, pages);
         }
         allCards.push(card);
+        docCards += 1;
         emit({ type: "card", card });
       }
       if (deps.repairAnnotations && cards.some(card => card.annotationReview)) {
@@ -421,6 +444,10 @@ async function runInner(
     if (viewed.size === 0) return fail("select", selectionFailure);
     const pct = Math.round((viewed.size * 100) / paragraphs.length);
     pushRow({ url: c.url, title: title ?? c.title, publisher, published, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
+    // 근거가 나온 문서만 창고에 쌓는다 (확인된 발행 정보로)
+    if (opts.archiveDocument && docCards > 0 && docVectors) {
+      opts.archiveDocument({ ...doc, meta: { ...doc.meta, title, publisher, published } }, docVectors, ranked, plan.countryEn);
+    }
     return true;
   }
 

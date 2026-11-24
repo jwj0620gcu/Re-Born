@@ -22,6 +22,7 @@ import {
 import {
   EMPTY_FACTS,
   MAX_QUESTIONS,
+  MAX_TEXT,
   buildInterviewRequest,
   docNotesOf,
   fetchNextQuestion,
@@ -29,6 +30,7 @@ import {
   type InterviewFacts,
 } from "@/lib/interviewApi";
 import { askMissing, buildCaseConditions, type CaseConditions } from "@/lib/caseConditions";
+import { isRejected, type Verdict } from "@/lib/answerCheck";
 
 interface Question {
   q: string;
@@ -52,6 +54,8 @@ export interface QA {
   a: string;
   kind: QuestionKind;
   issue?: string;
+  /** AI 판정 — 말이 안 되거나 무관한 답은 대화에 남기되 사건 조건에는 쓰지 않는다 */
+  verdict?: Verdict;
 }
 
 /** 단계를 오가도 대화가 이어지도록 상위(IntakeFlow)에 보관하는 인터뷰 상태 */
@@ -90,8 +94,6 @@ const EXTRA_Q = "추가로 알려 주신 내용";
 const MAX_CTX_SHOWN = 30;
 /** 대화 영역 맨 위 24px은 투명 → 불투명 (위로 올라간 말풍선이 위 끝에서 잘린 선 없이 자연스럽게 사라진다) */
 const LIST_TOP_FADE = "linear-gradient(to bottom, transparent, #000 24px)";
-const NO_PII_NOTICE = "이름·사건번호는 적지 마세요";
-const UNKNOWN_A = "모르겠습니다";
 const EXTRA_DONE_TEXT = "덧붙여 주신 내용도 반영했어요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const DONE_TEXT = "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const UNKNOWN_DONE_TEXT =
@@ -209,10 +211,9 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
   const currentKind = questions[idx]?.kind;
   const countryAnswered = qa.some((p) => p.kind === "country" || p.kind === "countryRegion");
   const checkKind = currentKind === "countryRegion" && countryAnswered ? "region" : currentKind;
-  // "모름" 버튼은 지금 질문이 "모름"을 받을 때만 보인다
-  const showUnknown = !finished && !pending && checkKind !== undefined && checkAnswer(checkKind, UNKNOWN_A).ok;
-  // 추천 칩: 지금 질문에 AI가 붙여 준 답 후보(대화·자료에 맞게). 고정 목록은 쓰지 않는다
-  const chips = finished ? [] : (questions[idx]?.chips ?? []);
+  // 추천 칩: 지금 질문에 AI가 붙여 준 답 후보(대화·자료에 맞게). 고정 목록은 쓰지 않는다.
+  // "모르겠습니다" 버튼은 두지 않는다 — 모르면 입력칸에 적는다
+  const chips = finished || pending ? [] : (questions[idx]?.chips ?? []);
   // 살펴본 항목 수 (박해 질문 포함, 새 상태 없이 qa에서 계산)
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
@@ -250,7 +251,8 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
    * 서버로는 buildInterviewRequest(= maskForAi)를 거친 qa·쟁점·조건·가린 자료 본문만 보낸다. (raw면 마스킹 없이 원문)
    * messages(원문 대화)·rawText·plan.issues 원문은 요청에 쓰지 않는다.
    */
-  async function produceNext(history: QA[], nextIdx: number, prevFacts: InterviewFacts, afterDone = false) {
+  async function produceNext(answered: QA[], nextIdx: number, prevFacts: InterviewFacts, afterDone = false) {
+    let history = answered;
     let nextQ: Question | null = null;
     let nextRulePos = rulePos;
     let llmDone = false;
@@ -273,10 +275,16 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
       if (!res) llmFails.current += 1;
       else {
         llmFails.current = 0;
+        // 방금 답에 AI 판정을 붙인다 — 걸린 답은 조건에 쓰지 않고, 다음 차례 AI가 몇 번째 되묻기인지 안다
+        if (history.length > 0) {
+          history = history.map((p, i) => (i === history.length - 1 ? { ...p, verdict: res.judge.verdict } : p));
+          setQa(history);
+        }
         nextFacts = mergeFacts(prevFacts, res.facts);
         if (res.done || !underLimit) llmDone = true;
-        // 이미 한 질문을 그대로 되풀이하면 이번 차례만 규칙 질문으로 대신한다
-        else if (!questions.some((q) => isNearlySame(q.q, res.question)))
+        // 이미 한 질문을 그대로 되풀이하면 이번 차례만 규칙 질문으로 대신한다.
+        // 단, 방금 답이 판정에 걸려 다시 묻는 것은 되풀이가 아니다
+        else if (isRejected(res.judge.verdict) || !questions.some((q) => isNearlySame(q.q, res.question)))
           nextQ = {
             q: res.question,
             // 질문 위 회색 글씨는 짧을 때만 — 길면 말이 많아 보여 뺀다(confirm은 쟁점 문구라 그대로)
@@ -408,8 +416,8 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
       // 질문을 다 마친 뒤에도 추가 내용을 적을 수 있고, 다 됐으면 바로 아래 줄의 "다음 단계".
       dock={
         <>
-          {showUnknown && (
-            // 입력칸과 같은 모서리(14px). 추천 칩 뒤에 "모르겠습니다"를 두고, 그것만 빛이 테두리를 따라 돈다(.unknown-shine)
+          {chips.length > 0 && (
+            // 입력칸과 같은 모서리(14px). 빛이 테두리를 따라 돈다(.chip-shine)
             // 입력창과 16px 띄운다 — 버튼과 입력창이 붙어 보이지 않으면서 한 묶음으로 읽히게
             <div className="mb-4 flex flex-wrap justify-center gap-2">
               {chips.map((c) => (
@@ -417,18 +425,11 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
                   key={c}
                   type="button"
                   onClick={() => send(c, false)}
-                  className="inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] border border-gray-200 bg-white px-4 text-[0.95rem] font-medium text-gray-700 transition-transform [word-break:keep-all] hover:scale-[1.04] hover:border-brand-blue active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+                  className="chip-shine inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] px-6 text-[0.95rem] font-bold text-brand-blue transition-transform [word-break:keep-all] hover:scale-[1.04] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
                 >
                   {c}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => send(UNKNOWN_A, false)}
-                className="unknown-shine inline-flex h-[42px] cursor-pointer items-center justify-center rounded-[14px] px-6 text-[0.95rem] font-bold text-brand-blue transition-transform hover:scale-[1.04] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
-              >
-                {UNKNOWN_A}
-              </button>
             </div>
           )}
           <Composer
@@ -438,6 +439,8 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
               pending ? "다음 질문을 고르고 있어요…" : finished ? "더 알려 주실 내용이 있으면 적어 주세요" : "답변을 입력하세요"
             }
             onSend={send}
+            // 답 하나는 MAX_TEXT자까지 AI에 간다 — 넘으면 보내지 않고 나눠 보내라고 안내한다
+            maxLength={MAX_TEXT}
           />
         </>
       }
@@ -455,15 +458,10 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
         // 입력창 줄이 떠 있으니 그 높이만큼 아래를 비워, 첫 화면 내용이 입력창에 가리지 않게
         <div className="flex min-h-0 flex-1 flex-col overflow-visible pb-[var(--dock-h,0px)] pt-4">
           {/* 히어로: AI 페르소나 오브가 먼저 말을 건다 */}
-            <div className="flex flex-1 flex-col items-center justify-center text-center">
-              <PersonaOrb size={132} />
-              <p className="mt-9 text-[0.9rem] font-semibold tracking-wide text-brand-blue">COI 리서치 어시스턴트</p>
-              <h2 className="mt-3 text-[clamp(1.5rem,3.6vw,2.2rem)] font-thin leading-[1.3] tracking-[-0.04em] text-[#0f1b3d] [word-break:keep-all]">
-                자료를 다 읽었어요.
-                <br />
-                이제 함께 <strong className="font-bold text-brand-blue">쟁점을 좁혀</strong>볼게요.
-              </h2>
-              <p className="mt-3 text-[0.8rem] text-gray-400 [word-break:keep-all]">{NO_PII_NOTICE}</p>
+            {/* 가운데보다 조금 위에 둔다(아래 여백 22vh) — 첫 질문 말풍선과 입력창 사이가 비어 보이지 않게 */}
+            <div className="flex flex-1 flex-col items-center justify-center pb-[22vh] text-center">
+              <PersonaOrb size={112} />
+              <p className="glass-text mt-7 text-[1.5rem] font-bold tracking-[-0.01em]">인터뷰 어시스턴트</p>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
               {/* 첫 질문을 AI가 만드는 동안에는 점 세 개가 튀는 "생각 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
               <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex w-full flex-col items-start text-left">
@@ -515,11 +513,10 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
             // 영역 맨 위에 닿는 말풍선은 24px에 걸쳐 서서히 사라진다(잘린 선이 보이지 않게)
             style={{ maskImage: LIST_TOP_FADE, WebkitMaskImage: LIST_TOP_FADE }}
           >
-              {/* 대화 맨 앞: "대화 시작"·시간·안내 — 말풍선과 함께 스크롤된다 */}
+              {/* 대화 맨 앞: "대화 시작"·시간 — 말풍선과 함께 스크롤된다 */}
               <div className="mb-2 flex flex-col items-center gap-0.5 text-center">
                 <span className="text-[0.76rem] font-medium text-gray-400">대화 시작</span>
                 <span className="text-[0.72rem] text-gray-300">{timeLabel}</span>
-                <span className="mt-0.5 text-[0.72rem] text-gray-400">{NO_PII_NOTICE}</span>
               </div>
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
@@ -532,7 +529,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
                       <div className="w-8 flex-none pt-0.5">{firstOfGroup && <PersonaOrb size={32} />}</div>
                       <div className="max-w-[80%]">
                         {firstOfGroup && (
-                          <p className="mb-1 pl-1 text-[0.78rem] font-semibold text-gray-500">COI 리서치 어시스턴트</p>
+                          <p className="mb-1 pl-1 text-[0.78rem] font-semibold text-gray-500">인터뷰 어시스턴트</p>
                         )}
                         {m.ctx && <p className="mb-1 pl-1 text-[0.74rem] text-gray-400">{m.ctx}</p>}
                         <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-800 [word-break:keep-all]">

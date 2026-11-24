@@ -16,15 +16,21 @@ import "flag-icons/css/flag-icons.min.css";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { MAX_ISSUES } from "@/lib/research/researchApi";
 import type { DocRow, EvidenceCard } from "@/lib/research/types";
+import { createCase, downloadOriginal, saveReview, saveRun, uploadOriginal, type StoredRun } from "@/lib/caseStore/store";
+import { useCaseOrg } from "@/lib/caseStore/useCaseOrg";
 
 type PendingAction = "restart" | "back";
 type ReviewSource = { docId: string; title: string; issueId: string };
 
-export default function ResearchStep({ issues: rawIssues, exportIssues: rawExportIssues, conditions, onBack }: {
+type SaveState = "idle" | "saving" | "saved" | "failed";
+
+export default function ResearchStep({ issues: rawIssues, exportIssues: rawExportIssues, conditions, onBack, resume }: {
   issues: string[];
   exportIssues: string[];
   conditions: { country: string | null; region: string | null; period: string | null };
   onBack: () => void;
+  /** 저장해 둔 조사 결과를 다시 여는 경우 — 새로 조사하지 않고 이 결과로 시작한다 */
+  resume?: StoredRun;
 }) {
   const issues = useMemo(() => researchIssues(rawIssues), [rawIssues]);
   const exportIssues = useMemo(() => researchIssues(rawExportIssues), [rawExportIssues]);
@@ -35,12 +41,25 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
       country: conditions.country, region: conditions.region, period: conditions.period,
     };
   }, [exportIssues, conditions.country, conditions.region, conditions.period]);
-  const { state, start, stop } = useResearch(input);
+  const { state, start, stop } = useResearch(input, resume);
   const [source, setSource] = useState<ReviewSource | null>(null);
-  const [adopted, setAdopted] = useState<Set<string>>(new Set());
+  const [adopted, setAdopted] = useState<Set<string>>(() => {
+    const ids = new Set(resume?.adoptedCardIds);
+    return new Set(resume?.cards.filter(card => ids.has(card.id)).map(evidenceIdentity));
+  });
   const [pending, setPending] = useState<PendingAction | null>(null);
-  const [numberingInput, setNumbering] = useState(DEFAULT_EXHIBIT_NUMBERING);
-  const [corrections, setCorrections] = useState<Record<string, SubmissionCorrection>>({});
+  const [numberingInput, setNumbering] = useState(resume?.review.numbering ?? DEFAULT_EXHIBIT_NUMBERING);
+  const [corrections, setCorrections] = useState<Record<string, SubmissionCorrection>>(resume?.review.corrections ?? {});
+  // ── 저장: 기관 구성원으로 들어온 경우에만. 조사가 끝나면 새 실행으로 저장하고, 채택·보완값이 바뀌면 덮어쓴다 ──
+  const org = useCaseOrg();
+  const caseIdRef = useRef<string | null>(resume?.caseId ?? null);
+  const runIdRef = useRef<string | null>(resume?.runId ?? null);
+  /** 방금 끝난 조사가 아직 저장 전인가 (다시 연 결과는 이미 저장돼 있다) */
+  const unsavedRunRef = useRef(false);
+  const uploadedRef = useRef<Set<string>>(new Set());
+  const [saveState, setSaveState] = useState<SaveState>(resume ? "saved" : "idle");
+  /** 보관소에서 다시 받은 원문 (다시 연 결과의 제출 서류용) */
+  const [storedOriginals, setStoredOriginals] = useState<Record<string, Blob>>({});
   const progressRef = useRef<HTMLElement>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
   const exportDialog = useRef<HTMLDialogElement>(null);
@@ -66,6 +85,77 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const submissionItems = submissionCards.map(card => ({ card, issueLabel: `${card.issueId}. ${exportIssues[Number(card.issueId) - 1] ?? ""}` }));
   const hasCorrections = adoptedCards.some(card => corrections[card.sha256]);
   const metadataReady = checkSubmissionMetadata(submissionCards).status === "ready";
+  const originals = useMemo(() => ({ ...storedOriginals, ...state.originals }), [storedOriginals, state.originals]);
+  /** 채택·보완값·호증 번호의 현재 모습 — 마지막으로 저장한 것과 같으면 다시 저장하지 않는다 */
+  const reviewSignature = useMemo(
+    () => JSON.stringify([[...adoptedIds].sort(), corrections, numberingInput]),
+    [adoptedIds, corrections, numberingInput],
+  );
+  const savedSignatureRef = useRef<string | null>(resume ? reviewSignature : null);
+
+  useEffect(() => {
+    if (state.status === "running") unsavedRunRef.current = true;
+  }, [state.status]);
+
+  // 조사가 끝났을 때(완료·중지·오류) 한 번 저장한다
+  useEffect(() => {
+    if (!org || !input || !unsavedRunRef.current) return;
+    if (state.status !== "done" && state.status !== "stopped" && state.status !== "error") return;
+    if (state.docs.length === 0 && state.cards.length === 0) return; // 남길 결과가 없다
+    unsavedRunRef.current = false;
+    let alive = true;
+    const signature = reviewSignature;
+    setSaveState("saving");
+    (async () => {
+      caseIdRef.current ??= await createCase(org.id, input.issues.map(issue => issue.text), { country: input.country, region: input.region, period: input.period });
+      runIdRef.current = await saveRun(org.id, caseIdRef.current, {
+        status: state.status as "done" | "stopped" | "error",
+        docs: state.docs, cards: state.cards, adoptedCardIds: adoptedIds,
+        error: state.error, elapsedMs: state.elapsedMs,
+        review: { corrections, numbering: numberingInput },
+      });
+    })().then(() => {
+      savedSignatureRef.current = signature;
+      if (alive) setSaveState("saved");
+    }, () => { if (alive) setSaveState("failed"); });
+    return () => { alive = false; };
+    // 조사 상태가 끝남으로 바뀔 때만 — 그 뒤의 채택·보완값 변경은 아래 효과가 저장한다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org, state.status]);
+
+  // 채택·보완값·호증 번호가 바뀌면 잠시 뒤 저장한다
+  useEffect(() => {
+    const runId = runIdRef.current;
+    if (!org || !runId || running || savedSignatureRef.current === reviewSignature) return;
+    const timer = setTimeout(() => {
+      saveReview(runId, adoptedIds, { corrections, numbering: numberingInput }).then(() => {
+        savedSignatureRef.current = reviewSignature;
+        setSaveState("saved");
+      }, () => setSaveState("failed"));
+    }, 700);
+    return () => clearTimeout(timer);
+    // 내용이 바뀐 때만 — reviewSignature가 adoptedIds·corrections·numberingInput을 대표한다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org, running, reviewSignature, saveState]);
+
+  // 채택한 근거의 원문: 방금 받은 것은 보관소에 올리고, 다시 연 결과에서는 보관소에서 받아 온다
+  useEffect(() => {
+    if (!org || running) return;
+    for (const digest of new Set(adoptedCards.map(card => card.sha256))) {
+      if (uploadedRef.current.has(digest)) continue;
+      uploadedRef.current.add(digest);
+      const fresh = state.originals[digest];
+      if (fresh) {
+        uploadOriginal(org.id, digest, fresh).catch(() => { uploadedRef.current.delete(digest); });
+      } else if (!storedOriginals[digest]) {
+        downloadOriginal(org.id, digest).then(blob => {
+          if (blob) setStoredOriginals(current => ({ ...current, [digest]: blob }));
+        }, () => undefined);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org, running, adoptedIds, state.originals]);
+
   const evidenceByDocument = useMemo(() => {
     const result = new Map<string, Map<string, number>>();
     for (const card of cards) {
@@ -98,6 +188,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     setAdopted(new Set());
     setNumbering(DEFAULT_EXHIBIT_NUMBERING);
     setCorrections({});
+    runIdRef.current = null; // 새로 조사한 결과는 같은 사건의 새 실행으로 저장한다
+    setSaveState("idle");
     progressRef.current?.focus();
     void start();
   }
@@ -144,7 +236,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     <StepShell current="confirm" hideProgress title={null} maxWidth={1260}>
       <section aria-labelledby="workspace-title">
         <button type="button" onClick={() => askToLeave("back")} className="mb-4 rounded-md py-2 text-sm font-bold text-gray-700 hover:text-secondary-700 focus-visible:outline-2 focus-visible:outline-secondary-700">
-          <span aria-hidden="true" className="mr-2">←</span>쟁점 확정으로
+          <span aria-hidden="true" className="mr-2">←</span>{resume ? "처음으로" : "쟁점 확정으로"}
         </button>
 
         <header className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:gap-x-7">
@@ -191,6 +283,11 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
                 {(!running || state.docs.length > 0 || cards.length > 0) && (
                   <p className="mt-1 break-keep text-xs leading-relaxed text-gray-600">{researchSummary}</p>
                 )}
+                {org && saveState !== "idle" && (
+                  <p className={`mt-1 break-keep text-xs leading-relaxed ${saveState === "failed" ? "font-bold text-primary-deep" : "text-gray-500"}`}>
+                    {saveState === "saving" ? "저장하는 중…" : saveState === "failed" ? "저장하지 못했어요. 연결을 확인해 주세요." : `${org.name}에 저장됨`}
+                  </p>
+                )}
               </div>
               {state.status === "running" && <button type="button" onClick={stop} className="rounded-md px-2 py-1 text-sm font-bold text-gray-700 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-secondary-700">조사 중지</button>}
               {!running && <button type="button" onClick={() => askToLeave("restart")} className="rounded-md px-2 py-1 text-sm font-bold text-secondary-700 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700">다시 조사하기</button>}
@@ -226,7 +323,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             {adoptedCards.length === 0 ? (
               <p className="break-keep text-sm leading-relaxed text-gray-600">근거 카드에서 <strong className="text-gray-900">근거 채택</strong>을 누르면 여기에서 제출 서류를 만들 수 있어요.</p>
             ) : (
-                <SubmissionPackage items={submissionItems} originals={state.originals} running={running} metadataReady={metadataReady}
+                <SubmissionPackage items={submissionItems} originals={originals} running={running} metadataReady={metadataReady}
                 numberingInput={numberingInput} onNumbering={setNumbering}>
                 {/* 빠진 정보가 있거나 직접 채운 값이 있을 때만 보인다 */}
                 {(!metadataReady || hasCorrections) && (
