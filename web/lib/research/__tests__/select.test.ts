@@ -233,7 +233,8 @@ it("길어진 열람 묶음의 선별 요청은 추론량을 낮춘다", async (
     const hints = { countryEn: "Sampleland", regionEn: null, period: "2019" };
     await judgeDocument(cfg, { ...DOC, paragraphs }, paragraphs.map(p => p.paraId), issues, hints);
     await judgeDocument(cfg, DOC, [1, 2, 3, 4], issues, hints);
-    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).reasoning.effort)).toEqual(["low", "medium"]);
+    await judgeDocument(cfg, { ...DOC, paragraphs }, paragraphs.map(p => p.paraId), issues, { ...hints, keepFullSelection: true });
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).reasoning.effort)).toEqual(["low", "medium", "medium"]);
   } finally {
     vi.unstubAllGlobals();
   }

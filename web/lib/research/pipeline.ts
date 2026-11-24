@@ -19,6 +19,7 @@ import {
   buildCards,
   dedupeAcrossDocs,
   expandedSelectionBatch,
+  LONG_REPORT_PAGES,
   judgeDocument as judgeDefault,
   rankParagraphs as rankDefault,
   repairAnnotations as repairAnnotationsDefault,
@@ -322,11 +323,13 @@ async function runInner(
     let published = doc.meta.published;
     let selectionFailure = "문단 선별 실패";
     // 쟁점별 완료분은 다음 요청이 중단되더라도 최종 카드 목록에 남긴다.
-    const judgeBatch = async ({ shown, issues: batchIssues }: typeof batches[number], batchCfg = documentCfg) => {
+    const judgeBatch = async ({ shown, issues: batchIssues }: typeof batches[number], batchCfg = documentCfg, followUp = false) => {
       if (token.abandoned || batchCfg.signal?.aborted) return;
       let judgement;
       try {
-        judgement = await deps.judge(batchCfg, doc, shown, batchIssues, hints);
+        judgement = await deps.judge(batchCfg, doc, shown, batchIssues, {
+          ...hints, keepFullSelection: (doc.pages ?? 0) >= LONG_REPORT_PAGES && !followUp,
+        });
       } catch (error) {
         if (token.abandoned) return;
         selectionFailure = error instanceof LlmError ? `문단 선별 실패(${error.code})` : "문단 선별 실패";
@@ -412,7 +415,7 @@ async function runInner(
       if (token.abandoned || documentDeadline - Date.now() < 30_000) return;
       const signal = AbortSignal.any([documentCfg.signal ?? stopSignal, AbortSignal.timeout(25_000)]);
       emit({ type: "log", message: `${doc.docId}: 쟁점 ${batch.issues[0].issueId} · ${batch.shown.length}문단 추가 검토` });
-      await judgeBatch(batch, { ...documentCfg, signal });
+      await judgeBatch(batch, { ...documentCfg, signal }, true);
     });
     if (token.abandoned) return false;
     if (viewed.size === 0) return fail("select", selectionFailure);
