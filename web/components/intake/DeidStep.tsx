@@ -60,16 +60,12 @@ export default function DeidStep({
   const masked = useMemo(() => applyMasks(rawText, masks), [rawText, masks]);
 
   // 사람이 읽는 라벨: 유형명(이름·연락처…), 같은 유형이 여럿이면 번호를 붙인다.
+  /** 항목 이름: 종류(사용자가 직접 넣은 것은 "직접")와 가린 내용. 이 목록은 화면에만 있고 밖으로 나가지 않는다 */
+  const kindOf = (m: Mask) => (m.source === "manual" ? "직접" : m.type);
   const labelById = useMemo(() => {
-    const total: Record<string, number> = {};
-    masks.forEach((m) => (total[m.type] = (total[m.type] ?? 0) + 1));
-    const seen: Record<string, number> = {};
     const map: Record<string, string> = {};
-    masks.forEach((m) => {
-      seen[m.type] = (seen[m.type] ?? 0) + 1;
-      // 사용자가 직접 넣은 항목(입력칸·마우스)은 번호 대신 가린 내용으로 구분한다 (버튼 이름에도 쓴다)
-      map[m.id] = m.source === "manual" ? `직접: ${m.original}` : total[m.type] > 1 ? `${m.type} ${seen[m.type]}` : m.type;
-    });
+    // 버튼 이름에도 쓴다 — 번호("이름 1") 대신 가린 내용으로 구분한다
+    masks.forEach((m) => (map[m.id] = `${m.source === "manual" ? "직접" : m.type}: ${m.original}`));
     return map;
   }, [masks]);
 
@@ -275,14 +271,9 @@ export default function DeidStep({
                         m.enabled ? "text-[#334155]" : "text-gray-400 line-through",
                       ].join(" ")}
                     >
-                      {m.source === "manual" ? (
-                        // 사용자가 직접 넣은 항목(입력칸·마우스)은 무엇을 가렸는지 함께 보여 준다 (이 목록은 화면에만 있고 밖으로 나가지 않는다)
-                        <>
-                          직접<span className="font-medium text-gray-500"> : {m.original}</span>
-                        </>
-                      ) : (
-                        labelById[m.id]
-                      )}
+                      {/* 종류와 함께 무엇을 가렸는지 보여 준다 (자동·직접 모두) */}
+                      {kindOf(m)}
+                      <span className="font-medium text-gray-500"> : {m.original}</span>
                       {m.count > 1 && <span className="ml-1.5 text-[0.76rem] font-medium text-gray-400">· {m.count}곳</span>}
                     </span>
 
