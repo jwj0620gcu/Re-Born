@@ -34,6 +34,8 @@ const INITIAL: ResearchState = {
   elapsedMs: null,
 };
 
+const ALL_DONE: ResearchState["stages"] = { plan: { status: "done" }, discover: { status: "done" }, collect: { status: "done" } };
+
 type Action =
   | { type: "start" }
   | { type: "stop" }
@@ -93,8 +95,11 @@ const HTTP_MESSAGE: Record<number, string> = {
 };
 
 /** 조사를 시작하고 서버 스트림(NDJSON)을 상태로 모은다. 화면을 떠나면 연결을 끊는다. */
-export function useResearch(input: ResearchInput | null) {
-  const [state, dispatch] = useReducer(reduce, INITIAL);
+export function useResearch(input: ResearchInput | null, saved?: Pick<ResearchState, "status" | "docs" | "cards" | "error" | "elapsedMs">) {
+  // saved: 저장해 둔 조사 결과를 다시 열 때 — 진행 단계는 모두 끝난 것으로 둔다
+  const [state, dispatch] = useReducer(reduce, saved, (s) =>
+    s ? { ...INITIAL, ...s, stages: ALL_DONE } : INITIAL,
+  );
   const abortRef = useRef<AbortController | null>(null);
 
   const start = useCallback(async () => {
