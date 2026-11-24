@@ -561,7 +561,8 @@ export default function PdfMaskPreview({
                   key={pageIdx}
                   className={[
                     "scan-page relative w-full overflow-hidden bg-white px-5 py-4 text-[0.8rem] text-gray-700",
-                    done ? "" : "select-none",
+                    // 가리기가 끝나면 마우스로 고를 수 있다 — PDF·스캔 쪽처럼 십자 커서
+                    done ? "cursor-crosshair" : "select-none",
                   ].join(" ")}
                   onPointerUp={(e) => {
                     const sel = window.getSelection();
