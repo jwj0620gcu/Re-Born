@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asksProtectionAfterReporting, buildCards, constrainAssessment, dedupeAcrossDocs, judgeDocument, selectionBatches, shownSet, verifyMeta, type RawJudgement } from "../select";
+import { asksProtectionAfterReporting, buildCards, constrainAssessment, dedupeAcrossDocs, expandedSelectionBatch, judgeDocument, selectionBatches, shownSet, verifyMeta, type RawJudgement } from "../select";
 import { orderForReview } from "../score";
 import type { Assessment, CollectedDoc, Paragraph } from "../types";
 
@@ -65,26 +65,19 @@ describe("카드 게이트 (⑪)", () => {
     expect(build({ para_id: 4, original_sentence: 2, translation_sentence: 3 }).highlight).toBeUndefined();
   });
 
-  it("원문과 같은 숫자 각주는 보존하고 자리표시자와 다른 문단 각주는 거른다", () => {
-    const doc = { ...DOC, paragraphs: DOC.paragraphs.map((p) =>
+  it("원문과 같은 각주는 보존하고, 검증되지 않은 번역만 제외한다", () => {
+    const doc = { ...DOC, paragraphs: DOC.paragraphs.map(p =>
       p.paraId === 3 ? { ...p, text: p.text + " [193]" } : p) };
-    const judgement = {
-      meta: doc.meta,
-      selections: [
-        sel({ translation: ["당국은 지지자들을 체포하였다.[193]", "구금되었다."] }),
-        sel({ translation: ["당국은 [이름1]을 체포하였다.", "구금되었다."] }),
-        sel({ translation: ["당국은 지지자들을 체포하였다.", "구금되었다.[193]"] }),
-        sel({ translation: ["당국은 지지자들을 체포하였다.[194]", "구금되었다."] }),
-      ],
-    };
-    const { cards, rejected } = buildCards(doc, [3, 4], judgement, ["1"], ctx);
-    expect(cards).toHaveLength(1);
-    expect(cards[0].translation[0]).toContain("[193]");
-    expect(rejected).toEqual([
-      "선택 2: 자리표시자 또는 원문에 없는 각주 포함",
-      "선택 3: 자리표시자 또는 원문에 없는 각주 포함",
-      "선택 4: 자리표시자 또는 원문에 없는 각주 포함",
-    ]);
+    const build = (translation: string[]) =>
+      buildCards(doc, [3, 4], { meta: doc.meta, selections: [sel({ translation })] }, ["1"], ctx);
+    expect(build(["체포하였다.[193]", "구금되었다."]).cards[0].translation[0]).toContain("[193]");
+    for (const translation of [["[이름1]을 체포하였다.", "구금되었다."], ["체포하였다.", "구금되었다.[193]"], ["체포하였다.[194]", "구금되었다."]]) {
+      const { cards, rejected } = build(translation);
+      expect(rejected).toEqual([]);
+      expect(cards[0]).toMatchObject({ original: [
+        { paraId: 3, text: doc.paragraphs[2].text }, { paraId: 4, text: doc.paragraphs[3].text },
+      ], translation: [], annotationReview: { translation: true, notes: false } });
+    }
   });
 
   it("경찰 신고 뒤 보호를 묻는 쟁점에서 절차 근거는 부분으로 분류한다", () => {
@@ -118,11 +111,11 @@ describe("카드 게이트 (⑪)", () => {
     expect(rejected[0]).toMatch(/열람하지 않은 문단 #4/);
   });
 
-  it("번역 수가 다르거나 관련성·한계가 비면 카드를 만들지 않는다", () => {
+  it("번역 수가 다르거나 관련성·한계가 비어도 확인한 발췌는 보존한다", () => {
     const r1 = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel({ translation: ["하나만"] })] }, ["1"], ctx);
-    expect(r1.cards).toHaveLength(0);
+    expect(r1.cards[0]).toMatchObject({ paraIds: [3, 4], translation: [], annotationReview: { translation: true, notes: false } });
     const r2 = buildCards(DOC, [3, 4], { meta: DOC.meta, selections: [sel({ limits: " " })] }, ["1"], ctx);
-    expect(r2.cards).toHaveLength(0);
+    expect(r2.cards[0]).toMatchObject({ paraIds: [3, 4], limits: "", annotationReview: { translation: false, notes: true } });
   });
 
   it("범주 값 오류·모르는 쟁점·소제목만·무관(none)은 거른다", () => {
@@ -312,4 +305,18 @@ it("각 쟁점의 직접 근거와 관련 제한 근거를 백그라운드보다
   const background = { ...card, id: "background", pct: 99, assessment: { ...A, issue_fit: "background", stance: "limits" } } as const;
   expect(orderForReview([background, second, otherIssue, qualifying, first]).map(c => c.id))
     .toEqual(["first", "other", "qualification", "second", "background"]);
+});
+
+it("긴 보고서에는 첫 검토에서 보지 않은 다음 순위 문단만 추가한다", () => {
+  const doc = { ...DOC, pages: 86, paragraphs: Array.from({ length: 70 }, (_, i) => para(i + 1, `본문 문단 ${i + 1}`)) };
+  const issue = { issueId: "1", englishIssue: "arbitrary detention" };
+  const ranked = Array.from({ length: 60 }, (_, i) => ({ paraId: i + 8, score: 0.99 - i * 0.01 }));
+  const [first] = selectionBatches(doc, new Map([[issue.issueId, ranked]]), [issue]);
+  expect(first.shown).toContain(23);
+  const seen = new Set(first.shown);
+  const next = expandedSelectionBatch(doc, ranked, issue, seen)!;
+  expect(next.issues).toEqual([issue]);
+  expect(next.shown).toContain(25);
+  expect(next.shown.every(id => !seen.has(id))).toBe(true);
+  expect(expandedSelectionBatch({ ...doc, pages: 8 }, ranked, issue, seen)).toBeUndefined();
 });

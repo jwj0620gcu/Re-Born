@@ -89,7 +89,9 @@ describe("발견 후보 정리·우선순위", () => {
     });
     const ctx = { max: 2, perIssueMin: 1, periodText: "2018~2019", countryEn: "Iran", now: NOW };
     expect(chooseForCollection([full, recent, chapter], ctx).map((c) => c.url)).toEqual([chapter.url, recent.url]);
-    expect(chooseForCollection([full], ctx).map((c) => c.url)).toEqual([full.url]);
+    expect(chooseForCollection([full, recent, chapter], { ...ctx, max: 3 }).map(c => c.url)).toContain(full.url);
+    const sameEdition = { ...full, title: "2019 Annual Report Full Version", targetCovers: 2018 };
+    expect(chooseForCollection([sameEdition, recent, chapter], { ...ctx, max: 3 }).map(c => c.url)).toEqual([chapter.url, recent.url]);
   });
 
   it("EUAA 보고서 PDF를 같은 보고서 소개 페이지보다 먼저 수집한다", () => {
@@ -250,14 +252,10 @@ it("운영 수집기로 원문을 받을 수 있는 경로를 발견 전용 주�
   expect(chooseForCollection([state, cpin], ctx).map(c => c.url)).toEqual([cpin.url, state.url]);
 });
 
-it("수집기에서 조사당 한 문서만 허용하는 호스트의 추가 판본으로 앞쪽 자리를 채우지 않는다", () => {
+it("쟁점 시기를 다루는 같은 출처의 여러 연도판을 수집 후보에 남긴다", () => {
   const reports = [2023, 2024, 2025].map(year => cand(`https://freedomhouse.org/country/iran/freedom-world/${year}`, {
     seriesId: "fh_fiw", title: `Freedom in the World ${year} Iran`,
   }));
-  const targeted = cand("https://www.uscirf.gov/sites/default/files/Iran.pdf", {
-    seriesId: "uscirf", title: "Iran: Christian converts detained in house churches",
-  });
-  const ctx = { max: 2, perIssueMin: 2, countryEn: "Iran", periodText: "2022~2025", now: NOW,
-    caseTypes: ["religion" as const], limitedHost: (url: string) => new URL(url).hostname };
-  expect(chooseForCollection([...reports, targeted], ctx).map(c => c.url)).toEqual([reports[0].url, targeted.url]);
+  const ctx = { max: 3, perIssueMin: 2, countryEn: "Iran", periodText: "2022~2024", now: NOW };
+  expect(chooseForCollection(reports, ctx).map(c => c.url)).toEqual(reports.map(c => c.url));
 });

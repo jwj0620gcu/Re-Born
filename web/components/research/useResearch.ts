@@ -4,6 +4,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import { RESEARCH_ENDPOINT, parseNdjsonChunk } from "@/lib/research/researchApi";
 import { collectOriginalChunk, type PartialOriginal } from "@/lib/research/originalChunks";
 import type { DocRow, EvidenceCard, IssueSupport, ResearchEvent, ResearchInput, Stage } from "@/lib/research/types";
+import { authFetch } from "@/lib/access/client";
 
 export type StageStatus = "wait" | "run" | "done";
 
@@ -63,6 +64,9 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
     }
     case "card":
       return s.cards.some((c) => c.id === e.card.id) ? s : { ...s, cards: [...s.cards, e.card] };
+    case "card_annotations":
+      return { ...s, cards: s.cards.map(card => card.id === e.id && card.sha256 === e.sha256
+        ? { ...card, purpose: undefined, annotationReview: undefined, ...e.annotations } : card) };
     case "support":
       return { ...s, support: e.support };
     case "log":
@@ -101,7 +105,7 @@ export function useResearch(input: ResearchInput | null) {
     dispatch({ type: "start" });
     let res: Response;
     try {
-      res = await fetch(RESEARCH_ENDPOINT, {
+      res = await authFetch(RESEARCH_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),

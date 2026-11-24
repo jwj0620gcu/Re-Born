@@ -58,14 +58,23 @@ it("공식 원문이 정상 응답하면 등록된 대체본을 추가 요청하
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it("발견 전용 출처를 요청하지 않고 약관 미확인 출처당 한 문서만 시도한다", async () => {
-  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ reason: "http_403" }, { status: 422 }));
+it("한 판본의 접근 실패 뒤에도 같은 출처의 다른 판본을 순차 요청한다", async () => {
+  const first = "https://www.uscirf.gov/first.pdf";
+  const second = "https://uscirf.gov/second.pdf";
+  let finishFirst!: (response: Response) => void;
+  const request = vi.fn<typeof fetch>()
+    .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
+    .mockResolvedValueOnce(pdf(second));
   vi.stubGlobal("fetch", request);
   const collect = researchCollector(undefined, endpoint, "test-token");
   expect(await collect("https://portal.refworld.org/document", true)).toMatchObject({ ok: false });
-  expect(await collect("https://www.uscirf.gov/first.pdf", true)).toMatchObject({ ok: false });
-  expect(await collect("https://uscirf.gov/second.pdf", true)).toMatchObject({ ok: false });
-  expect(request).toHaveBeenCalledTimes(1);
+  const results = Promise.all([collect(first, true), collect(second, true)]);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  finishFirst(Response.json({ reason: "http_403" }, { status: 422 }));
+  expect(await results).toMatchObject([{ ok: false, reason: "Scrapling: http_403" }, { ok: true, finalUrl: second }]);
+  expect(request.mock.calls.map(([, opts]) => opts?.body)).toEqual(
+    [first, second].map(url => JSON.stringify({ url })),
+  );
 });
 
 it("응답의 해시 또는 최종 호스트가 다르면 추출로 넘기지 않는다", async () => {
@@ -202,4 +211,20 @@ it("ecoi.net의 본문에서만 발췌하고 문서 소개·메뉴는 제외한�
   const html = new TextEncoder().encode(`<main><div class="document-content"><p>${body}</p></div><aside>Catalog only.</aside></main>`);
   const result = await extractParagraphs(html, "html", undefined, undefined, source);
   expect(result.paragraphs.map(p => p.text)).toEqual([body]);
+});
+
+it("검색 주소 대조를 통과하지 못한 EUAA PDF도 확인하고 Q54의 같은 게재본으로 대체한다", async () => {
+  const filename = "2024_08_EUAA_COI_Query_Response_Q54_Iran_Situation_of_Christian_Returnees.pdf";
+  const official = "https://coi.euaa.europa.eu/administration/easo/PLib/" + filename;
+  const copy = "https://www.ecoi.net/en/file/local/2113439/" + filename;
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ reason: "connection_failed" }, { status: 422 }))
+    .mockResolvedValueOnce(pdf(copy));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  expect(await collect("https://coi.euaa.europa.eu/other/public.pdf", false)).toMatchObject({ ok: false });
+  expect(await collect(official + "?tracking=1", false)).toMatchObject({
+    ok: true, finalUrl: copy, publicCopy: true, sha256: sha256(bytes),
+  });
+  expect(request.mock.calls.map(([, opts]) => JSON.parse(String(opts?.body)).url)).toEqual([official, copy]);
 });

@@ -7,6 +7,7 @@ import {
   buildSubmissionZip, checkExhibitNumbering, numberExhibits,
   type ExhibitNumbering, type ExhibitProblem, type PackageItem, type PdfCopy,
 } from "./evidencePackage";
+import { authFetch } from "@/lib/access/client";
 
 /**
  * 채택 근거 → 제출 서류 한 번에 받기.
@@ -49,7 +50,7 @@ export default function SubmissionPackage({ items, originals, running, metadataR
     form.set("excerpts", JSON.stringify(exhibit.items.flatMap(item => item.card.original.map(o => o.text))));
     try {
       // 한 문서가 오래 걸려도 전체 내려받기가 멈추지 않게 한다 — 넘기면 HTML 원본만 넣는다
-      const response = await fetch("/api/research/pdf", { method: "POST", body: form, signal: AbortSignal.timeout(75_000) });
+      const response = await authFetch("/api/research/pdf", { method: "POST", body: form, signal: AbortSignal.timeout(75_000) });
       if (!response.ok) return null;
       const body = await response.json() as { pdf: string; pages: number; missing: number[] };
       return { bytes: Uint8Array.from(atob(body.pdf), c => c.charCodeAt(0)), pages: body.pages, missing: body.missing.length };

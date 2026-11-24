@@ -73,7 +73,9 @@ export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
   adopted: boolean;
   onToggle: () => void;
 }) {
-  const [mode, setMode] = useState<(typeof READING_MODES)[number]["id"]>("paired");
+  const [readingMode, setReadingMode] = useState<(typeof READING_MODES)[number]["id"]>("paired");
+  const hasTranslation = card.translation.length === card.original.length;
+  const mode = hasTranslation ? readingMode : "original";
   const m = card.meta;
   const primaryLink = card.links.pdfPage ?? card.links.source;
   const limits = card.assessment.stance === "limits";
@@ -113,12 +115,12 @@ export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
       <section className="px-4 py-4 sm:px-6" aria-label="원문과 국문 번역">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-bold text-gray-900">발췌문 <span className="ml-1 text-xs font-medium text-gray-600">{card.original.length}문단</span></h4>
-          <div role="group" aria-label="원문과 번역 표시" className="flex flex-wrap gap-1 rounded-lg bg-gray-100 p-1">
+          {hasTranslation ? <div role="group" aria-label="원문과 번역 표시" className="flex flex-wrap gap-1 rounded-lg bg-gray-100 p-1">
             {READING_MODES.map(item => (
-              <button type="button" key={item.id} aria-pressed={mode === item.id} onClick={() => setMode(item.id)}
+              <button type="button" key={item.id} aria-pressed={mode === item.id} onClick={() => setReadingMode(item.id)}
                 className={`rounded-md px-2.5 py-1.5 text-xs font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${mode === item.id ? "bg-white text-secondary-800 shadow-sm" : "text-gray-700 hover:bg-white/70"}`}>{item.label}</button>
             ))}
-          </div>
+          </div> : <span className="text-xs font-medium text-gray-600">국문 번역 확인 필요</span>}
         </div>
         <ol className="overflow-hidden rounded-xl border border-gray-200">
           {card.original.map((original, index) => {
@@ -147,7 +149,7 @@ export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
 
         <details className="group/notes mt-5 border-t border-gray-200">
           <summary className="group/toggle flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-md py-2 text-sm font-bold text-gray-900 outline-none hover:text-secondary-800 focus-visible:underline focus-visible:underline-offset-4 [&::-webkit-details-marker]:hidden">
-            근거 정리
+            <span>근거 정리 {card.annotationReview?.notes && <span className="ml-2 text-xs font-medium text-gray-600">확인 필요</span>}</span>
             <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-gray-100 text-gray-600 group-focus-visible/toggle:ring-2 group-focus-visible/toggle:ring-secondary-700">
               <span className="size-2 -translate-y-0.5 rotate-45 border-b-[1.5px] border-r-[1.5px] border-current group-open/notes:translate-y-0.5 group-open/notes:-rotate-135" />
             </span>
@@ -157,13 +159,13 @@ export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
               <dt className="flex items-start gap-2 font-bold text-secondary-800">
                 <span aria-hidden="true">🔎</span>자료가 보여주는 점
               </dt>
-              <dd className="mt-1.5">{card.relevance}</dd>
+              <dd className="mt-1.5">{card.relevance || "쟁점 설명 확인이 필요해요."}</dd>
             </div>
             <div className="rounded-xl bg-amber-50/70 p-4">
               <dt className="flex items-start gap-2 font-bold text-amber-900">
                 <span aria-hidden="true">⚠️</span>인용할 때 유의할 점
               </dt>
-              <dd className="mt-1.5">{card.limits}</dd>
+              <dd className="mt-1.5">{card.limits || "인용할 때의 유의점을 원문에서 확인해 주세요."}</dd>
             </div>
           </dl>
         </details>

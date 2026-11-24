@@ -5,7 +5,7 @@ import { evidenceIdentity } from "./evidenceIdentity";
  * 철칙(PRD §5·§6)을 코드로 강제한다:
  *  - 모델은 문단 번호(para_ids)와 범주만 고른다. 원문 텍스트는 수집본에서 잘라 넣는다.
  *  - 모델에게 실제로 보여 준 문단(=열람 기록)만 인용할 수 있다.
- *  - 원문·번역 문단 수가 같아야 하고, 관련성·한계가 비어 있으면 카드를 만들지 않는다.
+ *  - 번역과 설명은 따로 검증하고, 확인된 원문은 보조 정보의 오류가 있어도 남긴다.
  *  - 범주는 확인 가능한 것은 도구가 낮춘다(과대평가 방지): 출처 등급은 도메인 기준, 다루는 연도가 어긋나면 시기 하향,
  *    문단에 지명이 없으면 지역 일치 불인정. 모르는 메타데이터는 미상(null).
  */
@@ -19,6 +19,8 @@ import type { Assessment, CollectedDoc, DocMeta, EvidenceCard, Paragraph, TextRa
 const MIN_RANK_CHARS = 60;
 const MAX_RANK_PARAS = 4000;
 const TOP_PER_ISSUE = 12;
+const LONG_REPORT_PAGES = 40;
+const LONG_REPORT_TOP_PER_ISSUE = 16;
 const CONTEXT_PER_ISSUE = 8;
 const MAX_SHOWN = 60;
 const HEAD_PARAS = 6;
@@ -92,13 +94,33 @@ export function selectionBatches(
   ranked: Parameters<typeof shownSet>[1],
   issues: readonly IssueQuery[],
 ): { shown: number[]; issues: readonly IssueQuery[] }[] {
-  const combined = shownSet(doc, ranked);
+  const topPerIssue = (doc.pages ?? 0) >= LONG_REPORT_PAGES ? LONG_REPORT_TOP_PER_ISSUE : TOP_PER_ISSUE;
+  const combined = shownSet(doc, ranked, topPerIssue);
   const singleIssueLimit = CONTEXT_BATCH_LIMIT + TOP_PER_ISSUE - CONTEXT_PER_ISSUE;
   if (issues.length <= 1 || combined.length <= singleIssueLimit) return [{ shown: combined, issues }];
   return issues.map((issue) => ({
-    shown: shownSet(doc, new Map([[issue.issueId, ranked.get(issue.issueId) ?? []]])),
+    shown: shownSet(doc, new Map([[issue.issueId, ranked.get(issue.issueId) ?? []]]), topPerIssue),
     issues: [issue],
   }));
+}
+
+/** 긴 PDF의 2차 검토는 아직 보지 않은 다음 순위 문단과 문맥만 사용한다. */
+export function expandedSelectionBatch(
+  doc: CollectedDoc,
+  ranked: readonly { paraId: number; score: number }[],
+  issue: IssueQuery,
+  seen: ReadonlySet<number>,
+): { shown: number[]; issues: IssueQuery[] } | undefined {
+  if ((doc.pages ?? 0) < LONG_REPORT_PAGES) return;
+  const next = ranked.filter(hit => !seen.has(hit.paraId)).slice(0, TOP_PER_ISSUE);
+  if (!next.length) return;
+  const existing = new Set(doc.paragraphs.map(para => para.paraId));
+  const ids = new Set<number>();
+  for (const [index, hit] of next.entries()) {
+    const context = index < CONTEXT_PER_ISSUE ? [hit.paraId - 1, hit.paraId, hit.paraId + 1] : [hit.paraId];
+    for (const id of context) if (existing.has(id) && !seen.has(id)) ids.add(id);
+  }
+  return { shown: [...ids].sort((a, b) => a - b), issues: [issue] };
 }
 
 // ── 모델 판정 ───────────────────────────────────────────────
@@ -244,11 +266,11 @@ export function parseJudgement(v: unknown): RawJudgement | null {
   const m = v.meta;
   const selections: RawSelection[] = [];
   for (const s of v.selections) {
-    if (!isRecord(s) || typeof s.issue_id !== "string" || !Array.isArray(s.para_ids) || !Array.isArray(s.translation) || !isRecord(s.assessment)) continue;
+    if (!isRecord(s) || typeof s.issue_id !== "string" || !Array.isArray(s.para_ids) || !isRecord(s.assessment)) continue;
     selections.push({
       issue_id: s.issue_id,
       para_ids: s.para_ids.filter((x): x is number => Number.isInteger(x)),
-      translation: s.translation.filter((x): x is string => typeof x === "string"),
+      translation: Array.isArray(s.translation) && s.translation.every((x): x is string => typeof x === "string") ? s.translation : [],
       highlight: parseHighlight(s.highlight),
       relevance: typeof s.relevance === "string" ? s.relevance : "",
       purpose: typeof s.purpose === "string" && s.purpose.trim() ? s.purpose.trim() : undefined,
@@ -408,6 +430,86 @@ function hasUnverifiedMarker(text: string, original: string): boolean {
   );
 }
 
+type AnnotationDraft = Pick<RawSelection, "translation" | "relevance" | "limits" | "purpose">;
+
+function annotationLimits(limits: string, publicCopy?: boolean): string {
+  return [limits, publicCopy ? "원문이 게재된 PDF 또는 공식 대체본을 확인했어요." : ""].filter(Boolean).join(" ");
+}
+
+function validateAnnotations(draft: AnnotationDraft, originals: readonly string[]) {
+  const original = originals.join("\n");
+  const note = (text?: string) => text && !hasUnverifiedMarker(text, original) ? text.trim() : "";
+  const translation = draft.translation.length === originals.length &&
+    draft.translation.every((text, i) => text.trim() && !hasUnverifiedMarker(text, originals[i]))
+    ? draft.translation.map(text => text.trim()) : [];
+  const relevance = note(draft.relevance);
+  const limits = note(draft.limits);
+  const purposeText = note(draft.purpose);
+  const purpose = courtPurpose(purposeText);
+  const notes = !relevance || !limits || Boolean(draft.purpose && !purposeText);
+  const annotationReview = translation.length && !notes ? undefined : { translation: !translation.length, notes };
+  return { translation, relevance, limits, purpose, annotationReview };
+}
+
+const REPAIR_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["cards"],
+  properties: { cards: { type: "array", items: {
+    type: "object", additionalProperties: false, required: ["id", "translation", "relevance", "limits", "purpose"],
+    properties: {
+      id: { type: "string" }, translation: { type: "array", items: { type: "string" } },
+      relevance: { type: "string" }, limits: { type: "string" }, purpose: { type: "string" },
+    },
+  } } },
+} as const;
+
+/** 원문·쪽·관련성 판정은 그대로 두고, 검증에 실패한 번역과 설명만 한 번 더 작성한다. */
+export async function repairAnnotations(
+  cfg: LlmConfig,
+  cards: readonly EvidenceCard[],
+  issues: readonly IssueQuery[],
+  publicCopy?: boolean,
+): Promise<EvidenceCard[]> {
+  const pending = cards.filter(card => card.annotationReview);
+  if (!pending.length) return [];
+  const { value } = await structured(cfg, {
+    name: "evidence_annotation_repair",
+    schema: REPAIR_SCHEMA,
+    instructions: "제공된 원문 발췌와 쟁점만 사용하세요. 각 카드의 id를 그대로 사용하고, 원문 순서에 맞춰 문단마다 한 개의 한국어 번역을 작성하세요. relevance와 limits는 해요체로, purpose는 서면의 입증취지를 명사형으로 쓰세요. pending에서 true인 항목만 다시 작성하고, 다른 항목은 빈 값으로 두세요. 각주·문단 식별자·자리표시자를 새로 넣지 마세요. 판단할 수 없는 값은 빈 문자열로 두세요.",
+    input: JSON.stringify(pending.map(card => ({
+      id: card.id, pending: card.annotationReview, issue: issues.find(issue => issue.issueId === card.issueId)?.englishIssue,
+      original: card.original.map(para => para.text),
+    }))),
+    effort: "low",
+    timeoutMs: 15_000,
+    maxOutputTokens: 8000,
+    parse: value => {
+      if (!isRecord(value) || !Array.isArray(value.cards)) return null;
+      return value.cards.flatMap(row => {
+        if (!isRecord(row) || typeof row.id !== "string" || !Array.isArray(row.translation) ||
+          !row.translation.every((text): text is string => typeof text === "string")) return [];
+        return [{ id: row.id, translation: row.translation, relevance: strOrNull(row.relevance) ?? "",
+          limits: strOrNull(row.limits) ?? "", purpose: strOrNull(row.purpose) ?? undefined }];
+      });
+    },
+  });
+  const byId = new Map(value.map(row => [row.id, row]));
+  return pending.flatMap(card => {
+    const draft = byId.get(card.id);
+    if (!draft) return [];
+    const checked = validateAnnotations(draft, card.original.map(para => para.text));
+    const translation = card.annotationReview?.translation && !checked.annotationReview?.translation;
+    const notes = card.annotationReview?.notes && !checked.annotationReview?.notes;
+    if (!translation && !notes) return [];
+    const review = { translation: Boolean(card.annotationReview?.translation && !translation),
+      notes: Boolean(card.annotationReview?.notes && !notes) };
+    return [{ ...card,
+      ...(translation && { translation: checked.translation }),
+      ...(notes && { relevance: checked.relevance, limits: annotationLimits(checked.limits, publicCopy), purpose: checked.purpose }),
+      annotationReview: review.translation || review.notes ? review : undefined,
+    }];
+  });
+}
+
 export function buildCards(
   doc: CollectedDoc,
   shown: readonly number[],
@@ -431,23 +533,14 @@ export function buildCards(
     const unread = ids.filter((id) => !shownSetIds.has(id));
     if (unread.length) return void rejected.push(`${label}: 열람하지 않은 문단 #${unread.join(", #")}`);
     if (ids.some((id) => !byId.has(id))) return void rejected.push(`${label}: 문서에 없는 문단`);
-    if (s.translation.length !== ids.length || s.translation.some((t) => !t.trim())) {
-      return void rejected.push(`${label}: 원문 ${ids.length}문단 / 번역 ${s.translation.length}문단 불일치`);
-    }
-    if (!s.relevance.trim() || !s.limits.trim()) return void rejected.push(`${label}: 관련성·한계 비어 있음`);
     const bad = invalidAssessmentKeys(s.assessment);
     if (bad.length) return void rejected.push(`${label}: 범주 값 오류(${bad.join(", ")})`);
-    const sourceTexts = s.para_ids.map((id) => byId.get(id)!.text);
-    const sourceText = sourceTexts.join("\n");
-    if (hasUnverifiedMarker(s.relevance, sourceText) || hasUnverifiedMarker(s.limits, sourceText) || (s.purpose && hasUnverifiedMarker(s.purpose, sourceText))
-      || s.translation.some((text, i) => hasUnverifiedMarker(text, sourceTexts[i]))) {
-      return void rejected.push(`${label}: 자리표시자 또는 원문에 없는 각주 포함`);
-    }
-
+    const inputOrder = ids.map(id => byId.get(id)!);
+    const annotations = validateAnnotations(s, inputOrder.map(p => p.text));
     // 원문 순서대로 정렬 (번역도 같은 순서로)
-    const order = ids.map((id, i) => ({ id, t: s.translation[i] })).sort((a, b) => a.id - b.id);
-    const paras = order.map((o) => byId.get(o.id)!) as Paragraph[];
-    const translations = order.map((o) => o.t.trim());
+    const order = ids.map((id, i) => ({ id, t: annotations.translation[i] })).sort((a, b) => a.id - b.id);
+    const paras = order.map((o) => byId.get(o.id)!);
+    const translations = annotations.translation.length ? order.map(o => o.t) : [];
     if (paras.every((p) => p.heading)) return void rejected.push(`${label}: 소제목만 선택`);
     const a = s.assessment as unknown as Assessment;
     if (a.issue_fit === "none") return void rejected.push(`${label}: 쟁점과 무관(none)`);
@@ -488,9 +581,10 @@ export function buildCards(
       original: paras.map((p) => ({ paraId: p.paraId, page: p.page, pageEnd: p.pageEnd, text: p.text, fragment: p.fragment })),
       translation: translations,
       ...(highlight && { highlight }),
-      relevance: s.relevance.trim(),
-      ...(courtPurpose(s.purpose) && { purpose: courtPurpose(s.purpose) }),
-      limits: [s.limits.trim(), doc.publicCopy ? "원문이 게재된 PDF 또는 공식 대체본을 확인했어요." : ""].filter(Boolean).join(" "),
+      relevance: annotations.relevance,
+      ...(annotations.purpose && { purpose: annotations.purpose }),
+      limits: annotationLimits(annotations.limits, doc.publicCopy),
+      ...(annotations.annotationReview && { annotationReview: annotations.annotationReview }),
       assessment,
       pct,
       parts,
@@ -506,7 +600,7 @@ function resolveHighlight(
   paragraphs: readonly Paragraph[],
   translations: readonly string[],
 ): EvidenceCard["highlight"] {
-  if (!choice) return;
+  if (!choice || !translations.length) return;
   const index = paragraphs.findIndex(p => p.paraId === choice.para_id);
   const paragraph = paragraphs[index];
   if (!paragraph || paragraph.heading || paragraph.footnote) return;

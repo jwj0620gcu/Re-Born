@@ -37,11 +37,11 @@ function block({ card: c, issueLabel, judgment }: PackageItem, no: number | stri
     "원문 발췌 (원본에서 도구가 추출)",
     ...c.original.map((o) => `#${o.paraId}${o.page ? ` p.${o.page}` : ""}\n${o.text}`),
     "",
-    "국문 번역 (기계 초벌)",
+    c.translation.length ? "국문 번역 (기계 초벌)" : "국문 번역 확인 필요",
     ...c.translation.map((t, k) => `#${c.original[k]?.paraId}\n${t}`),
     "",
-    `쟁점 관련성: ${c.relevance}`,
-    `불일치·추가 확인: ${c.limits}`,
+    `쟁점 관련성: ${c.relevance || "확인 필요"}`,
+    `불일치·추가 확인: ${c.limits || "확인 필요"}`,
   ].join("\n");
 }
 

@@ -159,7 +159,10 @@ interface Line {
   x: number;
   size: number;
   text: string;
+  flow: number;
 }
+
+type LinePart = { x: number; y: number; w: number; s: string; size: number };
 
 function median(xs: number[]): number {
   if (xs.length === 0) return 0;
@@ -181,38 +184,83 @@ function linesOf(page: PdfPage): Line[] {
     }));
   // 위에서 아래(y 큰 것부터), 같은 줄은 왼쪽부터
   items.sort((a, b) => (Math.abs(b.y - a.y) > 2 ? b.y - a.y : a.x - b.x));
-  const lines: { y: number; x: number; parts: { x: number; y: number; w: number; s: string; size: number }[] }[] = [];
+  const lines: { y: number; parts: LinePart[] }[] = [];
   for (const it of items) {
     const tol = Math.max(2, it.size * 0.4);
     const line = lines.find((l) => Math.abs(l.y - it.y) <= tol);
     const part = { x: it.x, y: it.y, w: it.width, s: it.str, size: it.size };
     if (line) {
       line.parts.push(part);
-      line.x = Math.min(line.x, it.x);
     } else {
-      lines.push({ y: it.y, x: it.x, parts: [part] });
+      lines.push({ y: it.y, parts: [part] });
     }
   }
-  return lines.map((l) => {
-    l.parts.sort((a, b) => a.x - b.x);
+  const rows = lines.sort((a, b) => b.y - a.y).map(l => l.parts.sort((a, b) => a.x - b.x));
+  return columnRows(rows, page.width).map(({ parts, flow }) => {
     // 줄의 본문 글자 크기: 가장 긴 조각들의 크기 (위첨자 숫자에 끌려가지 않게 글자 수로 가중)
-    const bodySize = median(l.parts.flatMap((p) => Array(Math.min(50, p.s.length)).fill(p.size)));
+    const bodySize = median(parts.flatMap((p) => Array(Math.min(50, p.s.length)).fill(p.size)));
     // 먼저 들어온 조각이 위첨자일 수 있으므로 문단 간격도 본문 글자의 기준선으로 잰다.
-    const baseline = median(l.parts.filter(p => p.size >= bodySize * 0.8)
+    const baseline = median(parts.filter(p => p.size >= bodySize * 0.8)
       .flatMap(p => Array(Math.min(50, p.s.length)).fill(p.y)));
     let text = "";
     let prevEnd: number | null = null;
-    for (const p of l.parts) {
+    for (const p of parts) {
       // 본문보다 작은 숫자 조각 = 각주 번호(위첨자). 앞 단어에 붙어 "Iran830"이 되지 않게 [830]으로 적는다
-      const superscript = l.parts.length > 1 && p.size < bodySize * 0.8 && /^\s*\d{1,4}\s*$/.test(p.s);
+      const superscript = parts.length > 1 && p.size < bodySize * 0.8 && /^\s*\d{1,4}\s*$/.test(p.s);
       const piece = superscript ? `[${p.s.trim()}]` : p.s;
       const gap = prevEnd === null ? 0 : p.x - prevEnd;
       const needsSpace = prevEnd !== null && !superscript && gap > 1 && !text.endsWith(" ") && !piece.startsWith(" ");
       text += (needsSpace ? " " : "") + piece;
       prevEnd = p.x + p.w;
     }
-    return { y: baseline, x: l.x, size: bodySize, text: norm(text) };
-  }).sort((a, b) => b.y - a.y);
+    return { y: baseline, x: parts[0].x, size: bodySize, text: norm(text), flow };
+  });
+}
+
+/** 여러 줄에 걸쳐 중앙 여백 양옆에 본문이 있을 때만 두 단으로 읽는다. */
+function columnRows(rows: LinePart[][], width: number): { parts: LinePart[]; flow: number }[] {
+  const center = width / 2;
+  const gap = width * 0.015;
+  const candidates = rows.flatMap(parts => {
+    const right = parts.findIndex(part => part.x >= center);
+    if (right <= 0) return [];
+    const leftEdge = Math.max(...parts.slice(0, right).map(part => part.x + part.w));
+    const rightEdge = parts[right].x;
+    if (leftEdge > center || rightEdge - leftEdge < gap || rightEdge > width * 0.62) return [];
+    const long = (items: LinePart[]) => items.reduce((length, item) => length + item.s.length, 0) >= 25;
+    return long(parts.slice(0, right)) && long(parts.slice(right)) ? [(leftEdge + rightEdge) / 2] : [];
+  });
+  if (candidates.length < 8) return rows.map(parts => ({ parts, flow: 0 }));
+  const gutter = median(candidates);
+  const result: { parts: LinePart[]; flow: number }[] = [];
+  let flow = 0;
+  let left: LinePart[][] = [];
+  let right: LinePart[][] = [];
+  const flush = () => {
+    if (left.length) {
+      const section = ++flow;
+      result.push(...left.map(parts => ({ parts, flow: section })));
+    }
+    if (right.length) {
+      const section = ++flow;
+      result.push(...right.map(parts => ({ parts, flow: section })));
+    }
+    left = [];
+    right = [];
+  };
+  for (const parts of rows) {
+    if (parts.some(part => part.x < gutter && part.x + part.w > gutter)) {
+      flush();
+      result.push({ parts, flow: ++flow });
+      continue;
+    }
+    const leftParts = parts.filter(part => part.x < gutter);
+    const rightParts = parts.filter(part => part.x >= gutter);
+    if (leftParts.length) left.push(leftParts);
+    if (rightParts.length) right.push(rightParts);
+  }
+  flush();
+  return result;
 }
 
 /** 줄을 문단으로 이을 때: 하이픈 분철은 붙이고, 아니면 띄어 쓴다 */
@@ -238,7 +286,7 @@ export function pdfParagraphs(pages: PdfPage[]): Paragraph[] {
   const repeated = (l: Line, h: number) =>
     pages.length >= 3 && inBand(l, h) && l.text.length < 160 && (bandCount.get(bandKey(l.text)) ?? 0) >= Math.max(3, pages.length * 0.3);
 
-  type Block = { page: number; text: string; size: number; footnote: boolean };
+  type Block = { page: number; text: string; size: number; footnote: boolean; flow: number };
   const perPage: Block[][] = [];
   for (const { page, lines } of allLines) {
     const h = page.height;
@@ -252,18 +300,21 @@ export function pdfParagraphs(pages: PdfPage[]): Paragraph[] {
     });
     // 이 쪽의 일반 줄 간격(중앙값)
     const gaps: number[] = [];
-    for (let i = 1; i < body.length; i++) gaps.push(body[i - 1].y - body[i].y);
+    for (let i = 1; i < body.length; i++) {
+      if (body[i].flow === body[i - 1].flow) gaps.push(body[i - 1].y - body[i].y);
+    }
     // 줄이 적은 쪽은 중앙값이 문단 간격이 될 수 있으므로 본문 글자 크기의 1.5배를 넘지 않게 한다
     const lineGap = Math.min(median(gaps.filter((g) => g > 0)) || Infinity, (bodySize || 10) * 1.5);
 
     const blocks: Block[] = [];
-    let cur: { text: string; sizes: number[]; lastY: number; lastX: number } | null = null;
+    let cur: { text: string; sizes: number[]; lastY: number; lastX: number; flow: number } | null = null;
     const push = () => {
       if (!cur) return;
       const size = median(cur.sizes);
       blocks.push({
         page: page.number,
         text: cur.text,
+        flow: cur.flow,
         size,
         footnote: bodySize > 0 && size < bodySize * 0.85,
       });
@@ -271,7 +322,7 @@ export function pdfParagraphs(pages: PdfPage[]): Paragraph[] {
     };
     for (const l of body) {
       if (!cur) {
-        cur = { text: l.text, sizes: [l.size], lastY: l.y, lastX: l.x };
+        cur = { text: l.text, sizes: [l.size], lastY: l.y, lastX: l.x, flow: l.flow };
         continue;
       }
       const gap = cur.lastY - l.y;
@@ -283,9 +334,9 @@ export function pdfParagraphs(pages: PdfPage[]): Paragraph[] {
       const indent = l.x - cur.lastX > (bodySize || 10) * 1.2 && SENTENCE_END.test(cur.text);
       // 글머리표 항목
       const bullet = /^([•●▪◦‣\-–]|\(?[0-9ivx]{1,4}[.)])\s/.test(l.text) && SENTENCE_END.test(cur.text);
-      if (bigGap || sentenceGap || sizeJump || indent || bullet || gap < 0) {
+      if (l.flow !== cur.flow || bigGap || sentenceGap || sizeJump || indent || bullet || gap < 0) {
         push();
-        cur = { text: l.text, sizes: [l.size], lastY: l.y, lastX: l.x };
+        cur = { text: l.text, sizes: [l.size], lastY: l.y, lastX: l.x, flow: l.flow };
       } else {
         cur.text = joinLine(cur.text, l.text);
         cur.sizes.push(l.size);
@@ -298,7 +349,7 @@ export function pdfParagraphs(pages: PdfPage[]): Paragraph[] {
   }
 
   // 쪽 걸침 잇기: 앞 쪽 마지막 본문 블록이 문장으로 안 끝나고, 다음 쪽 첫 본문 블록이 소문자·쉼표 등으로 이어지면 합친다
-  const out: { page: number; pageEnd: number; text: string; footnote: boolean; size: number }[] = [];
+  const out: { page: number; pageEnd: number; text: string; footnote: boolean; size: number; flow: number }[] = [];
   for (const blocks of perPage) {
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i];
@@ -338,6 +389,7 @@ export function pdfParagraphs(pages: PdfPage[]): Paragraph[] {
         !b.footnote &&
         !prev.footnote &&
         prev.pageEnd === b.page &&
+        prev.flow === b.flow &&
         !SENTENCE_END.test(prev.text) &&
         /^[a-z]/.test(b.text) &&
         Math.abs(prev.size - b.size) <= Math.max(1, prev.size * 0.15)
@@ -345,7 +397,7 @@ export function pdfParagraphs(pages: PdfPage[]): Paragraph[] {
         prev.text = joinLine(prev.text, b.text);
         continue;
       }
-      out.push({ page: b.page, pageEnd: b.page, text: b.text, footnote: b.footnote, size: b.size });
+      out.push({ page: b.page, pageEnd: b.page, text: b.text, footnote: b.footnote, size: b.size, flow: b.flow });
     }
   }
   return finalize(

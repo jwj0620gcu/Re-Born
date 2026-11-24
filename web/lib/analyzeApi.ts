@@ -11,6 +11,7 @@
  * - 서버는 자리표시자 밖에 개인정보 후보가 남아 있으면 OpenAI로 보내지 않는다.
  */
 import { extract, maskForAi, needsConfirmOf, type EventItem, type Extracted, type Mask, type RiskItem } from "@/lib/deid";
+import { authFetch } from "@/lib/access/client";
 
 export const ANALYZE_ENDPOINT = "/api/analyze";
 /** 보낼 자료 글자 수 상한 (가린 뒤 기준) */
@@ -188,7 +189,7 @@ export async function fetchAnalysis(req: AnalyzeRequest, signal: AbortSignal): P
   signal.addEventListener("abort", onAbort);
   const timer = setTimeout(onAbort, CLIENT_TIMEOUT_MS);
   try {
-    const res = await fetch(ANALYZE_ENDPOINT, {
+    const res = await authFetch(ANALYZE_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(req),

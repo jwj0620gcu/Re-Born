@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { applyMasks, carryOverMasks, detectMasks, sameFiles, type Extracted, type Mask } from "@/lib/deid";
+import { applyMasks, carryOverMasks, detectMasks, extract, sameFiles, type Extracted, type Mask } from "@/lib/deid";
 import { StepNavContext, type StepKey } from "./StepShell";
 import UploadStep, { type UploadItem } from "./UploadStep";
 import DeidStep from "./DeidStep";
@@ -53,6 +53,8 @@ export default function IntakeFlow() {
   // 인터뷰 대화: 단계를 오가도 이어서 대화할 수 있게 여기 보관한다.
   const [interview, setInterview] = useState<InterviewState | null>(null);
   const saveInterview = useCallback((s: InterviewState) => setInterview(s), []);
+  /** 파일 없이 직접 적은 글만으로 시작한 사건 — 비식별·분석을 건너뛰고, 인터뷰 요청을 마스킹하지 않는다 */
+  const typedOnly = pdfFiles.length === 0 && scanFiles.length === 0;
 
   /** 지금 비식별 화면의 설정대로 가린 텍스트가 마지막 분석과 다르면, 분석 이후 단계는 잠근다 */
   const currentMasked = useMemo(() => (rawText ? applyMasks(rawText, masks) : null), [rawText, masks]);
@@ -87,9 +89,11 @@ export default function IntakeFlow() {
             setNote={setUploadNote}
             onText={(text, name, files, scans, ocr) => {
               setFileName(name);
+              // 파일 없이 글만 적은 경우: 비식별·분석 화면을 건너뛰고 바로 인터뷰로 간다
+              const typedOnly = files.length === 0 && scans.length === 0;
               if (text === rawText && sameFiles([...pdfFiles, ...scanFiles], [...files, ...scans])) {
                 // 파일도 적은 글도 바꾸지 않고 돌아온 것뿐 → 비식별 설정과 이후 단계를 그대로 둔다
-                advance("deid");
+                advance(typedOnly ? "interview" : "deid");
                 return;
               }
               // 자료가 바뀜(파일 추가·삭제, 적은 글 수정) → 비식별 설정은 이어받고, 분석 이후는 새로 시작
@@ -106,8 +110,20 @@ export default function IntakeFlow() {
                   ),
               );
               setRawText(text);
-              setMasks(carryOverMasks(detectMasks(text), masks, text));
               clearDownstream();
+              if (typedOnly) {
+                // 직접 적은 글은 마스킹하지 않고 그대로 쓴다 — 인터뷰 요청도 원문 그대로 보낸다(raw).
+                // 분석 화면을 거치지 않으므로 규칙 추출(extract)로 국가·쟁점 후보만 잡아 둔다.
+                setMasks([]);
+                setMaskedText(text);
+                setAnalyzedText(text);
+                setExtracted(extract(text));
+                setAnalysisSource("rules");
+                setReached(["upload", "interview"]);
+                setStep("interview");
+                return;
+              }
+              setMasks(carryOverMasks(detectMasks(text), masks, text));
               setReached(["upload", "deid"]);
               setStep("deid");
             }}
@@ -171,6 +187,7 @@ export default function IntakeFlow() {
             extracted={extracted}
             masks={masks}
             docText={maskedText}
+            raw={typedOnly}
             saved={interview}
             onSave={saveInterview}
             onFinish={(pairs, said) => {
@@ -178,7 +195,7 @@ export default function IntakeFlow() {
               setFacts(said);
               advance("confirm");
             }}
-            onBack={() => setStep(extracted || scanFiles.length ? "deid" : "upload")}
+            onBack={() => setStep(!typedOnly && (extracted || scanFiles.length) ? "deid" : "upload")}
           />
         );
 
