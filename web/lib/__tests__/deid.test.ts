@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMasks, boxedTerms, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskDoneText, maskPattern, selectionTerm, selectionTerms, undoEdit, charRangeX, itemMaskRanges, joinRuns, makeSpotMask, maskRanges, pageMasks, spotNth, spotTerms } from "@/lib/deid";
+import { applyMasks, boxedRuns, boxedTerms, carryOverMasks, detectMasks, hasUnmaskedPii, makeManualMasks, maskDoneText, maskPattern, selectionTerm, selectionTerms, undoEdit, charRangeX, itemMaskRanges, joinRuns, makeSpotMask, maskRanges, pageMasks, removeMask, spotNth, spotTerms, type Mask } from "@/lib/deid";
 import { lineSegments } from "@/components/intake/ScanMaskPreview";
 
 // 가짜 데이터만 쓴다
@@ -304,6 +304,17 @@ describe("직접 더 가리기 (#81)", () => {
     expect(boxedTerms(it2, "AB12 cd", { x: 13, y: 0, w: 17, h: 3 })).toEqual(["12 c"]);
     expect(boxedTerms(it2, "AB12 cd", { x: 25, y: 0, w: 12, h: 3 })).toEqual(["cd"]);
   });
+  it("가로 가운데 기준(\"x\"): 가장자리가 스친 옆 글자는 빼고, 세로는 겹치기만 해도 고른다", () => {
+    // 홍 20~24, 길 24~28, 동 28~32 — 상자 x 23~29: 겹침이면 홍·길·동 모두, 가운데 기준이면 길(26)만… 동 가운데 30은 밖
+    const runs = (b: { x: number; y: number; w: number; h: number }, c: boolean | "x") =>
+      boxedRuns(items, text, b, c).map(([s, e]) => text.slice(s, e));
+    expect(runs({ x: 23, y: 9, w: 6, h: 2 }, false)).toEqual(["홍길동"]);
+    expect(runs({ x: 21, y: 9, w: 8, h: 2 }, "x")).toEqual(["홍길"]);
+    expect(runs({ x: 21, y: 9, w: 10, h: 2 }, "x")).toEqual(["홍길동"]);
+    // 세로로 얇게(줄 윗부분만 스쳐도) 그려도 그 줄을 잡는다 — 세로까지 가운데 기준이면 놓친다
+    expect(runs({ x: 21, y: 9, w: 10, h: 1.5 }, "x")).toEqual(["홍길동"]);
+    expect(runs({ x: 21, y: 9, w: 10, h: 1.5 }, true)).toEqual([]);
+  });
   it("줄 일부·여러 줄: 줄마다 겹치는 글자만 따로, 같은 줄의 이어진 항목은 한 덩어리", () => {
     // 오른쪽 열 두 줄 — 가상로 1: 가 20~25.1 상 ~30.3 로 ~35.4
     expect(boxedTerms(items, text, { x: 21, y: 9, w: 10, h: 8 })).toEqual(["홍길동", "가상로"]);
@@ -598,5 +609,25 @@ describe("결정통지서 OCR 꼴 2차 (#85)", () => {
   });
   it("팩스 날짜·Page·0으로 시작 안 하는 숫자·라벨 없는 숫자는 두기", () => {
     for (const s of ["2099-NOV-30 10:00 From: To: Page:1/6", "To: 1234567890 people", "Total 0312345678"]) expect(detectMasks(s), s).toEqual([]);
+  });
+});
+
+describe("목록의 ×로 항목 지우기 (removeMask)", () => {
+  // 가짜 데이터만 쓴다
+  const mk = (id: string): Mask => ({ id, type: "직접", original: id, placeholder: `[${id}]`, enabled: true, source: "manual", count: 1 });
+  const file = new File(["x"], "scan.png");
+
+  it("항목만 지우고 상자는 그대로 (연결 없음)", () => {
+    const boxes = new Map([[file, { 1: [{ x: 0, y: 0, w: 1, h: 1 }] }]]);
+    const out = removeMask("a", [mk("a"), mk("b")], boxes);
+    expect(out.masks.map((m) => m.id)).toEqual(["b"]);
+    expect(out.boxes).toBe(boxes);
+  });
+
+  it("연결된 마스킹이 다 지워진 상자는 같이 지우고, 남은 게 있으면 그 id만 뗀다", () => {
+    const solo = { x: 0, y: 0, w: 1, h: 1, maskIds: ["a"] };
+    const pair = { x: 5, y: 5, w: 1, h: 1, maskIds: ["a", "b"] };
+    const out = removeMask("a", [mk("a"), mk("b")], new Map([[file, { 1: [solo, pair] }]]));
+    expect(out.boxes.get(file)?.[1]).toEqual([{ ...pair, maskIds: ["b"] }]);
   });
 });

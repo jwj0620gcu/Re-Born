@@ -1,15 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
-import { extract, type Extracted } from "@/lib/deid";
+import type { Extracted, Mask } from "@/lib/deid";
+import { analyzeDocument, type AnalysisSource } from "@/lib/analyzeApi";
 
 interface AnalyzeStepProps {
   maskedText: string;
+  /** 비식별 화면의 마스킹 — AI로 보내기 전에 한 번 더 가릴 때 쓴다 */
+  masks: readonly Mask[];
   maskCount: number;
-  onDone: (extracted: Extracted) => void;
+  /** 같은 가린 글을 이미 분석했으면 그 결과 — AI를 다시 부르지 않는다 */
+  previous?: Analysis | null;
+  onDone: (analysis: Analysis) => void;
   onBack?: () => void;
+}
+
+export interface Analysis {
+  extracted: Extracted;
+  source: AnalysisSource;
 }
 
 interface Line {
@@ -19,53 +29,67 @@ interface Line {
   warn?: boolean;
 }
 
+/** 줄이 하나씩 공개되는 간격 */
+const REVEAL_MS = 650;
+/** AI 결과 없이도 공개할 수 있는 줄 수 (문서 읽기·비식별 확인) */
+const PRE_LINES = 2;
+
 /**
  * ③ 분석 진행 표시. 스피너 → 체크.
- * 추출은 extract()로 '실제로' 끝낸 뒤, 각 줄은 그 결과를 순서대로 공개한다.
+ * 가린 자료를 AI가 읽고 사건 정보를 뽑는다(analyzeDocument — AI를 못 쓰면 규칙 추출).
+ * 앞의 두 줄은 바로 공개하고, 나머지 줄은 분석이 '실제로' 끝난 뒤 그 결과를 순서대로 공개한다.
  * 체크 = 해당 처리가 끝났다는 의미일 뿐, 진술의 사실 여부 검증이 아니다.
  */
-export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: AnalyzeStepProps) {
-  const [extracted] = useState<Extracted>(() => extract(maskedText));
+export default function AnalyzeStep({ maskedText, masks, maskCount, previous = null, onDone, onBack }: AnalyzeStepProps) {
+  const [analysis, setAnalysis] = useState<Analysis | null>(previous);
   const [visible, setVisible] = useState(0); // 공개된 줄 수
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const extracted = analysis?.extracted ?? null;
 
-  const need = (label: string) => extracted.needsConfirm.some((n) => n.includes(label));
+  const need = (label: string) => extracted?.needsConfirm.some((n) => n.includes(label)) ?? false;
 
   const lines: Line[] = [
     { running: "문서 내용 읽는 중", done: `문서 내용 확인 완료 (${maskedText.trim().length.toLocaleString()}자)` },
     { running: "비식별 적용 확인 중", done: `자동 비식별 적용 (${maskCount}곳 가림)` },
     {
       running: "출신 국가 확인 중",
-      done: extracted.country ? `출신 국가: ${extracted.country}${extracted.region ? ` · ${extracted.region}` : ""}` : "출신 국가: 확인 필요",
-      warn: !extracted.country,
+      done: extracted?.country ? `출신 국가: ${extracted.country}${extracted.region ? ` · ${extracted.region}` : ""}` : "출신 국가: 확인 필요",
+      warn: !extracted?.country,
     },
     {
       running: "사건 경위 정리 중",
-      done: extracted.events.length ? `주요 사건 ${extracted.events.length}건 정리 완료` : "주요 사건: 확인 필요",
-      warn: !extracted.events.length,
+      done: extracted?.events.length ? `주요 사건 ${extracted.events.length}건 정리 완료` : "주요 사건: 확인 필요",
+      warn: !extracted?.events.length,
     },
     {
       running: "조사 쟁점 정리 중",
-      done: extracted.issues.length
+      done: extracted?.issues.length
         ? `COI 조사 쟁점 후보 ${extracted.issues.length}개 정리 완료`
         : need("위험")
           ? "조사 쟁점: 확인 필요"
           : "조사 쟁점 후보 정리 완료",
-      warn: !extracted.issues.length && need("위험"),
+      warn: !extracted?.issues.length && need("위험"),
     },
   ];
 
-  const allDone = visible >= lines.length;
-
+  // 분석은 화면에 들어올 때 한 번. 화면을 떠나면 요청을 끊는다
   useEffect(() => {
-    // 정리 함수가 쓸 타이머 목록을 효과 안에서 잡아 둔다 (ref가 바뀌어도 같은 목록을 지우게)
-    const list = timers.current;
-    for (let i = 1; i <= lines.length; i++) {
-      list.push(setTimeout(() => setVisible(i), i * 650));
-    }
-    return () => list.forEach(clearTimeout);
+    if (previous) return;
+    const ctrl = new AbortController();
+    analyzeDocument(maskedText, masks, ctrl.signal).then((r) => {
+      if (!ctrl.signal.aborted) setAnalysis(r);
+    });
+    return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 한 줄씩 공개한다. 분석 결과가 필요한 줄은 결과가 온 뒤에만 (그동안 그 줄은 스피너로 남는다)
+  useEffect(() => {
+    if (visible >= lines.length || (visible >= PRE_LINES && !analysis)) return;
+    const t = setTimeout(() => setVisible((v) => v + 1), REVEAL_MS);
+    return () => clearTimeout(t);
+  }, [visible, analysis, lines.length]);
+
+  const allDone = visible >= lines.length;
 
   return (
     <StepShell
@@ -73,7 +97,9 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
       title={allDone ? <>자료를 다 읽었어요</> : <>자료를 읽고 있어요</>}
       subtitle={
         allDone
-          ? "정리한 사건 정보를 다음 단계에서 확인해 주세요."
+          ? analysis?.source === "rules"
+            ? "AI에 연결하지 못해 간단한 규칙으로 정리했어요. 다음 단계에서 꼭 확인해 주세요."
+            : "정리한 사건 정보를 다음 단계에서 확인해 주세요."
           : "문서를 읽고 조사에 필요한 정보를 정리하는 중입니다."
       }
       maxWidth={640}
@@ -81,8 +107,8 @@ export default function AnalyzeStep({ maskedText, maskCount, onDone, onBack }: A
       onBack={onBack}
       backPosition="footer"
       footer={
-        allDone ? (
-          <ArrowButton direction="next" label="사건 정보 요약 보기" onClick={() => onDone(extracted)} />
+        allDone && analysis ? (
+          <ArrowButton direction="next" label="사건 정보 요약 보기" onClick={() => onDone(analysis)} />
         ) : undefined
       }
     >

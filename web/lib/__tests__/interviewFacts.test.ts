@@ -3,7 +3,10 @@ import { askMissing, buildCaseConditions, interviewProgress, type ConditionAnswe
 import {
   EMPTY_FACTS,
   NEXT_QUESTION_SCHEMA,
+  buildInterviewRequest,
+  docNotesOf,
   mergeFacts,
+  parseInterviewRequest,
   parseNextQuestion,
   type InterviewFacts,
 } from "@/lib/interviewApi";
@@ -98,5 +101,38 @@ describe("한 답에 여러 항목을 말했을 때", () => {
 
   it("'모름' 사실은 채우지 않는다", () => {
     expect(buildCaseConditions(null, qa, facts({ region: "모름" })).region).toBeNull();
+  });
+});
+
+describe("자료 요약(doc)을 AI 요청에 싣기", () => {
+  // 가짜 데이터만 쓴다
+  const ex = {
+    country: "가상국",
+    region: "북부주",
+    events: [{ when: "2019년 3월 14일", what: "집회 참가 뒤 구금" }],
+    risks: [{ risk: "체포·구금", actor: "경찰" }],
+    needsConfirm: ["사건 시기"],
+  };
+
+  it("국가·사건·위험·확인 안 된 점을 한 줄씩 만든다", () => {
+    expect(docNotesOf(ex)).toEqual([
+      "자료에 나온 국가·지역: 가상국 북부주",
+      "자료의 사건(2019년 3월 14일): 집회 참가 뒤 구금",
+      "자료의 위험: 체포·구금 (행위자: 경찰)",
+      "자료에서 확인되지 않은 점: 사건 시기",
+    ]);
+    expect(docNotesOf(null)).toEqual([]);
+  });
+
+  it("요청에는 마스킹·일반화를 거쳐 실린다 (정확한 날짜 → 연도)", () => {
+    const req = buildInterviewRequest([], [], [], { country: null, region: null, period: null, profile: null }, [], docNotesOf(ex));
+    expect(req.doc[1]).toBe("자료의 사건(2019년): 집회 참가 뒤 구금");
+    expect(parseInterviewRequest(req)?.doc).toEqual(req.doc);
+  });
+
+  it("doc이 없는 예전 요청도 받고, 형식이 틀리면 거절한다", () => {
+    const base = { history: [], issues: [] };
+    expect(parseInterviewRequest(base)?.doc).toEqual([]);
+    expect(parseInterviewRequest({ ...base, doc: [3] })).toBeNull();
   });
 });
