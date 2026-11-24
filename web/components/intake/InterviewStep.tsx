@@ -446,11 +446,6 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
             <div className="flex flex-1 flex-col items-center justify-center text-center">
               <PersonaOrb size={132} />
               <p className="mt-9 text-[0.9rem] font-semibold tracking-wide text-brand-blue">COI 리서치 어시스턴트</p>
-              <h2 className="mt-3 text-[clamp(1.5rem,3.6vw,2.2rem)] font-thin leading-[1.3] tracking-[-0.04em] text-[#0f1b3d] [word-break:keep-all]">
-                자료를 다 읽었어요.
-                <br />
-                이제 함께 <strong className="font-bold text-brand-blue">쟁점을 좁혀</strong>볼게요.
-              </h2>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
               {/* 첫 질문을 AI가 만드는 동안에는 점 세 개가 튀는 "생각 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
               <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex w-full flex-col items-start text-left">
