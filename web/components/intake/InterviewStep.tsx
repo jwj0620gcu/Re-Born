@@ -446,7 +446,7 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
             {/* 가운데보다 조금 위에 둔다(아래 여백 10vh) — 첫 질문 말풍선과 입력창 사이가 비어 보이지 않게 */}
             <div className="flex flex-1 flex-col items-center justify-center pb-[10vh] text-center">
               <PersonaOrb size={112} />
-              <p className="mt-7 text-[0.9rem] font-semibold tracking-wide text-brand-blue">COI 리서치 어시스턴트</p>
+              <p className="mt-7 text-[0.9rem] font-semibold tracking-wide text-brand-blue">인터뷰 어시스턴트</p>
               {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
               {/* 첫 질문을 AI가 만드는 동안에는 점 세 개가 튀는 "생각 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
               <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex w-full flex-col items-start text-left">
@@ -514,7 +514,7 @@ export default function InterviewStep({ extracted, masks, docText, saved, onSave
                       <div className="w-8 flex-none pt-0.5">{firstOfGroup && <PersonaOrb size={32} />}</div>
                       <div className="max-w-[80%]">
                         {firstOfGroup && (
-                          <p className="mb-1 pl-1 text-[0.78rem] font-semibold text-gray-500">COI 리서치 어시스턴트</p>
+                          <p className="mb-1 pl-1 text-[0.78rem] font-semibold text-gray-500">인터뷰 어시스턴트</p>
                         )}
                         {m.ctx && <p className="mb-1 pl-1 text-[0.74rem] text-gray-400">{m.ctx}</p>}
                         <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-800 [word-break:keep-all]">
