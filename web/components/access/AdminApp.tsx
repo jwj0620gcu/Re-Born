@@ -237,15 +237,32 @@ export default function AdminApp() {
   }
 
   if (stage === "signedOut") {
-    return shell(
-      <form onSubmit={signIn} className="mx-auto flex w-full max-w-[380px] flex-col gap-3 rounded-2xl bg-white p-6 shadow-[0_10px_40px_-18px_rgb(15_27_61/0.18)]">
-        <h1 className="text-[1.15rem] font-bold text-[#0f1b3d]">운영자 로그인</h1>
-        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="이메일" aria-label="이메일" autoComplete="username" className={FIELD} />
-        <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="비밀번호" aria-label="비밀번호" autoComplete="current-password" className={FIELD} />
-        <button type="submit" disabled={busy} className={OUTLINE_BTN}>
-          {busy ? "로그인하는 중…" : "로그인"}
-        </button>
-      </form>,
+    // 로그인만 있는 화면이라 머리줄 없이 카드 하나를 화면 가운데에 크게 둔다
+    const loginField =
+      "w-full rounded-xl border border-gray-200 bg-white px-4 py-3.5 text-[1.05rem] text-gray-800 placeholder:text-gray-400 focus:border-brand-blue focus:shadow-[0_0_0_4px_rgb(37_99_235/0.12)] focus:outline-none";
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-gray-50 px-[clamp(1rem,4vw,2.5rem)] py-10">
+        <form
+          onSubmit={signIn}
+          className="flex w-full max-w-[480px] flex-col gap-4 rounded-3xl bg-white p-[clamp(1.75rem,5vw,2.75rem)] shadow-[0_20px_60px_-24px_rgb(15_27_61/0.25)]"
+        >
+          <div className="mb-2 flex items-center gap-3">
+            <BrandMark className="!w-[128px]" />
+            <span className="rounded-full bg-[#0f1b3d] px-2.5 py-1 text-[0.75rem] font-bold text-white">운영자</span>
+          </div>
+          <h1 className="text-[1.6rem] font-bold tracking-[-0.02em] text-[#0f1b3d]">운영자 로그인</h1>
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="이메일" aria-label="이메일" autoComplete="username" className={loginField} />
+          <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="비밀번호" aria-label="비밀번호" autoComplete="current-password" className={loginField} />
+          {notice && (
+            <p role="alert" className="text-[0.92rem] font-medium text-amber-700">
+              {notice}
+            </p>
+          )}
+          <button type="submit" disabled={busy} className={`${OUTLINE_BTN} mt-1 py-4 text-[1.05rem]`}>
+            {busy ? "로그인하는 중…" : "로그인"}
+          </button>
+        </form>
+      </div>
     );
   }
 
