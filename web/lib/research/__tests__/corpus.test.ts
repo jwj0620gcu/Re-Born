@@ -1,0 +1,110 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  CORPUS_DIMS, MAX_CORPUS_CANDIDATES, archivable, archiveDocument, corpusCandidates, corpusConfig, pickParagraphs, reduceVector, vectorText,
+} from "../corpus";
+import type { CollectedDoc } from "../types";
+
+const cfg = { url: "https://example.test", key: "secret", model: "text-embedding-3-large", search: true };
+const long = (seed: number) => Array.from({ length: 3072 }, (_, i) => Math.sin(seed + i));
+
+const doc: CollectedDoc = {
+  docId: "d1", url: "https://www.gov.uk/report", finalUrl: "https://www.gov.uk/report", kind: "html", sha256: "a".repeat(64), bytes: 1000,
+  accessedAt: "2026-01-01T00:00:00Z", pages: null, seriesId: "uk_cpin",
+  meta: { publisher: "UK Home Office", title: "Report", published: "2025-01-01", coverage: null },
+  paragraphs: [1, 2, 3].map((paraId) => ({ paraId, page: null, pageEnd: null, text: `paragraph ${paraId}`, fragment: false, heading: false, footnote: false })),
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("문서 창고 설정", () => {
+  it("비밀 키나 주소가 없으면 꺼진다", () => {
+    expect(corpusConfig({})).toBeNull();
+    expect(corpusConfig({ NEXT_PUBLIC_SUPABASE_URL: "https://x.test" })).toBeNull();
+  });
+
+  it("검색은 따로 켜야 한다", () => {
+    const base = { NEXT_PUBLIC_SUPABASE_URL: "https://x.test", SUPABASE_SECRET_KEY: "k" };
+    expect(corpusConfig(base)?.search).toBe(false);
+    expect(corpusConfig({ ...base, COI_CORPUS_SEARCH: "1" })?.search).toBe(true);
+  });
+});
+
+describe("벡터 줄이기", () => {
+  it("앞 512차원만 남기고 길이를 1로 맞춘다", () => {
+    const reduced = reduceVector(long(1));
+    expect(reduced).toHaveLength(CORPUS_DIMS);
+    expect(Math.sqrt(reduced!.reduce((sum, v) => sum + v * v, 0))).toBeCloseTo(1, 6);
+  });
+
+  it("짧거나 0인 벡터는 쓰지 않는다", () => {
+    expect(reduceVector([1, 2, 3])).toBeNull();
+    expect(reduceVector(new Array(3072).fill(0))).toBeNull();
+  });
+
+  it("DB에 보낼 글자 형식으로 바꾼다", () => {
+    expect(vectorText([0.5, -0.25])).toBe("[0.50000,-0.25000]");
+  });
+});
+
+describe("창고에 넣을 대상", () => {
+  it("발견 전용 출처는 넣지 않는다", () => {
+    expect(archivable("https://www.gov.uk/x")).toBe(true);
+    expect(archivable("https://www.ecoi.net/en/document/1.html")).toBe(false);
+    expect(archivable("https://www.amnesty.org/en/documents/x")).toBe(false);
+    expect(archivable("not a url")).toBe(false);
+  });
+
+  it("쟁점별 상위 문단만 고른다", () => {
+    const ranked = new Map([["1", [{ paraId: 3 }, { paraId: 1 }, { paraId: 2 }]], ["2", [{ paraId: 2 }, { paraId: 3 }]]]);
+    expect([...pickParagraphs(ranked, 1)].sort()).toEqual([2, 3]);
+  });
+});
+
+describe("창고에 넣기", () => {
+  const ranked = new Map([["1", [{ paraId: 2 }, { paraId: 1 }]]]);
+  const vectors = { paraIds: [1, 2, 3], vectors: [long(1), long(2), long(3)] };
+
+  it("상위 문단과 줄인 벡터만 보낸다", async () => {
+    const fetchMock = vi.fn(async () => new Response("2", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const added = await archiveDocument(doc, vectors, ranked, "Ghana", cfg);
+    expect(added).toBe(2);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://example.test/rest/v1/rpc/archive_coi_document");
+    const body = JSON.parse(init.body as string);
+    expect(body.doc).toMatchObject({ sha256: doc.sha256, countries: ["Ghana"], paragraph_count: 3, final_url: doc.finalUrl });
+    expect(body.paragraphs.map((p: { para_id: number }) => p.para_id)).toEqual([1, 2]);
+    expect(body.paragraphs[0].embedding.split(",")).toHaveLength(CORPUS_DIMS);
+  });
+
+  it("설정이 없거나, 줄일 수 없는 모델이거나, 발견 전용 출처면 보내지 않는다", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await archiveDocument(doc, vectors, ranked, "Ghana", null)).toBe(0);
+    expect(await archiveDocument(doc, vectors, ranked, "Ghana", { ...cfg, model: "other-model" })).toBe(0);
+    expect(await archiveDocument({ ...doc, finalUrl: "https://www.ecoi.net/en/document/1.html" }, vectors, ranked, "Ghana", cfg)).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("창고에서 후보 찾기", () => {
+  const issueVectors = new Map([["1", long(1)], ["2", long(2)]]);
+  const row = (n: number, score: number) => ({ sha256: "x", final_url: `https://www.gov.uk/doc${n}`, title: `Doc ${n}`, publisher: null, published: null, series_id: null, score });
+
+  it("검색이 꺼져 있으면 묻지 않는다", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await corpusCandidates(issueVectors, "Ghana", { ...cfg, search: false })).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("쟁점별 결과를 문서 단위로 합치고 점수 순으로 줄인다", async () => {
+    const answers = [[row(1, 0.7), row(2, 0.6)], [row(1, 0.9), row(3, 0.5), row(4, 0.55), row(5, 0.52)]];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(answers.shift()), { status: 200 })));
+    const found = await corpusCandidates(issueVectors, "Ghana", cfg);
+    expect(found).toHaveLength(MAX_CORPUS_CANDIDATES);
+    expect(found[0]).toMatchObject({ url: "https://www.gov.uk/doc1", verified: true, query: "문서 창고" });
+    expect(found[0].issueIds.sort()).toEqual(["1", "2"]);
+    expect(found.map((c) => c.url)).not.toContain("https://www.gov.uk/doc3");
+  });
+});

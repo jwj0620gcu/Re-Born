@@ -1,0 +1,173 @@
+/**
+ * 문서 창고 (지속형 RAG) — 조사 서버 전용.
+ *
+ * 쌓기: 근거 카드가 나온 공개 COI 문서의 정보와, 쟁점 검색에서 상위에 든 문단·벡터를 Supabase에 넣는다.
+ * 찾기: 조사 시작 때 쟁점 벡터로 창고를 검색해 같은 국가의 관련 문서를 수집 후보로 돌려준다.
+ *
+ * 사건 텍스트·쟁점 문장은 보내지 않는다(쟁점은 벡터로만). 비밀 키가 없으면 아무 일도 하지 않는다.
+ */
+import policy from "../../collector/policy.json";
+import type { Candidate } from "./discover";
+import type { CollectedDoc, Paragraph } from "./types";
+
+export const CORPUS_DIMS = 512;
+/** 문서 하나에서 쟁점마다 창고에 넣을 상위 문단 수 */
+export const TOP_PER_ISSUE = 60;
+/** 한 조사에서 창고가 더할 수 있는 후보 수 */
+export const MAX_CORPUS_CANDIDATES = 4;
+/** 이 유사도 미만이면 후보로 올리지 않는다 */
+export const MIN_SCORE = 0.45;
+
+interface Config {
+  url: string;
+  key: string;
+  model: string;
+  search: boolean;
+}
+
+/** 창고 설정. 비밀 키나 주소가 없으면 null(창고 끔). 검색은 COI_CORPUS_SEARCH=1일 때만 켠다 */
+export function corpusConfig(env: Record<string, string | undefined> = process.env): Config | null {
+  const url = env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = env.SUPABASE_SECRET_KEY;
+  if (!url || !key) return null;
+  return { url, key, model: env.OPENAI_EMBEDDING_MODEL || "text-embedding-3-large", search: env.COI_CORPUS_SEARCH === "1" };
+}
+
+/** 앞 512차원만 남기고 길이를 1로 다시 맞춘다. text-embedding-3 계열만 이렇게 줄여 쓸 수 있다 */
+export function reduceVector(vector: readonly number[]): number[] | null {
+  if (vector.length < CORPUS_DIMS) return null;
+  const head = vector.slice(0, CORPUS_DIMS);
+  const norm = Math.sqrt(head.reduce((sum, v) => sum + v * v, 0));
+  if (!Number.isFinite(norm) || norm === 0) return null;
+  return head.map((v) => v / norm);
+}
+
+export const vectorText = (vector: readonly number[]) => `[${vector.map((v) => v.toFixed(5)).join(",")}]`;
+
+const reducible = (model: string) => /^text-embedding-3-/.test(model);
+
+/** 발견 전용 출처(수집·보관 범위가 따로 정해진 곳)의 문서는 창고에 넣지 않는다 */
+export function archivable(finalUrl: string): boolean {
+  let host: string;
+  try {
+    host = new URL(finalUrl).hostname;
+  } catch {
+    return false;
+  }
+  return !policy.discoveryOnly.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
+/** 쟁점별 순위에서 상위 문단만 고른다 */
+export function pickParagraphs(ranked: ReadonlyMap<string, readonly { paraId: number }[]>, perIssue = TOP_PER_ISSUE): Set<number> {
+  const ids = new Set<number>();
+  for (const list of ranked.values()) for (const hit of list.slice(0, perIssue)) ids.add(hit.paraId);
+  return ids;
+}
+
+async function rpc(cfg: Config, name: string, body: unknown, signal: AbortSignal): Promise<unknown> {
+  const res = await fetch(`${cfg.url}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw new Error(`corpus_${name}_${res.status}`);
+  return res.json();
+}
+
+export interface DocVectors {
+  paraIds: readonly number[];
+  vectors: readonly (readonly number[])[];
+}
+
+/**
+ * 근거가 나온 문서 하나를 창고에 넣는다. 넣은 새 문단 수를 돌려준다(넣지 않았으면 0).
+ * 실패해도 조사에는 영향을 주지 않도록 부르는 쪽에서 예외를 삼킨다.
+ */
+export async function archiveDocument(
+  doc: CollectedDoc,
+  vectors: DocVectors,
+  ranked: ReadonlyMap<string, readonly { paraId: number }[]>,
+  countryEn: string,
+  cfg: Config | null = corpusConfig(),
+  signal: AbortSignal = AbortSignal.timeout(20_000),
+): Promise<number> {
+  if (!cfg || !reducible(cfg.model) || !archivable(doc.finalUrl) || !countryEn) return 0;
+  const wanted = pickParagraphs(ranked);
+  const byId = new Map<number, Paragraph>(doc.paragraphs.map((p) => [p.paraId, p]));
+  const paragraphs = vectors.paraIds.flatMap((paraId, k) => {
+    const paragraph = byId.get(paraId);
+    const reduced = wanted.has(paraId) ? reduceVector(vectors.vectors[k] ?? []) : null;
+    if (!paragraph || !reduced) return [];
+    return [{ para_id: paraId, page: paragraph.page, page_end: paragraph.pageEnd, text: paragraph.text, embedding: vectorText(reduced) }];
+  });
+  if (paragraphs.length === 0) return 0;
+  const added = await rpc(cfg, "archive_coi_document", {
+    doc: {
+      sha256: doc.sha256, url: doc.url, final_url: doc.finalUrl, kind: doc.kind, bytes: doc.bytes, pages: doc.pages,
+      publisher: doc.meta.publisher, title: doc.meta.title, published: doc.meta.published, coverage: doc.meta.coverage,
+      series_id: doc.seriesId, collection_method: doc.collectionMethod ?? null,
+      countries: [countryEn], paragraph_count: doc.paragraphs.length, embedding_model: cfg.model,
+    },
+    paragraphs,
+  }, signal);
+  return typeof added === "number" ? added : 0;
+}
+
+interface Match {
+  final_url: string;
+  title: string | null;
+  series_id: string | null;
+  score: number;
+}
+
+function parseMatches(v: unknown): Match[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((row) => {
+    const r = row as Record<string, unknown>;
+    return typeof r.final_url === "string" && typeof r.score === "number"
+      ? [{ final_url: r.final_url, title: typeof r.title === "string" ? r.title : null, series_id: typeof r.series_id === "string" ? r.series_id : null, score: r.score }]
+      : [];
+  });
+}
+
+/**
+ * 쟁점 벡터로 창고를 검색해 수집 후보를 만든다. 후보는 평소처럼 원 주소에서 다시 받아 확인한다 —
+ * 창고의 문단을 근거로 바로 쓰지 않는다.
+ */
+export async function corpusCandidates(
+  issueVectors: ReadonlyMap<string, readonly number[]>,
+  countryEn: string,
+  cfg: Config | null = corpusConfig(),
+  signal: AbortSignal = AbortSignal.timeout(8_000),
+): Promise<Candidate[]> {
+  if (!cfg || !cfg.search || !reducible(cfg.model) || !countryEn) return [];
+  const byUrl = new Map<string, Candidate & { score: number }>();
+  await Promise.all([...issueVectors].map(async ([issueId, vector]) => {
+    const reduced = reduceVector(vector);
+    if (!reduced) return;
+    const rows = parseMatches(await rpc(cfg, "match_coi_documents", {
+      query: vectorText(reduced), country: countryEn, match_count: MAX_CORPUS_CANDIDATES, min_score: MIN_SCORE,
+    }, signal));
+    for (const row of rows) {
+      if (!archivable(row.final_url)) continue;
+      const found = byUrl.get(row.final_url);
+      if (found) {
+        if (!found.issueIds.includes(issueId)) found.issueIds.push(issueId);
+        found.score = Math.max(found.score, row.score);
+      } else {
+        byUrl.set(row.final_url, {
+          url: row.final_url, title: row.title ?? row.final_url, query: "문서 창고", issueIds: [issueId],
+          seriesId: row.series_id, targetCovers: null, verified: true, priority: 0, score: row.score,
+        });
+      }
+    }
+  }));
+  return [...byUrl.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_CORPUS_CANDIDATES)
+    .map((candidate) => ({
+      url: candidate.url, title: candidate.title, query: candidate.query, issueIds: candidate.issueIds,
+      seriesId: candidate.seriesId, targetCovers: candidate.targetCovers, verified: candidate.verified, priority: candidate.priority,
+    }));
+}
