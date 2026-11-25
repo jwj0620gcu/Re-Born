@@ -58,6 +58,54 @@ it("공식 원문이 정상 응답하면 등록된 대체본을 추가 요청하
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+const haiti = "https://www.refworld.org/policy/countrypos/unhcr/2024/en/147710";
+const haitiCopy = "https://www.ecoi.net/en/file/local/2106032/ipcs_haiti_20_march_2024_final_0.pdf";
+const iranUscirf = "https://www.uscirf.gov/sites/default/files/2025-04/Iran%202025%20USCIRF%20Annual%20Report.pdf";
+const iranCrisisGroup = "https://www.crisisgroup.org/sites/default/files/2025-03/oth-iran-march-2025-18iii25.pdf";
+
+it.each([
+  [haiti, haitiCopy],
+  ["https://www.refworld.org/sites/default/files/2024-03/ipcs_haiti_20_march_2024_final_0.pdf", haitiCopy],
+  [iranUscirf, "https://www.ecoi.net/en/file/local/2124278/Iran%202025%20USCIRF%20Annual%20Report.pdf"],
+  [iranCrisisGroup, "https://www.ecoi.net/en/file/local/2123177/oth-iran-march-2025-18iii25.pdf"],
+])("원문이 403이면 동일 문서의 공개 PDF를 수집한다 (%s)", async (source, copy) => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ reason: "http_403" }, { status: 422 }))
+    .mockResolvedValueOnce(pdf(copy));
+  vi.stubGlobal("fetch", request);
+  expect(await researchCollector(undefined, endpoint, "test-token")(source, true)).toMatchObject({
+    ok: true, url: source, finalUrl: copy, publicCopy: true, sha256: sha256(bytes),
+  });
+  expect(request.mock.calls.map(([, opts]) => opts?.body)).toEqual([source, copy].map(url => JSON.stringify({ url })));
+});
+
+it("다른 언어로 지정된 Refworld 문서는 영어 게재본으로 바꾸지 않는다", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ reason: "http_403" }, { status: 422 }));
+  vi.stubGlobal("fetch", request);
+  expect(await researchCollector(undefined, endpoint, "test-token")(haiti + "?lang=es", true)).toMatchObject({ ok: false });
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("OHCHR이 막히면 같은 보도자료의 공개 본문을 발췌한다", async () => {
+  const source = "https://www.ohchr.org/en/press-releases/2022/08/iran-un-experts-alarmed-escalating-religious-persecution";
+  const copy = "https://www.ecoi.net/en/document/2077818.html";
+  const body = "The press release describes reports of persecution and harassment of religious minorities.";
+  const html = new TextEncoder().encode(`<div class="document-content"><p>${body}</p></div><aside>Catalog metadata</aside>`);
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ reason: "challenge" }, { status: 422 }))
+    .mockResolvedValueOnce(new Response(html, { headers: {
+      "Content-Type": "text/html", "X-Coi-Final-Url": copy, "X-Coi-Sha256": sha256(html),
+    } }));
+  vi.stubGlobal("fetch", request);
+  const result = await researchCollector(undefined, endpoint, "test-token")(source, true);
+  expect(result).toMatchObject({ ok: true, url: source, finalUrl: copy, publicCopy: true });
+  if (!result.ok) throw new Error(result.reason);
+  const { extractParagraphs } = await import("../extract");
+  const extracted = await extractParagraphs(result.bytes, result.kind, undefined, undefined, result.finalUrl);
+  expect(extracted.paragraphs.map(p => p.text)).toEqual([body]);
+});
+
 it("한 판본의 접근 실패 뒤에도 같은 출처의 다른 판본을 순차 요청한다", async () => {
   const first = "https://www.uscirf.gov/first.pdf";
   const second = "https://uscirf.gov/second.pdf";
