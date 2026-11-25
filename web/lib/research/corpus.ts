@@ -13,8 +13,8 @@ import type { CollectedDoc, Paragraph } from "./types";
 export const CORPUS_DIMS = 512;
 /** 문서 하나에서 쟁점마다 창고에 넣을 상위 문단 수 */
 export const TOP_PER_ISSUE = 60;
-/** 한 조사에서 창고가 더할 수 있는 후보 수 */
-export const MAX_CORPUS_CANDIDATES = 4;
+/** 한 조사에서 창고가 올릴 수 있는 후보 수. 조사는 이만큼을 수집 상한 안에서 창고 몫으로 둔다 */
+export const MAX_CORPUS_CANDIDATES = 10;
 /** 이 유사도 미만이면 후보로 올리지 않는다 */
 export const MIN_SCORE = 0.45;
 
@@ -80,6 +80,9 @@ export interface DocVectors {
   vectors: readonly (readonly number[])[];
 }
 
+/** 창고에 한 번에 보내는 문단 수. 문단마다 벡터 글자가 4KB쯤이라 요청이 커지지 않게 나눈다 */
+const ARCHIVE_BATCH = 150;
+
 /**
  * 근거가 나온 문서 하나를 창고에 넣는다. 넣은 새 문단 수를 돌려준다(넣지 않았으면 0).
  * 실패해도 조사에는 영향을 주지 않도록 부르는 쪽에서 예외를 삼킨다.
@@ -92,8 +95,22 @@ export async function archiveDocument(
   cfg: StoreConfig | null = corpusConfig(),
   signal: AbortSignal = AbortSignal.timeout(20_000),
 ): Promise<number> {
+  return archiveParagraphs(doc, vectors, pickParagraphs(ranked), countryEn, cfg, signal);
+}
+
+/**
+ * 고른 문단(wanted)과 그 벡터를 창고에 넣는다. 미리 채우기는 문서의 모든 검색 대상 문단을 넘긴다.
+ * 여러 번에 나눠 보내면 본 횟수(seen_count)는 보낸 횟수만큼 늘어난다.
+ */
+export async function archiveParagraphs(
+  doc: CollectedDoc,
+  vectors: DocVectors,
+  wanted: ReadonlySet<number>,
+  countryEn: string,
+  cfg: StoreConfig | null = corpusConfig(),
+  signal: AbortSignal = AbortSignal.timeout(20_000),
+): Promise<number> {
   if (!cfg || !reducible(cfg.model) || !archivable(doc.finalUrl) || !countryEn) return 0;
-  const wanted = pickParagraphs(ranked);
   const byId = new Map<number, Paragraph>(doc.paragraphs.map((p) => [p.paraId, p]));
   const paragraphs = vectors.paraIds.flatMap((paraId, k) => {
     const paragraph = byId.get(paraId);
@@ -102,16 +119,30 @@ export async function archiveDocument(
     return [{ para_id: paraId, page: paragraph.page, page_end: paragraph.pageEnd, text: paragraph.text, embedding: vectorText(reduced) }];
   });
   if (paragraphs.length === 0) return 0;
-  const added = await rpc(cfg, "archive_coi_document", {
-    doc: {
-      sha256: doc.sha256, url: doc.url, final_url: doc.finalUrl, kind: doc.kind, bytes: doc.bytes, pages: doc.pages,
-      publisher: doc.meta.publisher, title: doc.meta.title, published: doc.meta.published, coverage: doc.meta.coverage,
-      series_id: doc.seriesId, collection_method: doc.collectionMethod ?? null,
-      countries: [countryEn], paragraph_count: doc.paragraphs.length, embedding_model: cfg.model,
-    },
-    paragraphs,
-  }, signal);
-  return typeof added === "number" ? added : 0;
+  const info = {
+    sha256: doc.sha256, url: doc.url, final_url: doc.finalUrl, kind: doc.kind, bytes: doc.bytes, pages: doc.pages,
+    publisher: doc.meta.publisher, title: doc.meta.title, published: doc.meta.published, coverage: doc.meta.coverage,
+    series_id: doc.seriesId, collection_method: doc.collectionMethod ?? null,
+    countries: [countryEn], paragraph_count: doc.paragraphs.length, embedding_model: cfg.model,
+  };
+  let total = 0;
+  for (let start = 0; start < paragraphs.length; start += ARCHIVE_BATCH) {
+    const added = await rpc(cfg, "archive_coi_document", { doc: info, paragraphs: paragraphs.slice(start, start + ARCHIVE_BATCH) }, signal);
+    if (typeof added === "number") total += added;
+  }
+  return total;
+}
+
+/** 창고에 이미 들어 있는 이 문서의 문단 수 (없으면 0) */
+export async function storedParagraphs(cfg: StoreConfig, sha256: string, signal: AbortSignal = AbortSignal.timeout(10_000)): Promise<number> {
+  const res = await fetch(`${cfg.url}/rest/v1/coi_paragraphs?sha256=eq.${sha256}&select=para_id`, {
+    method: "HEAD",
+    headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, Prefer: "count=exact" },
+    signal,
+  });
+  if (!res.ok) throw new Error(`corpus_count_${res.status}`);
+  const count = Number((res.headers.get("content-range") ?? "").split("/")[1]);
+  return Number.isFinite(count) ? count : 0;
 }
 
 interface Match {
@@ -163,11 +194,18 @@ export async function corpusCandidates(
       }
     }
   }));
-  return [...byUrl.values()]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_CORPUS_CANDIDATES)
-    .map((candidate) => ({
-      url: candidate.url, title: candidate.title, query: candidate.query, issueIds: candidate.issueIds,
-      seriesId: candidate.seriesId, targetCovers: candidate.targetCovers, verified: candidate.verified, priority: candidate.priority,
-    }));
+  // 쟁점마다 돌아가며 뽑아 한 쟁점이 창고 몫을 다 쓰지 않게 한다
+  const all = [...byUrl.values()].sort((a, b) => b.score - a.score);
+  const perIssue = [...issueVectors.keys()].map((issueId) => all.filter((c) => c.issueIds.includes(issueId)));
+  const picked: (Candidate & { score: number })[] = [];
+  for (let rank = 0; picked.length < Math.min(MAX_CORPUS_CANDIDATES, all.length); rank++) {
+    for (const list of perIssue) {
+      const next = list[rank];
+      if (next && !picked.includes(next) && picked.length < MAX_CORPUS_CANDIDATES) picked.push(next);
+    }
+  }
+  return picked.map((candidate) => ({
+    url: candidate.url, title: candidate.title, query: candidate.query, issueIds: candidate.issueIds,
+    seriesId: candidate.seriesId, targetCovers: candidate.targetCovers, verified: candidate.verified, priority: candidate.priority,
+  }));
 }

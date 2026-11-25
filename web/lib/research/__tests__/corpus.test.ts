@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CORPUS_DIMS, MAX_CORPUS_CANDIDATES, archivable, archiveDocument, corpusCandidates, corpusConfig, pickParagraphs, reduceVector, vectorText,
+  CORPUS_DIMS, MAX_CORPUS_CANDIDATES, archivable, archiveDocument, archiveParagraphs, corpusCandidates, corpusConfig, pickParagraphs, reduceVector, storedParagraphs, vectorText,
 } from "../corpus";
 import type { CollectedDoc } from "../types";
 
@@ -98,13 +98,47 @@ describe("창고에서 후보 찾기", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("쟁점별 결과를 문서 단위로 합치고 점수 순으로 줄인다", async () => {
+  it("쟁점별 결과를 문서 단위로 합치고 쟁점마다 돌아가며 뽑는다", async () => {
     const answers = [[row(1, 0.7), row(2, 0.6)], [row(1, 0.9), row(3, 0.5), row(4, 0.55), row(5, 0.52)]];
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(answers.shift()), { status: 200 })));
     const found = await corpusCandidates(issueVectors, "Ghana", cfg);
-    expect(found).toHaveLength(MAX_CORPUS_CANDIDATES);
-    expect(found[0]).toMatchObject({ url: "https://www.gov.uk/doc1", verified: true, query: "문서 창고" });
+    expect(found.map((c) => c.url)).toEqual([1, 2, 4, 5, 3].map((n) => `https://www.gov.uk/doc${n}`));
+    expect(found[0]).toMatchObject({ verified: true, query: "문서 창고" });
     expect(found[0].issueIds.sort()).toEqual(["1", "2"]);
-    expect(found.map((c) => c.url)).not.toContain("https://www.gov.uk/doc3");
+  });
+
+  it("창고 몫을 넘기지 않는다", async () => {
+    const many = Array.from({ length: 20 }, (_, n) => row(n, 0.9 - n / 100));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(many), { status: 200 })));
+    expect(await corpusCandidates(issueVectors, "Ghana", cfg)).toHaveLength(MAX_CORPUS_CANDIDATES);
+  });
+});
+
+describe("문서 통째로 넣기", () => {
+  it("문단이 많으면 나눠 보내고 합계를 돌려준다", async () => {
+    const count = 320;
+    const big: CollectedDoc = {
+      ...doc,
+      paragraphs: Array.from({ length: count }, (_, n) => ({ paraId: n, page: null, pageEnd: null, text: `p${n}`, fragment: false, heading: false, footnote: false })),
+    };
+    const ids = big.paragraphs.map((p) => p.paraId);
+    const sizes: number[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const size = JSON.parse(init.body as string).paragraphs.length;
+      sizes.push(size);
+      return new Response(String(size), { status: 200 });
+    }));
+    const added = await archiveParagraphs(big, { paraIds: ids, vectors: ids.map((n) => long(n)) }, new Set(ids), "Iran", cfg);
+    expect(sizes).toEqual([150, 150, 20]);
+    expect(added).toBe(count);
+  });
+
+  it("이미 들어 있는 문단 수를 센다", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200, headers: { "content-range": "0-0/42" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await storedParagraphs(cfg, "c".repeat(64))).toBe(42);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain(`coi_paragraphs?sha256=eq.${"c".repeat(64)}`);
+    expect(init.method).toBe("HEAD");
   });
 });
