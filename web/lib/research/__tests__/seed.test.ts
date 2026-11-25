@@ -51,6 +51,7 @@ describe("미 국무부 보고서 주소", () => {
     expect(items[0]).toEqual({
       url: "https://www.state.gov/reports/2019-country-reports-on-human-rights-practices/sri-lanka/",
       title: "2019 Country Reports on Human Rights Practices: Sri Lanka",
+      alternates: ["https://2021-2025.state.gov/reports/2019-country-reports-on-human-rights-practices/sri-lanka/"],
       seriesId: "usdos_hr",
       mustContain: "2019 Country Reports on Human Rights Practices",
     });
@@ -118,6 +119,21 @@ describe("문서 하나 채우기", () => {
     expect(result).toMatchObject({ ok: false });
     expect(d.embed).not.toHaveBeenCalled();
     expect((await seedDocument({ ...item, mustContain: "treatment of returnees" }, llm, store, opts, deps())).ok).toBe(true);
+  });
+
+  it("앞 주소에서 받지 못하면 다른 공식 주소로 넣는다", async () => {
+    const other = "https://assets.publishing.service.gov.uk/media/1/b.html";
+    const asked: string[] = [];
+    const d = deps({
+      fetchDocument: async (url) => {
+        asked.push(url);
+        return url === other ? { ...fetched, url, finalUrl: url } : { ok: false, url, reason: "HTTP 404" };
+      },
+    });
+    const result = await seedDocument({ ...item, alternates: [other] }, llm, store, opts, d);
+    expect(result).toMatchObject({ ok: true, added: 2 });
+    expect(asked).toEqual([item.url, other]);
+    expect(vi.mocked(d.archive).mock.calls[0][0].finalUrl).toBe(other);
   });
 
   it("받지 못했거나 오류 화면이면 넣지 않는다", async () => {

@@ -18,6 +18,8 @@ export interface SeedItem {
   seriesId: string;
   /** 받은 문서에 이 문구가 있어야 한다. 주소를 규칙으로 만든 문서가 맞는 판인지 확인하는 데 쓴다 */
   mustContain?: string;
+  /** 같은 문서의 다른 공식 주소. 앞 주소에서 받지 못했거나 맞는 판이 아니면 차례로 시도한다 */
+  alternates?: string[];
 }
 
 type JsonFetcher = (url: string) => Promise<unknown>;
@@ -84,8 +86,10 @@ export function usdosDocuments(country: string, years: readonly number[], pathNa
   // state.gov 주소의 국가 이름이 조사가 쓰는 국가명과 다르면 pathName으로 따로 준다(예: Myanmar → burma)
   const slug = pathName.trim().toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
   if (!slug) return [];
+  // 일부 판은 www에서 내려가고 이전 행정부 보관 주소에만 남아 있다
   return years.flatMap((year) => USDOS_REPORTS.map((report) => ({
     url: `https://www.state.gov/reports/${year}-${report.path}/${slug}/`,
+    alternates: [`https://2021-2025.state.gov/reports/${year}-${report.path}/${slug}/`],
     title: `${year} ${report.name}: ${country.trim()}`,
     seriesId: report.seriesId,
     mustContain: `${year} ${report.name}`,
@@ -119,8 +123,12 @@ export async function seedDocument(
   deps: SeedDeps,
 ): Promise<SeedResult> {
   const fail = (reason: string): SeedResult => ({ ok: false, url: item.url, title: item.title, reason });
-  const got = await deps.fetchDocument(item.url, true);
-  if (!got.ok) return fail(got.reason);
+  const [next, ...rest] = [item.url, ...(item.alternates ?? [])];
+  const retry = (reason: string) => rest.length > 0
+    ? seedDocument({ ...item, url: rest[0], alternates: rest.slice(1) }, llm, store, opts, deps)
+    : fail(reason);
+  const got = await deps.fetchDocument(next, true);
+  if (!got.ok) return retry(got.reason);
   let extracted;
   try {
     extracted = await extractParagraphs(got.bytes, got.kind, opts.maxPdfPages, undefined, got.finalUrl);
@@ -129,14 +137,14 @@ export async function seedDocument(
   }
   const { paragraphs, pages } = extracted;
   if (item.mustContain && !new TextDecoder("utf-8", { fatal: false }).decode(got.bytes).includes(item.mustContain)) {
-    return fail(`이 판이 아님 — "${item.mustContain}" 문구 없음`);
+    return retry(`이 판이 아님 — "${item.mustContain}" 문구 없음`);
   }
   if (paragraphs.length === 0) return fail("본문 없음");
   if (looksLikeErrorPage(paragraphs)) return fail("오류·차단 페이지로 보임");
 
   const doc: CollectedDoc = {
     docId: docIdFor(got.finalUrl),
-    url: item.url,
+    url: next,
     finalUrl: got.finalUrl,
     kind: got.kind,
     sha256: got.sha256,
