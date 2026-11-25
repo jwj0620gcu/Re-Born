@@ -197,6 +197,9 @@ const SELECT_SCHEMA = {
   },
 } as const;
 
+/** 번역 지시(문체·고유명사 표기 등)를 바꾸면 올린다 — 저장해 둔 번역과 섞이지 않게 하는 열쇠다 */
+export const TRANSLATION_PROMPT_VERSION = "select-1";
+
 const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국정보(COI) 근거 선별자다. 한 문서에서 번호가 붙은 문단들과 쟁점 목록(영문 명제)을 받는다.
 할 일:
 1) meta: 문단에 적힌 값만 옮긴다. publisher(발행기관), title(문서 제목), published(발행일, 문서에 적힌 그대로), coverage(다루는 시기, 예: "2019" 또는 "2015-2017"). 문단에 없으면 null. 추정 금지.
