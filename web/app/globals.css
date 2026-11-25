@@ -285,12 +285,6 @@ body {
     0 4px 8px rgb(15 27 61 / 0.05),
     0 14px 28px -8px rgb(37 99 235 / 0.2);
 }
-.file-card-error {
-  background: linear-gradient(180deg, #fffbeb 0%, #fef6dc 100%);
-}
-.file-card-error:hover {
-  border-color: rgb(217 119 6 / 0.4);
-}
 /* 확장자 배지: 위가 밝은 그라데이션 + 안쪽 하이라이트 + 아래 얇은 그림자로 도톰하게 */
 .file-badge {
   background: linear-gradient(160deg, #f3f7ff 0%, #dfe9ff 100%);

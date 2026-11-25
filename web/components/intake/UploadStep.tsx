@@ -238,21 +238,30 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
                     key={it.id}
                     className={[
                       "file-card flex items-center gap-3 rounded-2xl border px-3.5 py-3",
-                      err ? "file-card-error border-amber-200" : "border-gray-200/80",
+                      "border-gray-200/80",
                     ].join(" ")}
                   >
                     <FileBadge name={it.name} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[0.9rem] font-semibold text-[#0f1b3d]">{it.name}</p>
-                      <p className={["text-[0.78rem]", err ? "text-amber-700" : "truncate text-gray-500"].join(" ")}>
-                        {err
-                          ? it.reason
-                          : it.status === "reading"
+                      {err ? (
+                        // 오류: 빨간 느낌표 + 검은 글씨 — 카드는 그대로 두고 아이콘만 색을 쓴다
+                        <p className="mt-0.5 flex items-start gap-1.5 text-[0.8rem] font-medium text-[#0f1b3d] [word-break:keep-all]">
+                          <svg className="mt-[2px] size-3.5 flex-none text-red-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M12 7.5v5.5M12 16.5h.01" />
+                          </svg>
+                          {it.reason}
+                        </p>
+                      ) : (
+                        <p className="truncate text-[0.78rem] text-gray-500">
+                          {it.status === "reading"
                             ? it.ocrAt
                               ? `글자 읽는 중 · ${it.ocrAt[0]}/${it.ocrAt[1]}쪽`
                               : `${fmtSize(it.size)} · ${it.pct}% 읽는 중`
                             : `${fmtSize(it.size)} · 다 읽었어요!`}
-                      </p>
+                        </p>
+                      )}
                     </div>
                     {it.status === "reading" ? (
                       <svg className="size-5 flex-none animate-spin text-brand-blue" viewBox="0 0 24 24" fill="none">
