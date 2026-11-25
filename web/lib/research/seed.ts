@@ -137,7 +137,7 @@ export async function irbDocuments(country: string, request: IrbRequest = irbReq
   const label = (el: typeof countries) => DomUtils.textContent(el).replace(/\s+/g, " ").trim();
   const wanted = country.trim().toLowerCase();
   const selected = options(countries).find((el) => label(el).toLowerCase() === wanted);
-  if (!selected?.attribs.value) return [];
+  if (!selected?.attribs.value) throw new Error("irb_country_not_found");
 
   const filters = new URLSearchParams();
   for (const select of selects) {
@@ -170,7 +170,7 @@ export async function irbDocuments(country: string, request: IrbRequest = irbReq
     const results = DomUtils.findOne((el) => el.attribs.id === "resultsdiv", page.children, true);
     if (!results) throw new Error("irb_list_results_missing");
     const resultText = label(results);
-    if (/\b(?:no documents found|0 documents found|no results found)\b/i.test(resultText)) return [];
+    if (items.size === 0 && /\b(?:no|0) (?:documents?|results?) (?:were )?found\b/i.test(resultText)) return [];
     const range = resultText.match(/Displaying (\d+)\s*[-–]\s*(\d+) of (\d+) documents? found/i);
     if (!range) throw new Error("irb_list_result_count_missing");
     const [, start, end, total] = range.map(Number);

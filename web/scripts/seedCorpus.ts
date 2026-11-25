@@ -69,7 +69,7 @@ async function main() {
   const listing = request ? await irbDocuments(args.country, request)
     : usdos ? usdosDocuments(args.country, args.years, args.slug) : await cpinDocuments(args.country);
   const items = listing.slice(0, args.limit);
-  if (items.length === 0) throw new Error(`${args.country}: ${sourceLabel} 목록에 문서가 없어요`);
+  if (items.length === 0 && !irb) throw new Error(`${args.country}: ${sourceLabel} 목록에 문서가 없어요`);
   console.log(`${args.country}: ${sourceLabel} ${items.length}건${args.dryRun ? " (시험 실행)" : ""}`);
 
   // IRB 목록·문서는 같은 로컬 HTTP 요청 간격을 공유한다. 확인된 doc 쿼리는 보존한다.

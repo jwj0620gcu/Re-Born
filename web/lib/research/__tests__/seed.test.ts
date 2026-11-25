@@ -88,8 +88,16 @@ describe("캐나다 IRB RIR", () => {
 
   it("목록에 없는 국가는 제출하지 않는다", async () => {
     const request = vi.fn(async () => new Response(form("start")));
-    expect(await irbDocuments("Atlantis", request)).toEqual([]);
+    await expect(irbDocuments("Atlantis", request)).rejects.toThrow("irb_country_not_found");
     expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("유효한 국가의 빈 검색 결과는 문서 목록 0건으로 처리한다", async () => {
+    const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(form("start")))
+      .mockResolvedValueOnce(new Response(form("end", '<div id="resultsdiv"><p>No documents were found to match your query.</p></div>')));
+    expect(await irbDocuments("Iran", request)).toEqual([]);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("목록과 원문 요청 사이에 robots 간격을 적용하고 문서 쿼리를 보존한다", async () => {
