@@ -90,10 +90,25 @@ interface InterviewStepProps {
 }
 
 const EXTRA_Q = "추가로 알려 주신 내용";
-/** AI 질문 위 회색 글씨(ctx)를 보여 줄 최대 길이 — 서버 프롬프트는 20자 이내로 쓰라고 한다 */
+/** AI 질문 위 꼬리표(ctx)를 보여 줄 최대 길이 — 서버 프롬프트는 20자 이내로 쓰라고 한다 */
 const MAX_CTX_SHOWN = 30;
 /** 대화 영역 맨 위 24px은 투명 → 불투명 (위로 올라간 말풍선이 위 끝에서 잘린 선 없이 자연스럽게 사라진다) */
+/** 질문 말풍선 위 꼬리표: 이 질문이 어떤 쟁점·이유에서 나왔는지 — 연한 파랑 알약 + 파란 점 */
+function CtxTag({ text }: { text: string }) {
+  return (
+    <p className="mb-1.5 flex w-fit max-w-full items-center gap-1.5 self-start rounded-full bg-secondary-50 px-2.5 py-1 text-left text-[0.74rem] font-semibold leading-snug text-brand-blue [word-break:keep-all]">
+      <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-brand-blue" />
+      {text}
+    </p>
+  );
+}
+
+/** 첫 인사말이 떠올랐다 사라지는 시간 — 아래 .greeting 애니메이션 길이(2.6s)와 같아야 한다 */
+const GREETING_MS = 2600;
 const LIST_TOP_FADE = "linear-gradient(to bottom, transparent, #000 24px)";
+const WELCOME_BACK_TEXT = "다시 오셨네요. 더 알려 주실 내용이 있으면 이어서 적어 주세요. 다 됐으면 ‘다음 단계’를 눌러 주세요.";
+const EXTRA_OFF_TOPIC_TEXT = "이 대화는 사건 조사를 위한 것이라 그 이야기는 반영하지 않았어요. 사건에 대해 더 알려 주실 내용이 있으면 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
+const EXTRA_IMPLAUSIBLE_TEXT = "방금 내용은 앞뒤가 맞지 않아 반영하지 않았어요. 다시 한 번 적어 주시거나, 없으면 ‘다음 단계’를 눌러 주세요.";
 const EXTRA_DONE_TEXT = "덧붙여 주신 내용도 반영했어요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const DONE_TEXT = "확인 고맙습니다. 더 알려 주실 내용이 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const UNKNOWN_DONE_TEXT =
@@ -176,15 +191,10 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
   const [pending, setPending] = useState(false); // 다음 질문을 서버에 묻는 중
   const [messages, setMessages] = useState<Msg[]>(() => {
     if (!saved) return [];
-    // 확정 화면에서 돌아왔다면 이어서 말을 건다
-    if (saved.done)
-      return [
-        ...saved.messages,
-        {
-          role: "ai",
-          text: "다시 오셨네요. 더 알려 주실 내용이 있으면 이어서 적어 주세요. 다 됐으면 ‘다음 단계’를 눌러 주세요.",
-        },
-      ];
+    // 확정 화면에서 돌아왔다면 이어서 말을 건다.
+    // 이 말풍선도 대화와 함께 저장되므로, 마지막이 이미 그 말이면 또 붙이지 않는다(돌아올 때마다 한 줄씩 늘지 않게)
+    if (saved.done && saved.messages.at(-1)?.text !== WELCOME_BACK_TEXT)
+      return [...saved.messages, { role: "ai", text: WELCOME_BACK_TEXT }];
     return saved.messages;
   });
   const [startedAt] = useState(() => saved?.startedAt ?? new Date().toISOString());
@@ -207,6 +217,15 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
 
   const finished = done;
   const started = messages.some((m) => m.role === "user"); // 첫 답변 전에는 히어로(오브) 화면
+  // 화면에 들어올 때 이미 있던 말풍선 수 — 그 뒤에 생긴 말풍선만 떠오르는 효과를 준다(돌아왔을 때 한꺼번에 움직이지 않게)
+  const [shownAtMount] = useState(() => saved?.messages.length ?? 0);
+  // 인터뷰에 처음 들어오면 인사말이 먼저 떠올랐다 사라지고, 그다음에 첫 질문 말풍선이 뜬다 (이어서 하는 대화면 건너뛴다)
+  const [greeted, setGreeted] = useState(() => (saved?.messages.length ?? 0) > 0);
+  useEffect(() => {
+    if (greeted) return;
+    const t = setTimeout(() => setGreeted(true), GREETING_MS);
+    return () => clearTimeout(t);
+  }, [greeted]);
   // 국가를 이미 답했는데 LLM이 countryRegion으로 물으면 지역 질문으로 보고 검사한다
   const currentKind = questions[idx]?.kind;
   const countryAnswered = qa.some((p) => p.kind === "country" || p.kind === "countryRegion");
@@ -240,9 +259,13 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
     const el = listRef.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
   }, []);
+  // 새 말풍선이 오면 맨 아래로: 처음 그릴 때는 바로, 그 뒤로는 부드럽게 밀려 올라가게
+  const scrolledOnce = useRef(false);
   useEffect(() => {
     const el = listRef.current;
-    if (started && el) el.scrollTop = el.scrollHeight;
+    if (!started || !el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: scrolledOnce.current ? "smooth" : "auto" });
+    scrolledOnce.current = true;
   }, [messages, started, pending]);
 
   /**
@@ -256,6 +279,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
     let nextQ: Question | null = null;
     let nextRulePos = rulePos;
     let llmDone = false;
+    let lastVerdict: Verdict | undefined; // 방금 답에 대한 AI 판정
     let nextFacts = prevFacts;
     const underLimit = history.length < MAX_QUESTIONS;
 
@@ -275,13 +299,15 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
       if (!res) llmFails.current += 1;
       else {
         llmFails.current = 0;
+        lastVerdict = res.judge.verdict;
         // 방금 답에 AI 판정을 붙인다 — 걸린 답은 조건에 쓰지 않고, 다음 차례 AI가 몇 번째 되묻기인지 안다
         if (history.length > 0) {
           history = history.map((p, i) => (i === history.length - 1 ? { ...p, verdict: res.judge.verdict } : p));
           setQa(history);
         }
         nextFacts = mergeFacts(prevFacts, res.facts);
-        if (res.done || !underLimit) llmDone = true;
+        // 질문을 마친 뒤 덧붙인 말이 사건과 무관하면(인사·잡담·지시문) 대화를 다시 열지 않는다 — 아래에서 따로 안내한다
+        if (res.done || !underLimit || (afterDone && isRejected(lastVerdict))) llmDone = true;
         // 이미 한 질문을 그대로 되풀이하면 이번 차례만 규칙 질문으로 대신한다.
         // 단, 방금 답이 판정에 걸려 다시 묻는 것은 되풀이가 아니다
         else if (isRejected(res.judge.verdict) || !questions.some((q) => isNearlySame(q.q, res.question)))
@@ -330,7 +356,16 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
     } else {
       setDone(true);
       const unknownStop = endsWithUnknowns(history);
-      const text = afterDone ? EXTRA_DONE_TEXT : unknownStop ? UNKNOWN_DONE_TEXT : DONE_TEXT;
+      // 덧붙인 말이 판정에 걸렸으면 "반영했어요"라고 하지 않는다 — 실제로 반영하지 않았으므로
+      const text = afterDone
+        ? lastVerdict === "implausible"
+          ? EXTRA_IMPLAUSIBLE_TEXT
+          : isRejected(lastVerdict)
+            ? EXTRA_OFF_TOPIC_TEXT
+            : EXTRA_DONE_TEXT
+        : unknownStop
+          ? UNKNOWN_DONE_TEXT
+          : DONE_TEXT;
       setMessages((prev) => [...prev, { role: "ai", text }]);
     }
   }
@@ -461,14 +496,27 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
             {/* 가운데보다 조금 위에 둔다(아래 여백 22vh) — 첫 질문 말풍선과 입력창 사이가 비어 보이지 않게 */}
             <div className="flex flex-1 flex-col items-center justify-center pb-[22vh] text-center">
               <PersonaOrb size={112} />
-              <p className="glass-text mt-7 text-[1.5rem] font-bold tracking-[-0.01em]">인터뷰 어시스턴트</p>
-              {/* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다 */}
-              {/* 첫 질문을 AI가 만드는 동안에는 점 세 개가 튀는 "생각 중" 말풍선, 질문이 오면 다시 떠오른다(key) */}
-              <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex w-full flex-col items-start text-left">
-                {messages[0]?.ctx && <span className="mb-1 pl-1 text-[0.76rem] text-gray-400">{messages[0].ctx}</span>}
+              <p className="mt-6 text-[1.3rem] font-semibold tracking-[-0.03em] text-[#191f28]">인터뷰 어시스턴트</p>
+              {!greeted ? (
+                // 인사말: 떠올랐다가 잠시 머문 뒤 사라진다. 높이를 말풍선만큼 잡아 구슬이 위아래로 움직이지 않게 한다
+                <p className="greeting mt-7 flex min-h-[4.25rem] w-full items-center justify-center text-[1.05rem] font-medium leading-relaxed text-[#191f28] [word-break:keep-all]">
+                  안녕하세요! 더 자세한 COI 쟁점 조사를 위해
+                  <br />
+                  짧은 인터뷰를 진행할게요!
+                </p>
+              ) : (
+              /* AI가 먼저 건네는 첫 질문 — 채팅 말풍선으로 떠오른다.
+                 첫 질문을 AI가 만드는 동안에는 점 세 개가 튀는 "생각 중" 말풍선, 질문이 오면 다시 떠오른다(key) */
+              <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex min-h-[4.25rem] w-full items-start gap-2.5 text-left">
+                {/* 대화 화면과 같은 자리에 어시스턴트 프로필(작은 구슬) */}
+                <div className="w-8 flex-none pt-0.5">
+                  <PersonaOrb size={32} />
+                </div>
+                <div className="flex min-w-0 flex-col items-start">
+                {messages[0]?.ctx && <CtxTag text={messages[0].ctx} />}
                 <div
                   className={[
-                    "max-w-[42ch] rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.98rem] leading-relaxed [word-break:keep-all]",
+                    "max-w-[42ch] rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.98rem] font-medium leading-relaxed [word-break:keep-all]",
                     messages[0] ? "text-gray-800" : "text-gray-500",
                   ].join(" ")}
                 >
@@ -482,18 +530,29 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
                     <ThinkingDots label="첫 질문을 준비하고 있어요" />
                   )}
                 </div>
+                </div>
               </div>
+              )}
               <style jsx>{`
+                .greeting {
+                  animation: greeting 2.6s ease both;
+                }
+                @keyframes greeting {
+                  0% { opacity: 0; transform: translateY(8px); }
+                  18% { opacity: 1; transform: translateY(0); }
+                  80% { opacity: 1; transform: translateY(0); }
+                  100% { opacity: 0; transform: translateY(-6px); }
+                }
                 .msg-in {
                   animation: msgIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-                  animation-delay: 0.35s;
+                  animation-delay: 0.15s;
                 }
                 @keyframes msgIn {
                   from { opacity: 0; transform: translateY(10px); }
                   to { opacity: 1; transform: translateY(0); }
                 }
                 @media (prefers-reduced-motion: reduce) {
-                  .msg-in { animation: none; }
+                  .msg-in, .greeting { animation: none; }
                 }
               `}</style>
             </div>
@@ -525,14 +584,14 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
                   // 앞 말풍선이 아직 쓰이는 중이면 차례를 기다린다
                   if (typingIdx >= 0 && i > typingIdx) return null;
                   return (
-                    <div key={i} className={["flex items-start gap-2.5", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
+                    <div key={i} className={["flex items-start gap-2.5", firstOfGroup ? "mt-3" : "mt-1", i >= shownAtMount ? "bubble-in-ai" : ""].join(" ")}>
                       <div className="w-8 flex-none pt-0.5">{firstOfGroup && <PersonaOrb size={32} />}</div>
                       <div className="max-w-[80%]">
                         {firstOfGroup && (
                           <p className="mb-1 pl-1 text-[0.78rem] font-semibold text-gray-500">인터뷰 어시스턴트</p>
                         )}
-                        {m.ctx && <p className="mb-1 pl-1 text-[0.74rem] text-gray-400">{m.ctx}</p>}
-                        <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed text-gray-800 [word-break:keep-all]">
+                        {m.ctx && <CtxTag text={m.ctx} />}
+                        <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] font-medium leading-relaxed text-gray-800 [word-break:keep-all]">
                           {i === typingIdx ? (
                             <TypingText text={m.text} onTick={followBottom} onDone={() => setTypedUpTo(i + 1)} />
                           ) : (
@@ -544,7 +603,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
                   );
                 }
                 return (
-                  <div key={i} className={["flex justify-end", firstOfGroup ? "mt-3" : "mt-1"].join(" ")}>
+                  <div key={i} className={["flex justify-end", firstOfGroup ? "mt-3" : "mt-1", i >= shownAtMount ? "bubble-in-user" : ""].join(" ")}>
                     {/* 여러 줄로 쓴 답변은 줄바꿈 그대로 보여 준다(whitespace-pre-wrap) */}
                     <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-brand-blue px-4 py-2.5 text-[0.93rem] leading-relaxed text-white [word-break:keep-all]">
                       {m.text}
@@ -554,7 +613,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
               })}
               {pending && (
                 // 어시스턴트가 생각하는 중: 점 세 개가 차례로 튄다
-                <div className="mt-3 flex items-start gap-2.5">
+                <div className="bubble-in-ai mt-3 flex items-start gap-2.5">
                   <div className="w-8 flex-none pt-0.5">
                     <PersonaOrb size={32} />
                   </div>
