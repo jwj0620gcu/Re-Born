@@ -1,12 +1,13 @@
-# 운영 배포가 끝나면 사이트가 실제로 응답하는지 확인한다.
+# 운영 사이트가 실제로 응답하는지 확인한다. 배포한 뒤 손으로 돌린다.
 #
-# Vercel이 main 머지를 배포하고 "배포 성공"을 GitHub에 알리면 돈다. 첫 화면이 열리는지,
-# API가 로그인 없는 빈 요청을 거절하는지만 본다 — AI 호출은 만들지 않는다(web/lib/__tests__/smoke.test.ts).
-# 실패하면 이미 배포된 뒤이므로, Vercel에서 이전 배포로 되돌리고 원인을 고친다.
+# 배포는 수동(`vercel --prod`)이라 GitHub이 배포 완료를 알 수 없다. 배포하고 나서
+# Actions 탭에서 이 워크플로를 실행하거나(`gh workflow run smoke.yml`), 로컬에서
+# `cd web && SMOKE_URL=https://record.io.kr npm run test:smoke`를 돌린다.
+# 첫 화면이 열리는지, API가 로그인 없는 빈 요청을 거절하는지만 본다 — AI 호출은
+# 만들지 않는다(web/lib/__tests__/smoke.test.ts).
 name: Smoke
 
 on:
-  deployment_status:
   workflow_dispatch:
 
 permissions:
@@ -14,10 +15,6 @@ permissions:
 
 jobs:
   smoke:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.deployment_status.state == 'success' &&
-       startsWith(github.event.deployment.environment, 'Production'))
     runs-on: ubuntu-latest
     defaults:
       run:
