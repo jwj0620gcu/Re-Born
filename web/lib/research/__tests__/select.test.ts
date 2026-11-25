@@ -47,6 +47,19 @@ describe("카드 게이트 (⑪)", () => {
     expect(cards[0].paraIds).toEqual([3, 4]);
   });
 
+  it("사건에 불리한 근거(stance=limits)는 카드로 만들지 않는다", () => {
+    const { cards, rejected } = buildCards(DOC, [1, 2, 3, 4, 5], {
+      meta: DOC.meta,
+      selections: [
+        sel({ para_ids: [3], translation: ["번역3"] }),
+        sel({ para_ids: [4], translation: ["번역4"], assessment: { ...A, stance: "limits" } as unknown as Record<string, unknown> }),
+      ],
+    }, ["1"], ctx);
+    expect(cards.map((c) => c.paraIds)).toEqual([[3]]);
+    expect(cards[0].assessment.stance).toBe("supports");
+    expect(rejected).toEqual(["선택 2: 불리한 근거 제외"]);
+  });
+
   it("핵심 문장은 선택한 문단의 실제 원문·번역에서 표시 범위만 찾는다", () => {
     const text = "The report covers the province.[17] Detainees were held without charge.";
     const doc = { ...DOC, paragraphs: DOC.paragraphs.map(p => p.paraId === 4 ? { ...p, text } : p) };
