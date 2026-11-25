@@ -192,20 +192,16 @@ export default function DeidStep({
       <div className="grid gap-12 md:grid-cols-[320px_1fr]">
         {/* 왼쪽: 마스킹 항목 */}
         <div className="flex flex-col gap-3">
+          {/* 안내는 상자 없이 본문 글씨로 — 꼭 봐야 할 말만 진하게 */}
           {ocrScan && (
-            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800 [word-break:keep-all]">
-              {/* 뜻이 끊기지 않게 문장·구절 끝에서 줄을 바꾼다 */}
-              스캔 문서·사진은 글자를 자동으로 읽었어요.
-              <br />
-              읽기가 틀리면 개인정보가 가려지지 않을 수 있으니,
-              <br />
-              쪽 이미지를 보며 빠진 곳을 끌어서 가려 주세요.
+            <p role="note" className="px-1 text-[0.85rem] leading-relaxed text-gray-500 [word-break:keep-all]">
+              <span className="font-semibold text-gray-800">스캔 문서는 글자를 잘못 읽을 수 있어요.</span> 안 가려진 개인정보가 보이면 끌어서 가려 주세요.
             </p>
           )}
           {plainScan && (
-            <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-[0.85rem] leading-relaxed text-amber-800 [word-break:keep-all]">
-              글자를 읽을 수 없는 스캔 문서예요. 쪽 이미지에서 개인정보를 끌어서 가려 주세요. 스캔 문서 내용은 분석되지 않으니, 다음 인터뷰에서 질문에 답하며 알려 주세요.
-              {!scanOnly && " 함께 올린 글자 문서(PDF·HWP·HWPX·DOCX)만 분석해요."}
+            <p role="note" className="px-1 text-[0.85rem] leading-relaxed text-gray-500 [word-break:keep-all]">
+              <span className="font-semibold text-gray-800">글자를 읽지 못한 스캔 문서예요.</span> 개인정보는 쪽 이미지에서 끌어서 가려 주세요. 이 문서 내용은 분석되지 않으니 인터뷰에서 직접 알려 주세요.
+              {!scanOnly && " 함께 올린 글자 문서만 분석해요."}
             </p>
           )}
           {!scanOnly && (
