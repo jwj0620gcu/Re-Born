@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import socket
 import unittest
 from unittest.mock import patch
@@ -50,6 +51,18 @@ class PublicCollectionTests(unittest.TestCase):
                     patch.object(collect, "get_public", return_value=robots) as request:
                 self.assertEqual(collect.collect(self.url), expected)
                 request.assert_called_once()
+
+    def test_registered_danish_pdf_uses_observed_robots_not_found(self):
+        url = next(url for url in collect.VERIFIED_URLS if "nyidanmark.dk" in url)
+        responses = [
+            SimpleNamespace(status=404, headers={}, body=b""),
+            SimpleNamespace(status=200, headers={}, body=self.pdf),
+        ]
+        with patch.object(collect, "get", side_effect=responses), patch.object(collect.time, "sleep"):
+            self.assertEqual(collect.collect(url), (url, "application/pdf", self.pdf))
+        with patch.object(collect, "get", return_value=responses[0]) as request:
+            self.assertEqual(collect.collect("https://www.nyidanmark.dk/unregistered.pdf"), "robots_http_404")
+            request.assert_called_once()
 
     def test_external_redirect_is_not_followed(self):
         responses = [(404, {}, b""), (302, {"location": "https://different.example.org/report.pdf"}, b"")]

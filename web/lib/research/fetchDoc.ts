@@ -11,6 +11,8 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
+import robotsParser from "robots-parser";
 import { CHALLENGE } from "./extract";
 import type { ScopedOfficialCopy } from "./officialCopies";
 import type { CollectionMethod, DocKind } from "./types";
@@ -20,6 +22,7 @@ export const USER_AGENT =
 export const MAX_BYTES = 30 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
 const MAX_REDIRECTS = 5;
+const COI_CRAWLER = "ReBorn-COI/1.0";
 
 export type FetchResult =
   | { ok: true; url: string; finalUrl: string; kind: DocKind; bytes: Uint8Array; sha256: string; accessedAt: string; collectionMethod?: CollectionMethod; publicCopy?: boolean; scopedCopy?: ScopedOfficialCopy }
@@ -139,13 +142,52 @@ export function stripQuery(raw: string): string {
   }
 }
 
+async function checkRobots(url: string, doFetch: typeof fetch, signal: AbortSignal): Promise<string | null> {
+  const robotsUrl = new URL("/robots.txt", url);
+  let location = robotsUrl;
+  try {
+    for (let hop = 0; hop < 3; hop++) {
+      const res = await doFetch(location.href, {
+        redirect: "manual", signal, cache: "no-store", headers: { "User-Agent": COI_CRAWLER },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const next = res.headers.get("location");
+        if (!next) return "robots_redirect";
+        location = new URL(next, location);
+        if (location.origin !== robotsUrl.origin || location.username || location.password) return "robots_redirect";
+        continue;
+      }
+      if (res.headers.has("cf-mitigated")) return "robots_challenge";
+      if (res.status === 404 || res.status === 410) {
+        await delay(2000, undefined, { signal });
+        return null;
+      }
+      if (res.status !== 200) return `robots_http_${res.status}`;
+      if (!/^text\/plain(?:;|$)/i.test(res.headers.get("content-type") ?? "")) return "robots_invalid";
+      const body = await readCapped(res, 512_000);
+      if (!body) return "robots_invalid";
+      const text = new TextDecoder().decode(body);
+      if (/^\s*</.test(text)) return "robots_invalid";
+      const rules = robotsParser(robotsUrl.href, text);
+      if (rules.isAllowed(url, COI_CRAWLER) !== true) return "robots_denied";
+      const seconds = Math.max(2, rules.getCrawlDelay(COI_CRAWLER) ?? 0);
+      if (seconds > 5) return "robots_delay";
+      await delay(seconds * 1000, undefined, { signal });
+      return null;
+    }
+  } catch {
+    return "robots_unavailable";
+  }
+  return "robots_redirect";
+}
+
 /**
  * verified=false(검색 출처에 없던, 모델이 정한 URL)면 쿼리·해시를 떼고 요청한다 — 모델이 URL에 실은 값을 외부로 보내지 않는다.
  * 기본값은 검증됨: 기존 호출자는 동작이 그대로다. 서버가 준 리다이렉트 주소는 손대지 않는다.
  */
 export async function fetchDocument(
   url: string,
-  opts: { resolve?: Resolver; fetchImpl?: typeof fetch; verified?: boolean } = {},
+  opts: { resolve?: Resolver; fetchImpl?: typeof fetch; verified?: boolean; respectRobots?: boolean; signal?: AbortSignal } = {},
 ): Promise<FetchResult> {
   const resolve = opts.resolve ?? defaultResolver;
   const doFetch = opts.fetchImpl ?? fetch;
@@ -153,16 +195,22 @@ export async function fetchDocument(
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const problem = await assertPublic(current, resolve);
     if (problem) return { ok: false, url, reason: `접근 차단(${problem})` };
+    const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+    if (opts.respectRobots) {
+      const reason = await checkRobots(current, doFetch, signal);
+      if (reason) return { ok: false, url, reason };
+    }
     let res: Response;
     try {
       res = await doFetch(current, {
         redirect: "manual",
         headers: {
-          "User-Agent": USER_AGENT,
+          "User-Agent": opts.respectRobots ? COI_CRAWLER : USER_AGENT,
           Accept: "text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.5",
           "Accept-Language": "en-US,en;q=0.9",
         },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal,
         cache: "no-store",
       });
     } catch (e) {

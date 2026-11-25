@@ -1,0 +1,277 @@
+[
+  {
+    "url": "https://2017-2021.state.gov/wp-content/uploads/2020/03/IRAN-2019-HUMAN-RIGHTS-REPORT.pdf",
+    "title": "Iran 2019 Human Rights Report",
+    "country": "Iran",
+    "publisher": "U.S. Department of State",
+    "tier": "gov_io",
+    "series": "usdos_hr",
+    "year": 2019,
+    "aliases": [
+      "https://2017-2021.state.gov/reports/2019-country-reports-on-human-rights-practices/iran/"
+    ],
+    "copy": {
+      "url": "https://www.theadvocatesforhumanrights.org/r/17719/USDOS+Human+Rights+Report+Iran+2019.pdf",
+      "sha256": "431f8fb7520aaa2aaf1799136ed5792657e6cdfab87c2165341ef7d3c5c6ce7b"
+    }
+  },
+  {
+    "url": "https://2017-2021.state.gov/wp-content/uploads/2020/06/IRAN-2019-INTERNATIONAL-RELIGIOUS-FREEDOM-REPORT.pdf",
+    "title": "Iran 2019 International Religious Freedom Report",
+    "country": "Iran",
+    "publisher": "U.S. Department of State",
+    "tier": "gov_io",
+    "series": "usdos_irf",
+    "year": 2019,
+    "aliases": [
+      "https://2017-2021.state.gov/reports/2019-report-on-international-religious-freedom/iran/"
+    ],
+    "copy": {
+      "url": "https://hrvoices.org/assets/attachments/documents/IRAN-2019-INTERNATIONAL-RELIGIOUS-FREEDOM-REPORT.pdf",
+      "sha256": "b5057b7065b16ec01b9ec0509e8ba52bd646fb62604ed162d00b7291fdac2148"
+    }
+  },
+  {
+    "url": "https://2021-2025.state.gov/wp-content/uploads/2021/10/ERITREA-2020-HUMAN-RIGHTS-REPORT.pdf",
+    "title": "Eritrea 2020 Human Rights Report",
+    "country": "Eritrea",
+    "publisher": "U.S. Department of State",
+    "tier": "gov_io",
+    "series": "usdos_hr",
+    "year": 2020,
+    "aliases": [
+      "https://2021-2025.state.gov/reports/2020-country-reports-on-human-rights-practices/eritrea/"
+    ]
+  },
+  {
+    "url": "https://2021-2025.state.gov/wp-content/uploads/2021/05/240282-IRAN-2020-INTERNATIONAL-RELIGIOUS-FREEDOM-REPORT.pdf",
+    "title": "Iran 2020 International Religious Freedom Report",
+    "country": "Iran",
+    "publisher": "U.S. Department of State",
+    "tier": "gov_io",
+    "series": "usdos_irf",
+    "year": 2020,
+    "aliases": [
+      "https://2021-2025.state.gov/reports/2020-report-on-international-religious-freedom/iran/"
+    ],
+    "copy": {
+      "url": "https://www.parstimes.com/news/archive/2021/state/religious-freedom-report-2020.pdf",
+      "sha256": "10486fe6bd7cb0f6959a58f9d00341c81fcb9ba1ee36201f4a5977063ff8cac9"
+    }
+  },
+  {
+    "url": "https://2021-2025.state.gov/wp-content/uploads/2022/04/IRAN-2021-INTERNATIONAL-RELIGIOUS-FREEDOM-REPORT.pdf",
+    "title": "Iran 2021 International Religious Freedom Report",
+    "country": "Iran",
+    "publisher": "U.S. Department of State",
+    "tier": "gov_io",
+    "series": "usdos_irf",
+    "year": 2021,
+    "aliases": [
+      "https://2021-2025.state.gov/reports/2021-report-on-international-religious-freedom/iran/"
+    ]
+  },
+  {
+    "url": "https://2021-2025.state.gov/wp-content/uploads/2023/03/415610_IRAN-2022-HUMAN-RIGHTS-REPORT.pdf",
+    "title": "Iran 2022 Human Rights Report",
+    "country": "Iran",
+    "publisher": "U.S. Department of State",
+    "tier": "gov_io",
+    "series": "usdos_hr",
+    "year": 2022,
+    "aliases": [
+      "https://2021-2025.state.gov/reports/2022-country-reports-on-human-rights-practices/iran/"
+    ],
+    "copy": {
+      "url": "https://www.theadvocatesforhumanrights.org/r/24402/USDOS%2BHuman%2BRights%2BReport%2BIran%2B2022.pdf",
+      "sha256": "b208f163d341d13d3bd41fe78a987560ca1c93ed97b690eaeb63d64552746656"
+    }
+  },
+  {
+    "url": "https://2021-2025.state.gov/wp-content/uploads/2023/03/415610_NIGERIA-2022-HUMAN-RIGHTS-REPORT.pdf",
+    "title": "Nigeria 2022 Human Rights Report",
+    "country": "Nigeria",
+    "publisher": "U.S. Department of State",
+    "tier": "gov_io",
+    "series": "usdos_hr",
+    "year": 2022,
+    "aliases": [
+      "https://2021-2025.state.gov/reports/2022-country-reports-on-human-rights-practices/nigeria/"
+    ],
+    "copy": {
+      "url": "https://www.theadvocatesforhumanrights.org/r/24449/USDOS%2BHuman%2BRights%2BReport%2BNigeria%2B2022.pdf",
+      "sha256": "d2218ad308d73c2a04c0911697c3688ea96b2d0eb689a269801175a4ac0d318b"
+    }
+  },
+  {
+    "url": "https://2021-2025.state.gov/wp-content/uploads/2023/05/441219-IRAN-2022-INTERNATIONAL-RELIGIOUS-FREEDOM-REPORT.pdf",
+    "title": "Iran 2022 International Religious Freedom Report",
+    "country": "Iran",
+    "publisher": "U.S. Department of State",
+    "tier": "gov_io",
+    "series": "usdos_irf",
+    "year": 2022,
+    "aliases": [
+      "https://2021-2025.state.gov/reports/2022-report-on-international-religious-freedom/iran/"
+    ]
+  },
+  {
+    "url": "https://2021-2025.state.gov/wp-content/uploads/2024/03/528267-ERITREA-2023-HUMAN-RIGHTS-REPORT.pdf",
+    "title": "Eritrea 2023 Human Rights Report",
+    "country": "Eritrea",
+    "publisher": "U.S. Department of State",
+    "tier": "gov_io",
+    "series": "usdos_hr",
+    "year": 2023,
+    "aliases": [
+      "https://2021-2025.state.gov/reports/2023-country-reports-on-human-rights-practices/eritrea/"
+    ]
+  },
+  {
+    "url": "https://fln.dk/media/w44hlsvb/afgh1704.pdf",
+    "title": "Guidance Note on Afghanistan – Update II (September 2025)",
+    "country": "Afghanistan",
+    "publisher": "UNHCR",
+    "tier": "gov_io",
+    "series": "unhcr",
+    "year": 2025,
+    "keywords": "return|refoulement|international protection|asylum.seek|eligibility|relocation|foreign forces|interpret|taliban",
+    "publicCopy": true,
+    "aliases": [
+      "https://www.refworld.org/policy/countrypos/unhcr/2025/en/150460",
+      "https://www.refworld.org/policy/countrypos/unhcr/2025/150460",
+      "https://www.refworld.org/sites/default/files/2025-09/afg_guidance_note_update_ii_-_september_2025_1.pdf"
+    ]
+  },
+  {
+    "url": "https://fln.dk/media/otagxlcc/afgh1432.pdf",
+    "title": "Guidance Note on Afghanistan – Update I (February 2023)",
+    "country": "Afghanistan",
+    "publisher": "UNHCR",
+    "tier": "gov_io",
+    "series": "unhcr",
+    "year": 2023,
+    "keywords": "return|refoulement|international protection|asylum.seek|eligibility|relocation|foreign forces|interpret|taliban",
+    "historical": true,
+    "publicCopy": true,
+    "aliases": [
+      "https://www.refworld.org/policy/countrypos/unhcr/2023/124216"
+    ]
+  },
+  {
+    "url": "https://fln.dk/media/n5ffe1kc/afgh-634.pdf",
+    "title": "Afghanistan: UNHCR Eligibility Guidelines (2016)",
+    "country": "Afghanistan",
+    "publisher": "UNHCR",
+    "tier": "gov_io",
+    "series": "unhcr",
+    "year": 2016,
+    "keywords": "return|refoulement|international protection|asylum.seek|eligibility|relocation|foreign forces|interpret|taliban",
+    "historical": true,
+    "publicCopy": true,
+    "aliases": [
+      "https://www.unhcr.org/wp-content/uploads/sites/34/2019/11/Eligibility_Guidelines_Afghanistan_2016_updated.pdf"
+    ]
+  },
+  {
+    "url": "https://fln.dk/media/fpbe34tc/afgh868.pdf",
+    "title": "Afghanistan: UNHCR Eligibility Guidelines (2018)",
+    "country": "Afghanistan",
+    "publisher": "UNHCR",
+    "tier": "gov_io",
+    "series": "unhcr",
+    "year": 2018,
+    "keywords": "return|refoulement|international protection|asylum.seek|eligibility|relocation|foreign forces|interpret|taliban",
+    "historical": true,
+    "publicCopy": true,
+    "aliases": [
+      "https://www.unhcr.org/wp-content/uploads/sites/34/2019/11/Afghanistan_Eligibility_Guidelines_2018.pdf"
+    ]
+  },
+  {
+    "url": "https://emergency.unhcr.org/sites/default/files/UNHCR%2C%20Guidelines%20on%20International%20Protection%20No.%209.%20Claims%20to%20Refugee%20Status%20based%20on%20Sexual%20Orientation%20and%20or%20Gender%20Identity.pdf",
+    "title": "UNHCR Guidelines on International Protection No. 9 (SOGI)",
+    "country": null,
+    "publisher": "UNHCR",
+    "tier": "gov_io",
+    "series": "unhcr",
+    "caseType": "lgbt",
+    "aliases": [
+      "https://www.unhcr.org/media/guidelines-international-protection-no-9-hcr-gip-06-07-23-october-2012"
+    ]
+  },
+  {
+    "url": "https://www.euaa.europa.eu/coi-report-afghanistan-country-focus/42-persons-formerly-affiliated-foreign-forces",
+    "title": "Afghanistan Country Focus §4.2: Persons formerly affiliated with foreign forces",
+    "country": "Afghanistan",
+    "publisher": "European Union Agency for Asylum",
+    "tier": "gov_io",
+    "series": "euaa",
+    "keywords": "foreign (forces|militar)|international military|interpret|collaborat|local(ly)? employ|western forces|british forces|data (breach|leak)"
+  },
+  {
+    "url": "https://www.euaa.europa.eu/sites/default/files/publications/2026-06/2026_Country_Guidance_Afghanistan.pdf",
+    "title": "Country Guidance: Afghanistan (June 2026)",
+    "country": "Afghanistan",
+    "publisher": "European Union Agency for Asylum",
+    "tier": "gov_io",
+    "series": "euaa",
+    "keywords": "return|refoulement|international protection|asylum.seek|eligibility|relocation|foreign forces|interpret|taliban",
+    "aliases": [
+      "https://www.euaa.europa.eu/country-guidance-afghanistan-2026",
+      "https://www.euaa.europa.eu/publications/country-guidance-afghanistan-7",
+      "https://euaa.europa.eu/sites/default/files/publications/2026-06/2026_Country_Guidance_Afghanistan.pdf"
+    ]
+  },
+  {
+    "url": "https://fln.dk/media/jv1nh4pb/iran1030.pdf",
+    "title": "DFAT Country Information Report: Iran (24 July 2023)",
+    "country": "Iran",
+    "publisher": "Australian Department of Foreign Affairs and Trade",
+    "tier": "gov_io",
+    "series": "dfat",
+    "keywords": "christian|convert|religio|politic|protest|return|minority",
+    "publicCopy": true,
+    "aliases": [
+      "https://www.dfat.gov.au/sites/default/files/country-information-report-iran.pdf"
+    ]
+  },
+  {
+    "url": "https://unama.unmissions.org/sites/default/files/unama_hrs_-_human_rights_risks_and_returns_-_3_august_25_final.pdf",
+    "title": "No safe haven: Human rights risks faced by persons involuntarily returned to Afghanistan",
+    "country": "Afghanistan",
+    "publisher": "UNAMA",
+    "tier": "gov_io",
+    "keywords": "return|refoulement|deport|repatriat"
+  },
+  {
+    "url": "https://www.nyidanmark.dk/-/media/Files/US/Landerapporter/Eritrea_rapport_27012020.pdf",
+    "title": "Eritrea: National Service, Exit and Entry (January 2020)",
+    "country": "Eritrea",
+    "publisher": "Danish Immigration Service",
+    "tier": "gov_io",
+    "keywords": "national service|military service|conscri|draft|desert|illegal exit|return"
+  },
+  {
+    "url": "https://www.judiciary.uk/wp-content/uploads/2025/07/MOD-Judgment-No-4-final.pdf",
+    "title": "Ministry of Defence v Global Media [2025] EWHC 1806 (Admin)",
+    "country": "Afghanistan",
+    "publisher": "High Court of Justice (England and Wales)",
+    "tier": "gov_io",
+    "keywords": "(mod|ministry of defence|uk|british|arap|afghan).{0,45}(data|leak)|data (breach|leak)|super.injunction",
+    "aliases": [
+      "https://www.bailii.org/ew/cases/EWHC/Admin/2025/1806.html",
+      "https://www.judiciary.uk/judgments/ministry-of-defence-v-global-media-and-entertainment-limited-and-others/"
+    ]
+  },
+  {
+    "url": "https://www.independent.co.uk/news/world/middle-east/taliban-afghans-foreign-forces-safety-b1861781.html",
+    "title": "Taliban says Afghans who worked with foreign forces will remain safe but few believe them",
+    "country": "Afghanistan",
+    "publisher": "The Independent",
+    "tier": "news_international",
+    "year": 2021,
+    "keywords": "foreign (forces|militar)|international military|interpret|collaborat|local(ly)? employ|western forces|british forces|data (breach|leak)",
+    "historical": true
+  }
+]

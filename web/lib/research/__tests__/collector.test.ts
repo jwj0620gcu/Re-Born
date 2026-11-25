@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { researchCollector } from "../collector";
 import { sha256 } from "../fetchDoc";
+import { verifiedSource } from "../verifiedSources";
 
 const endpoint = "https://collector.example/api/collect";
 const direct = "https://www.unhcr.org/uk/sites/uk/files/legacy-pdf/3f28d5cd4.pdf";
@@ -306,4 +307,18 @@ it.each([
     expect(result).toMatchObject({ ok: false, reason: "게재본의 원본 주소가 일치하지 않아요" });
     expect(request).toHaveBeenCalledTimes(1);
   }
+});
+
+it("등록된 대체 PDF 응답이 확인한 게재본과 다르면 근거로 넘기지 않는다", async () => {
+  const report = "https://2021-2025.state.gov/reports/2022-country-reports-on-human-rights-practices/nigeria/";
+  const source = verifiedSource(report)!;
+  const copy = source.copy!;
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ reason: "robots_http_200" }, { status: 422 }))
+    .mockResolvedValueOnce(pdf(copy.url));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  expect(await collect(report, true)).toMatchObject({ ok: false, reason: expect.stringContaining("등록된 게재본의 SHA-256 불일치") });
+  expect(request.mock.calls.map(([, opts]) => opts?.body))
+    .toEqual([JSON.stringify({ url: source.url }), JSON.stringify({ url: copy.url })]);
 });

@@ -5,6 +5,7 @@ import { isBlocked } from "./sources";
 import { ecoiOriginalLink, repositoryPage } from "./repositoryPage";
 import { ecoiRecord, samePublishedAddress } from "./publicMirror";
 import { scopedOfficialCopyFor } from "./officialCopies";
+import { verifiedSource } from "./verifiedSources";
 
 const allowed = new Set([...policy.automatic, ...policy.robotsRequired]);
 const copies = new Map(Object.entries(policy.publicCopies));
@@ -35,6 +36,15 @@ function canCheckPublicHost(url: URL) {
 }
 
 function collectionRoute(url: string, verified: boolean) {
+  const source = hostname(url) ? verifiedSource(url) : undefined;
+  if (source) {
+    const urls = [source.url, ...(source.copy ? [source.copy.url] : [])];
+    return {
+      target: source.url,
+      targets: urls.filter((address) => canCheckPublicHost(new URL(address)) && !isBlocked(address)),
+      registeredSource: source,
+    };
+  }
   let clean = stripQuery(url);
   const canonical = canonicalHosts.get(hostname(clean) ?? "");
   if (canonical) {
@@ -59,7 +69,7 @@ function collectionRoute(url: string, verified: boolean) {
   if (registered || (candidate && (verified || repositoryDocument || officialReport) && canCheckPublicHost(candidate) && !isBlocked(clean))) targets.push(target);
   if (copy && hostname(copy) && canCheckPublicHost(new URL(copy))) targets.push(copy);
   if (scopedCopy && host === "www.refworld.org") targets.reverse();
-  return { target, targets, scopedCopy };
+  return { target, targets, scopedCopy, registeredSource: undefined };
 }
 
 /** 현재 수집 정책에 원문 또는 등록된 대체본 경로가 있는지 확인한다. */
@@ -111,11 +121,11 @@ export function researchCollector(
 ): (url: string, verified: boolean, originalUrl?: string) => Promise<FetchResult> {
   const local = !endpoint && !token;
   const waiting = new Map<string, Promise<FetchResult>>();
-  const requestDocument = (url: string) => {
+  const requestDocument = (url: string, respectRobots = false) => {
     const host = new URL(url).hostname.replace(/^www\./, "");
     const request = Promise.resolve(waiting.get(host)).then(() => signal?.aborted
       ? { ok: false as const, url, reason: "조사가 중단됐어요" }
-      : endpoint && token ? collectRemote(endpoint, token, url, signal) : fetchDocument(url, { verified: false }));
+      : endpoint && token ? collectRemote(endpoint, token, url, signal) : fetchDocument(url, { verified: false, respectRobots, signal }));
     waiting.set(host, request);
     return request.finally(() => {
       if (waiting.get(host) === request) waiting.delete(host);
@@ -123,9 +133,9 @@ export function researchCollector(
   };
   const archives = new Map<string, Promise<FetchResult>>();
   return async (url, verified, originalUrl) => {
-    if (local && !originalUrl) return fetchDocument(url, { verified });
+    if (local && !originalUrl && !verifiedSource(url)) return fetchDocument(url, { verified, signal });
     if (originalUrl && ecoiRecord(url) !== url) return { ok: false, url, reason: "게재본 기록 주소를 확인하지 못했어요" };
-    const { target, targets, scopedCopy } = collectionRoute(url, verified);
+    const { target, targets, scopedCopy, registeredSource } = collectionRoute(url, verified);
     if (!targets.length) {
       return { ok: false, url, reason: "자동 수집 대상 외 출처 · 원문 수동 확인" };
     }
@@ -136,11 +146,20 @@ export function researchCollector(
       const isScopedCopy = scopedCopy?.url === candidate;
       let request = isScopedCopy ? archives.get(candidate) : undefined;
       if (!request) {
-        request = requestDocument(candidate);
+        request = requestDocument(candidate, Boolean(registeredSource));
         if (isScopedCopy) archives.set(candidate, request);
       }
       const next = await request;
       if (next.ok) {
+        const copy = registeredSource?.copy;
+        if (copy && candidate === copy.url && next.sha256 !== copy.sha256) {
+          failures.push("등록된 게재본의 SHA-256 불일치");
+          continue;
+        }
+        if (registeredSource && new URL(candidate).pathname.endsWith(".pdf") && next.kind !== "pdf") {
+          failures.push("등록된 PDF 주소가 PDF 원문을 반환하지 않음");
+          continue;
+        }
         const html = next.kind === "html" && repositoryDocumentPaths.has(host) ? new TextDecoder().decode(next.bytes) : undefined;
         if (originalUrl) {
           const publishedOriginal = html && ecoiRecord(next.finalUrl) === next.finalUrl
@@ -170,7 +189,7 @@ export function researchCollector(
           failures.push("문서 소개만 있고 인용할 원문이 없어요");
           continue;
         }
-        return { ...next, url, publicCopy: !!originalUrl || candidate !== target, scopedCopy: isScopedCopy ? scopedCopy : undefined };
+        return { ...next, url, publicCopy: !!originalUrl || registeredSource?.publicCopy || candidate !== target, scopedCopy: isScopedCopy ? scopedCopy : undefined };
       }
       failures.push(candidate === target ? next.reason : `공식 대체본: ${next.reason}`);
     }

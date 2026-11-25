@@ -203,7 +203,8 @@ it("전문 연례보고서 검색에서 확인된 다른 판을 해당 연도판
       issues: [{ issueId: "1", issueText: "x", englishIssue: "x", topic: "religion", caseTypes: ["religion"], queries: [] }],
     };
     const result = await discover({ apiKey: "mock", model: "mock", embeddingModel: "mock" }, plan);
-    expect(result.candidates.map(c => [c.url, c.targetCovers, c.verified])).toEqual([[right, 2018, true]]);
+    const uscirf = result.candidates.filter(c => c.seriesId === "uscirf");
+    expect(uscirf.map(c => [c.url, c.targetCovers, c.verified])).toEqual([[right, 2018, true]]);
   } finally {
     vi.unstubAllGlobals();
   }

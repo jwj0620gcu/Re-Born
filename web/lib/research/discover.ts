@@ -6,6 +6,7 @@
 import { canonUrl } from "./fetchDoc";
 import { structured, type LlmConfig } from "./openai";
 import type { ResearchPlan } from "./plan";
+import { VERIFIED_SOURCES, verifiedSource } from "./verifiedSources";
 import { handbookCopyForTitle, namedUnhcrGuidelines, relatedUnReportFor, scopedOfficialCopyFor } from "./officialCopies";
 import { ecoiIrbNumber, findIrbOriginals, type IrbOriginal } from "./irbOriginal";
 import {
@@ -173,6 +174,42 @@ export function planQueries(plan: ResearchPlan): Query[] {
   return [...byText.values()];
 }
 
+export function verifiedCandidates(plan: ResearchPlan): Candidate[] {
+  const country = plan.countryEn.trim().toLowerCase().replace(/^(islamic republic of |federal republic of |state of )/, "");
+  return VERIFIED_SOURCES.flatMap((source) => {
+    if (source.country && source.country.toLowerCase() !== country) return [];
+    const edition = plan.editions.find((e) => e.seriesId === source.series && e.edition === source.year);
+    const issueIds = plan.issues.filter((issue) => {
+      if (source.series === "usdos_hr") return Boolean(edition);
+      if (source.series === "usdos_irf") {
+        return Boolean(edition) && issue.caseTypes.some((type) => type === "religion" || type === "minority");
+      }
+      if (source.caseType) return issue.caseTypes.includes(source.caseType);
+      const issueText = `${issue.englishIssue} ${issue.topic}`;
+      if (source.historical && source.year !== undefined) {
+        const year = source.year;
+        const mentioned = periodYears(issueText);
+        const [first, last = first] = mentioned.length ? mentioned : periodYears(plan.period ?? null);
+        if (first === undefined
+          ? !plan.editions.some((e) => e.covers === year)
+          : year < first || year > last) return false;
+      }
+      return source.keywords && new RegExp(source.keywords, "i").test(issueText);
+    }).map((issue) => issue.issueId);
+    if (!issueIds.length) return [];
+    return [{
+      url: source.url,
+      title: source.title,
+      query: edition?.query ?? source.title,
+      issueIds,
+      seriesId: source.series ?? null,
+      targetCovers: edition?.covers ?? null,
+      verified: true,
+      priority: 0,
+    }];
+  });
+}
+
 export async function discover(
   cfg: LlmConfig,
   plan: ResearchPlan,
@@ -183,6 +220,8 @@ export async function discover(
   const BATCH = 4;
   const batches: Query[][] = [];
   for (let i = 0; i < queries.length; i += BATCH) batches.push(queries.slice(i, i + BATCH));
+  const registered = verifiedCandidates(plan);
+  if (registered.length) onBatch?.(registered, 0, batches.length);
   let done = 0;
   let failedBatches = 0;
   // 묶음을 거의 한꺼번에 돌린다: 웹 검색 한 번이 10~60초로 들쭉날쭉해 순차로 돌리면 시간 상한에 걸린다
@@ -199,7 +238,7 @@ export async function discover(
       return [];
     }
   });
-  const candidates = mergeCandidates(results.flat());
+  const candidates = mergeCandidates([...registered, ...results.flat()]);
   const originals = await findIrbOriginals(cfg, candidates, deadline);
   for (const candidate of candidates) {
     const number = ecoiIrbNumber(candidate);
@@ -226,7 +265,11 @@ export function mergeCandidates(list: readonly Candidate[]): Candidate[] {
     return copy ? [copy.id] : [];
   }));
   const map = new Map<string, Candidate>();
-  for (const c of list) {
+  for (const candidate of list) {
+    const source = verifiedSource(candidate.url);
+    const c = source
+      ? { ...candidate, url: source.url, title: source.title, seriesId: source.series ?? null, verified: true }
+      : candidate;
     if (isBlocked(c.url)) continue;
     let u: URL;
     try {
@@ -324,6 +367,7 @@ export function prioritize(c: Candidate, ctx: PriorityContext): number {
   const bestTermMatch = Math.max(0, ...c.issueIds.map(id => matchedIssueTerms(c, id, ctx)));
   p += Math.min(30, bestTermMatch * 6);
   if (!c.verified) p -= 20;
+  if (verifiedSource(c.url)) p += 12;
   p += Math.min(10, (c.issueIds.length - 1) * 5);
   return p;
 }
@@ -388,7 +432,8 @@ export function chooseForCollection(
     if (!k) continue;
     const prev = bestByEdition.get(k);
     const countryEdition = (x: Candidate) => hasCountry(x.url) || hasCountry(x.title);
-    if (!prev || (collectable(prev) === collectable(c) && !countryEdition(prev) && countryEdition(c))) bestByEdition.set(k, c);
+    if (!prev || (collectable(prev) === collectable(c) && countryEdition(c) &&
+      (!countryEdition(prev) || (verifiedSource(c.url) && !verifiedSource(prev.url))))) bestByEdition.set(k, c);
   }
   const pool = scored.filter((c) => {
     const k = editionKey(c);
