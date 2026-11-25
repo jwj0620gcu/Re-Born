@@ -179,7 +179,7 @@ export default function DeidStep({
       current="deid"
       title={
         <>
-          전송 전에 <strong>가릴 내용</strong>을 확인해 주세요
+          서버 전송 전에 <strong>가릴 내용</strong>을 확인해 주세요
         </>
       }
       onBack={onBack}
@@ -195,7 +195,9 @@ export default function DeidStep({
           {/* 안내는 상자 없이 본문 글씨로 — 꼭 봐야 할 말만 진하게 */}
           {ocrScan && (
             <p role="note" className="px-1 text-[0.85rem] leading-relaxed text-gray-500 [word-break:keep-all]">
-              <span className="font-semibold text-gray-800">스캔 문서는 글자를 잘못 읽을 수 있어요.</span> 안 가려진 개인정보가 보이면 끌어서 가려 주세요.
+              <span className="font-semibold text-gray-800">스캔 문서는 글자를 잘못 읽을 수 있어요.</span>
+              <br />
+              더 가리고 싶은 내용은 아래에 입력하거나 문서에서 끌어서 가려 주세요.
             </p>
           )}
           {plainScan && (
