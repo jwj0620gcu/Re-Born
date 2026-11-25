@@ -5,6 +5,7 @@
  *   npm run seed:corpus -- --country Iran --dry-run  # 받아서 문단 수만 확인(임베딩·저장 없음)
  *   npm run seed:corpus -- --list                    # CPIN이 있는 국가 이름
  *   npm run seed:corpus -- --source usdos --country Iran --years 2016-2024  # 미 국무부 인권·종교자유보고서
+ *   npm run seed:corpus -- --source usdos --country "Myanmar (Burma)" --slug burma --years 2016-2024  # 주소의 국가 이름이 다를 때
  *
  * 국가 이름은 조사가 쓰는 영문 국가명과 같아야 창고 검색에 걸린다.
  * 환경변수(.env.local): OPENAI_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SECRET_KEY
@@ -33,6 +34,7 @@ function parseArgs(argv: readonly string[]) {
     source: value("--source") ?? "cpin",
     years,
     country: value("--country")?.trim() ?? "",
+    slug: value("--slug")?.trim(),
     limit: Number.isInteger(limit) && limit > 0 ? limit : Infinity,
     dryRun: argv.includes("--dry-run"),
     list: argv.includes("--list"),
@@ -55,7 +57,7 @@ async function main() {
   if (args.source !== "cpin" && args.source !== "usdos") throw new Error("--source는 cpin 또는 usdos");
   const usdos = args.source === "usdos";
   if (usdos && args.years.length === 0) throw new Error("--years 2016-2024처럼 연도 범위가 필요해요 (2016년 판부터)");
-  const items = (usdos ? usdosDocuments(args.country, args.years) : await cpinDocuments(args.country)).slice(0, args.limit);
+  const items = (usdos ? usdosDocuments(args.country, args.years, args.slug) : await cpinDocuments(args.country)).slice(0, args.limit);
   if (items.length === 0) throw new Error(`${args.country}: gov.uk 목록에 CPIN이 없어요 (--list로 국가 이름 확인)`);
   console.log(`${args.country}: ${usdos ? "미 국무부 보고서" : "CPIN"} ${items.length}건${args.dryRun ? " (시험 실행)" : ""}`);
 

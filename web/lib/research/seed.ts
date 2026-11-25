@@ -80,8 +80,9 @@ const USDOS_REPORTS = [
  * 미 국무부 인권보고서·종교자유보고서의 국가별 쪽 주소를 연도마다 만든다. 주소는 규칙으로 만든 것이라
  * 그 판이 없을 수 있다 — 받은 쪽에 보고서 이름과 연도가 없으면 넣지 않는다(mustContain).
  */
-export function usdosDocuments(country: string, years: readonly number[]): SeedItem[] {
-  const slug = country.trim().toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
+export function usdosDocuments(country: string, years: readonly number[], pathName = country): SeedItem[] {
+  // state.gov 주소의 국가 이름이 조사가 쓰는 국가명과 다르면 pathName으로 따로 준다(예: Myanmar → burma)
+  const slug = pathName.trim().toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
   if (!slug) return [];
   return years.flatMap((year) => USDOS_REPORTS.map((report) => ({
     url: `https://www.state.gov/reports/${year}-${report.path}/${slug}/`,

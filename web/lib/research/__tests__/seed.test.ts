@@ -57,6 +57,12 @@ describe("미 국무부 보고서 주소", () => {
     expect(items[3]).toMatchObject({ seriesId: "usdos_irf", mustContain: "2020 Report on International Religious Freedom" });
   });
 
+  it("주소의 국가 이름을 따로 줄 수 있다", () => {
+    const [item] = usdosDocuments("Myanmar (Burma)", [2021], "burma");
+    expect(item.url).toBe("https://www.state.gov/reports/2021-country-reports-on-human-rights-practices/burma/");
+    expect(item.title).toBe("2021 Country Reports on Human Rights Practices: Myanmar (Burma)");
+  });
+
   it("국가 이름이 비면 만들지 않는다", () => {
     expect(usdosDocuments(" ", [2020])).toEqual([]);
   });
