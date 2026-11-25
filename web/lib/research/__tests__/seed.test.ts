@@ -51,7 +51,10 @@ describe("미 국무부 보고서 주소", () => {
     expect(items[0]).toEqual({
       url: "https://www.state.gov/reports/2019-country-reports-on-human-rights-practices/sri-lanka/",
       title: "2019 Country Reports on Human Rights Practices: Sri Lanka",
-      alternates: ["https://2021-2025.state.gov/reports/2019-country-reports-on-human-rights-practices/sri-lanka/"],
+      alternates: [
+        "https://2021-2025.state.gov/reports/2019-country-reports-on-human-rights-practices/sri-lanka/",
+        "https://2017-2021.state.gov/reports/2019-country-reports-on-human-rights-practices/sri-lanka/",
+      ],
       seriesId: "usdos_hr",
       mustContain: "2019 Country Reports on Human Rights Practices",
     });

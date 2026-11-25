@@ -89,7 +89,7 @@ export function usdosDocuments(country: string, years: readonly number[], pathNa
   // 일부 판은 www에서 내려가고 이전 행정부 보관 주소에만 남아 있다
   return years.flatMap((year) => USDOS_REPORTS.map((report) => ({
     url: `https://www.state.gov/reports/${year}-${report.path}/${slug}/`,
-    alternates: [`https://2021-2025.state.gov/reports/${year}-${report.path}/${slug}/`],
+    alternates: ["2021-2025", "2017-2021"].map((host) => `https://${host}.state.gov/reports/${year}-${report.path}/${slug}/`),
     title: `${year} ${report.name}: ${country.trim()}`,
     seriesId: report.seriesId,
     mustContain: `${year} ${report.name}`,
