@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
+import { STEP_BTN } from "@/components/ui/outlineButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import ThinkingDots from "@/components/interview/ThinkingDots";
@@ -448,9 +449,23 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
       backPosition="footer"
       footer={
         // 덧붙인 말을 AI가 정리하는 동안에는 숨긴다 — 정정이 반영되기 전에 넘어가지 않게
-        finished && !pending ? (
-          <ArrowButton direction="next" label="인터뷰 마치고 쟁점 정리" onClick={() => onFinish(qa, facts)} />
-        ) : undefined
+        finished ? (
+          pending ? undefined : (
+            <ArrowButton direction="next" label="인터뷰 마치고 쟁점 정리" onClick={() => onFinish(qa, facts)} />
+          )
+        ) : (
+          // 인터뷰를 다 하지 않고 넘어간다 — 지금까지 답한 내용만으로 확정 화면을 만든다(거기서 직접 고칠 수 있다).
+          // "다음 단계"와 같은 자리·같은 폭, 보조 버튼 모양
+          <button
+            type="button"
+            onClick={() => onFinish(qa, facts)}
+            title="남은 질문을 건너뛰고 지금까지 답한 내용으로 정리해요"
+            className={`${STEP_BTN} w-[152px] flex-none`}
+          >
+            건너뛰기
+            <span aria-hidden="true">→</span>
+          </button>
+        )
       }
       // 입력창은 화면 아래에 고정 — 대화가 길어져도 움직이지 않는다.
       // 질문을 다 마친 뒤에도 추가 내용을 적을 수 있고, 다 됐으면 바로 아래 줄의 "다음 단계".
