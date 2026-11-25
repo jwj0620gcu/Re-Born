@@ -4,9 +4,12 @@
  * 조사 없이 핵심 기관의 공개 COI 문서를 받아 창고에 넣는다. 문서 목록은 기관의 공개 목록에서 가져오고(AI·웹 검색 없음),
  * 문단 추출과 검색 대상 문단은 조사와 같은 코드를 쓴다. 외부 AI 호출은 문단 임베딩뿐이다.
  */
+import { setTimeout as delay } from "node:timers/promises";
+import { DomUtils, parseDocument } from "htmlparser2";
+import robotsParser from "robots-parser";
 import { archiveParagraphs, storedParagraphs, type StoreConfig } from "./corpus";
 import { extractParagraphs, looksLikeErrorPage, PdfTooLongError } from "./extract";
-import { docIdFor, type FetchResult } from "./fetchDoc";
+import { docIdFor, readCapped, type FetchResult } from "./fetchDoc";
 import type { LlmConfig } from "./openai";
 import { rankableParagraphs } from "./select";
 import { publisherForUrl, seriesForUrl } from "./sources";
@@ -71,6 +74,128 @@ export async function cpinDocuments(country: string, getJson: JsonFetcher = fetc
     const pdf = file.content_type === "application/pdf" && URL.canParse(url) && new URL(url).hostname === GOV_UK_FILES;
     return pdf && title ? [{ url, title, seriesId: "uk_cpin" }] : [];
   });
+}
+
+const IRB_RIR_URL = "https://www.irb-cisr.gc.ca/en/country-information/rir/Pages/index.aspx";
+const IRB_ROBOTS_URL = new URL("/robots.txt", IRB_RIR_URL).href;
+const IRB_USER_AGENT = "ReBorn-COI/1.0";
+type IrbRequest = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** 목록과 문서가 같은 robots 규칙과 요청 간격을 사용한다. */
+export function irbRequest(doFetch: IrbRequest = fetch, wait: (ms: number) => Promise<void> = delay): IrbRequest {
+  let rulesPromise: Promise<ReturnType<typeof robotsParser>> | undefined;
+  let previous = Promise.resolve();
+  async function readRules() {
+    const res = await doFetch(IRB_ROBOTS_URL, {
+      redirect: "error", headers: { "User-Agent": IRB_USER_AGENT }, signal: AbortSignal.timeout(30_000),
+    });
+    if (res.status === 404 || res.status === 410) return robotsParser(IRB_ROBOTS_URL, "");
+    if (!res.ok) throw new Error(`irb_robots_http_${res.status}`);
+    const bytes = await readCapped(res, 512_000);
+    const text = bytes && new TextDecoder().decode(bytes);
+    if (!/^text\/plain(?:;|$)/i.test(res.headers.get("content-type") ?? "") || text === null || /^\s*</.test(text)) {
+      throw new Error("irb_robots_invalid");
+    }
+    return robotsParser(IRB_ROBOTS_URL, text);
+  }
+  return (url, init) => {
+    const request = previous.then(async () => {
+      if (!url.startsWith(IRB_RIR_URL) || !/^(?:\?doc=\d+)?$/.test(url.slice(IRB_RIR_URL.length))) {
+        throw new Error("irb_unexpected_url");
+      }
+      const rules = await (rulesPromise ??= readRules());
+      if (rules.isAllowed(url, IRB_USER_AGENT) !== true) throw new Error("irb_robots_denied");
+      await wait(Math.max(2, rules.getCrawlDelay(IRB_USER_AGENT) ?? 0) * 1000);
+      const headers = new Headers(init?.headers);
+      headers.set("User-Agent", IRB_USER_AGENT);
+      return doFetch(url, { ...init, headers, redirect: "error", signal: init?.signal ?? AbortSignal.timeout(30_000) });
+    });
+    previous = request.then(() => undefined, () => undefined);
+    return request;
+  };
+}
+
+/** 현재 IRB 폼이 제공하는 연도 범위 안에서 국가별 영문 RIR을 열거한다. */
+export async function irbDocuments(country: string, request: IrbRequest = irbRequest()): Promise<SeedItem[]> {
+  async function getPage(body?: URLSearchParams) {
+    const response = await request(IRB_RIR_URL, body ? { method: "POST", body } : undefined);
+    if (!response.ok) throw new Error(`irb_list_http_${response.status}`);
+    const bytes = await readCapped(response, 5_000_000);
+    if (!bytes) throw new Error("irb_list_too_large");
+    return parseDocument(new TextDecoder().decode(bytes));
+  }
+
+  let page = await getPage();
+  const formOf = () => DomUtils.findOne((el) => el.name === "form" && el.attribs.id === "aspnetForm", page.children, true);
+  const form = formOf();
+  const selects = form ? DomUtils.findAll((el) => el.name === "select" && !!el.attribs.name, form.children) : [];
+  const countries = selects.find((el) => el.attribs.title === "select country");
+  const submit = form && DomUtils.findOne((el) => el.name === "input" && el.attribs.name?.endsWith("$btnSubmit"), form.children, true);
+  if (!countries || !submit) throw new Error("irb_list_form_missing");
+
+  const options = (select: typeof countries) => DomUtils.findAll((el) => el.name === "option", select.children);
+  const label = (el: typeof countries) => DomUtils.textContent(el).replace(/\s+/g, " ").trim();
+  const wanted = country.trim().toLowerCase();
+  const selected = options(countries).find((el) => label(el).toLowerCase() === wanted);
+  if (!selected?.attribs.value) return [];
+
+  const filters = new URLSearchParams();
+  for (const select of selects) {
+    const choices = options(select);
+    const preferred = select === countries ? selected
+      : select.attribs.name.endsWith("$ddlResultsperpage") ? choices.find((el) => el.attribs.value === "100")
+      : undefined;
+    const option = preferred ?? choices.find((el) => Object.hasOwn(el.attribs, "selected")) ?? choices[0];
+    if (option) filters.set(select.attribs.name, option.attribs.value ?? label(option));
+  }
+
+  const items = new Map<string, SeedItem>();
+  let target: string | undefined;
+  for (;;) {
+    const currentForm = formOf();
+    if (!currentForm) throw new Error("irb_list_form_missing");
+    const body = new URLSearchParams(filters);
+    for (const el of DomUtils.findAll((el) => el.name === "input" && el.attribs.type === "hidden", currentForm.children)) {
+      if (el.attribs.name) body.set(el.attribs.name, el.attribs.value ?? "");
+    }
+    if (!body.has("__VIEWSTATE")) throw new Error("irb_list_viewstate_missing");
+    if (target) {
+      body.set("__EVENTTARGET", target);
+      body.set("__EVENTARGUMENT", "");
+    } else {
+      body.set(submit.attribs.name, submit.attribs.value ?? "Submit");
+    }
+    page = await getPage(body);
+
+    const results = DomUtils.findOne((el) => el.attribs.id === "resultsdiv", page.children, true);
+    if (!results) throw new Error("irb_list_results_missing");
+    const resultText = label(results);
+    if (/\b(?:no documents found|0 documents found|no results found)\b/i.test(resultText)) return [];
+    const range = resultText.match(/Displaying (\d+)\s*[-–]\s*(\d+) of (\d+) documents? found/i);
+    if (!range) throw new Error("irb_list_result_count_missing");
+    const [, start, end, total] = range.map(Number);
+    if (start !== items.size + 1 || end < start || end > total) throw new Error("irb_list_pagination_invalid");
+
+    for (const row of DomUtils.findAll((el) => el.name === "p", results.children)) {
+      const anchor = DomUtils.findOne((el) => el.name === "a" && !!el.attribs.href, row.children, true);
+      if (!anchor || !URL.canParse(anchor.attribs.href, IRB_RIR_URL)) continue;
+      const link = new URL(anchor.attribs.href, IRB_RIR_URL);
+      if (link.origin + link.pathname !== IRB_RIR_URL) continue;
+      const ids = link.searchParams.getAll("doc");
+      if (ids.length !== 1 || !/^\d+$/.test(ids[0])) continue;
+      const heading = DomUtils.findOne((el) => el.name === "span", row.children, true);
+      const title = heading && label(heading);
+      const code = label(anchor);
+      if (!title || !code) throw new Error("irb_list_document_metadata_missing");
+      const url = `${IRB_RIR_URL}?doc=${ids[0]}`;
+      items.set(url, { url, title, seriesId: "irb_rir", mustContain: code });
+    }
+    if (items.size !== end) throw new Error("irb_list_result_count_mismatch");
+    if (end === total) return [...items.values()];
+    const next = DomUtils.findOne((el) => el.name === "a" && /^Next\s*>/i.test(label(el)), results.children, true);
+    target = next?.attribs.href?.match(/WebForm_PostBackOptions\(["']([^"']+)["']/)?.[1];
+    if (!target) throw new Error("irb_list_next_page_missing");
+  }
 }
 
 const USDOS_REPORTS = [

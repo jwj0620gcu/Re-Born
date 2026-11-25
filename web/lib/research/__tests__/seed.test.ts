@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { cpinCountries, cpinDocuments, seedDocument, usdosDocuments, type SeedDeps, type SeedItem } from "../seed";
-import type { FetchResult } from "../fetchDoc";
+import { cpinCountries, cpinDocuments, irbDocuments, irbRequest, seedDocument, usdosDocuments, type SeedDeps, type SeedItem } from "../seed";
+import { fetchDocument, type FetchResult } from "../fetchDoc";
 
 const collection = {
   links: {
@@ -41,6 +41,82 @@ describe("CPIN 목록", () => {
 
   it("목록에 없는 국가는 빈 목록", async () => {
     expect(await cpinDocuments("Atlantis", getJson)).toEqual([]);
+  });
+});
+
+describe("캐나다 IRB RIR", () => {
+  const base = "https://www.irb-cisr.gc.ca/en/country-information/rir/Pages/index.aspx";
+  const robots = "https://www.irb-cisr.gc.ca/robots.txt";
+  const form = (viewstate: string, results = "") => `
+    <form id="aspnetForm">
+      <input type="hidden" name="__VIEWSTATE" value="${viewstate}">
+      <input type="hidden" name="__EVENTVALIDATION" value="valid">
+      <select name="rir$ListBox1" title="select country"><option value="1">Ghana</option><option value="110">Iran</option></select>
+      <select name="rir$ddlLanguage"><option value="1" selected>English</option></select>
+      <select name="rir$ddlResultsperpage"><option value="20" selected>20</option><option value="100">100</option></select>
+      <input type="submit" name="rir$btnSubmit" value="Submit">
+      ${results}
+    </form>`;
+  const results = (index: number, rows: string) => `
+    <div id="resultsdiv"><p>Displaying <strong>${index} - ${index}</strong> of 2 documents found.</p>${rows}</div>`;
+
+  it("국가 필터와 새 페이지의 폼 상태를 보내고, 제목과 공식 문서 주소를 얻는다", async () => {
+    const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(form("start")))
+      .mockResolvedValueOnce(new Response(form("next", results(1, `
+        <p><a href="index.aspx?doc=123&amp;pls=1">IRN201001.E</a><br><span>Returnees &amp; <em>documents</em></span></p>
+        <p><a href="https://example.test/en/country-information/rir/Pages/index.aspx?doc=999">other host</a></p>
+        <a href='javascript:WebForm_DoPostBackWithOptions(new WebForm_PostBackOptions("rir$Next", "", true))'>Next&gt;</a>`))))
+      .mockResolvedValueOnce(new Response(form("end", results(2, `
+        <p><a href="index.aspx?doc=234">IRN201002.E</a><br><span>Military service</span></p>`))));
+
+    expect(await irbDocuments(" iran ", request)).toEqual([
+      { url: `${base}?doc=123`, title: "Returnees & documents", seriesId: "irb_rir", mustContain: "IRN201001.E" },
+      { url: `${base}?doc=234`, title: "Military service", seriesId: "irb_rir", mustContain: "IRN201002.E" },
+    ]);
+    expect(request.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([
+      [base, "GET"], [base, "POST"], [base, "POST"],
+    ]);
+    expect(Object.fromEntries(request.mock.calls[1][1]?.body as URLSearchParams)).toMatchObject({
+      __VIEWSTATE: "start", __EVENTVALIDATION: "valid", "rir$ListBox1": "110", "rir$ddlLanguage": "1",
+      "rir$ddlResultsperpage": "100", "rir$btnSubmit": "Submit",
+    });
+    const next = request.mock.calls[2][1]?.body as URLSearchParams;
+    expect(Object.fromEntries(next)).toMatchObject({ __VIEWSTATE: "next", __EVENTTARGET: "rir$Next", "rir$ListBox1": "110" });
+    expect(next.has("rir$btnSubmit")).toBe(false);
+  });
+
+  it("목록에 없는 국가는 제출하지 않는다", async () => {
+    const request = vi.fn(async () => new Response(form("start")));
+    expect(await irbDocuments("Atlantis", request)).toEqual([]);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("목록과 원문 요청 사이에 robots 간격을 적용하고 문서 쿼리를 보존한다", async () => {
+    const events: string[] = [];
+    const request = irbRequest(async (url) => {
+      events.push(url);
+      return url === robots
+        ? new Response("User-agent: *\nCrawl-delay: 7")
+        : new Response("<html>RIR</html>", { headers: { "content-type": "text/html" } });
+    }, async (ms) => { events.push(`wait ${ms}`); });
+    await request(base);
+    const url = `${base}?doc=123`;
+    const fetched = await fetchDocument(url, {
+      verified: true,
+      resolve: async () => ["8.8.8.8"],
+      fetchImpl: (address, init) => request(String(address), init),
+    });
+    expect(fetched).toMatchObject({ ok: true, finalUrl: url });
+    expect(events).toEqual([robots, "wait 7000", base, "wait 7000", url]);
+  });
+
+  it("robots가 막은 문서 경로에는 요청하지 않는다", async () => {
+    const doFetch = vi.fn(async () => new Response("User-agent: *\nDisallow: /en/"));
+    const wait = vi.fn(async () => undefined);
+    await expect(irbRequest(doFetch, wait)(base)).rejects.toThrow("irb_robots_denied");
+    expect(doFetch).toHaveBeenCalledTimes(1);
+    expect(wait).not.toHaveBeenCalled();
   });
 });
 
