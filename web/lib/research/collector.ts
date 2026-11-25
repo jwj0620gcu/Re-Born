@@ -2,7 +2,8 @@ import policy from "../../collector/policy.json";
 import { detectKind, fetchDocument, readCapped, sha256, stripQuery, urlProblem, type FetchResult } from "./fetchDoc";
 import { CHALLENGE } from "./extract";
 import { isBlocked } from "./sources";
-import { repositoryPage } from "./repositoryPage";
+import { ecoiOriginalLink, repositoryPage } from "./repositoryPage";
+import { ecoiRecord, samePublishedAddress } from "./publicMirror";
 import { scopedOfficialCopyFor } from "./officialCopies";
 
 const allowed = new Set([...policy.automatic, ...policy.robotsRequired]);
@@ -104,43 +105,59 @@ export function researchCollector(
   signal?: AbortSignal,
   endpoint = process.env.COI_SCRAPLING_URL,
   token = process.env.COI_SCRAPLING_TOKEN,
-): (url: string, verified: boolean) => Promise<FetchResult> {
-  if (!endpoint && !token) return (url, verified) => fetchDocument(url, { verified });
+): (url: string, verified: boolean, originalUrl?: string) => Promise<FetchResult> {
+  const local = !endpoint && !token;
   const waiting = new Map<string, Promise<FetchResult>>();
-  const requestDocument = (url: string, endpoint: string, token: string) => {
+  const requestDocument = (url: string) => {
     const host = new URL(url).hostname.replace(/^www\./, "");
     const request = Promise.resolve(waiting.get(host)).then(() => signal?.aborted
       ? { ok: false as const, url, reason: "조사가 중단됐어요" }
-      : collectRemote(endpoint, token, url, signal));
+      : endpoint && token ? collectRemote(endpoint, token, url, signal) : fetchDocument(url, { verified: false }));
     waiting.set(host, request);
     return request.finally(() => {
       if (waiting.get(host) === request) waiting.delete(host);
     });
   };
   const archives = new Map<string, Promise<FetchResult>>();
-  return async (url, verified) => {
+  return async (url, verified, originalUrl) => {
+    if (local && !originalUrl) return fetchDocument(url, { verified });
+    if (originalUrl && ecoiRecord(url) !== url) return { ok: false, url, reason: "게재본 기록 주소를 확인하지 못했어요" };
     const { target, targets, scopedCopy } = collectionRoute(url, verified);
     if (!targets.length) {
       return { ok: false, url, reason: "자동 수집 대상 외 출처 · 원문 수동 확인" };
     }
-    if (!endpoint || !token || !hostname(endpoint)) return { ok: false, url, reason: "Scrapling 설정 오류" };
+    if (!local && (!endpoint || !token || !hostname(endpoint))) return { ok: false, url, reason: "Scrapling 설정 오류" };
     const failures: string[] = [];
     for (const candidate of targets) {
       const host = new URL(candidate).hostname;
       const isScopedCopy = scopedCopy?.url === candidate;
       let request = isScopedCopy ? archives.get(candidate) : undefined;
       if (!request) {
-        request = requestDocument(candidate, endpoint, token);
+        request = requestDocument(candidate);
         if (isScopedCopy) archives.set(candidate, request);
       }
       const next = await request;
       if (next.ok) {
-        const page = next.kind === "html" && repositoryDocumentPaths.has(host)
-          ? repositoryPage(next.finalUrl, new TextDecoder().decode(next.bytes))
-          : undefined;
+        const html = next.kind === "html" && repositoryDocumentPaths.has(host) ? new TextDecoder().decode(next.bytes) : undefined;
+        if (originalUrl) {
+          const publishedOriginal = html && ecoiRecord(next.finalUrl) === next.finalUrl
+            ? ecoiOriginalLink(html, next.finalUrl) : undefined;
+          if (!publishedOriginal || !samePublishedAddress(originalUrl, publishedOriginal)) {
+            failures.push("게재본의 원본 주소가 일치하지 않아요");
+            continue;
+          }
+        }
+        const page = html ? repositoryPage(next.finalUrl, html) : undefined;
+        if (originalUrl && !page?.body && !page?.attachment) {
+          failures.push("게재본에 인용할 원문이 없어요");
+          continue;
+        }
         if (page?.attachment) {
-          const attachment = await requestDocument(page.attachment, endpoint, token);
-          if (attachment.ok && attachment.kind === "pdf") return { ...attachment, url, publicCopy: true };
+          const attachment = await requestDocument(page.attachment);
+          if (attachment.ok && attachment.kind === "pdf" &&
+            (!originalUrl || samePublishedAddress(page.attachment, attachment.finalUrl))) {
+            return { ...attachment, url, publicCopy: true };
+          }
           if (!page.body) {
             failures.push(attachment.ok ? "첨부 파일이 PDF로 열리지 않았어요" : `첨부 원문: ${attachment.reason}`);
             continue;
@@ -150,7 +167,7 @@ export function researchCollector(
           failures.push("문서 소개만 있고 인용할 원문이 없어요");
           continue;
         }
-        return { ...next, url, publicCopy: candidate !== target, scopedCopy: isScopedCopy ? scopedCopy : undefined };
+        return { ...next, url, publicCopy: !!originalUrl || candidate !== target, scopedCopy: isScopedCopy ? scopedCopy : undefined };
       }
       failures.push(candidate === target ? next.reason : `공식 대체본: ${next.reason}`);
     }

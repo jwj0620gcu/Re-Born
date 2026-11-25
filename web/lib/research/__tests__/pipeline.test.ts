@@ -78,6 +78,37 @@ function makeDeps(log: string[]): PipelineDeps {
 }
 
 describe("파이프라인 통합 (모의 LLM·웹, 실제 PDF 추출)", () => {
+  it.each(["403", "empty"] as const)("미등록 원본이 읽히지 않으면 같은 문서의 공개 게재본에서 원문 카드를 만든다 (%s)", async failure => {
+    const deps = makeDeps([]);
+    const original = "https://reports.example/sampleland-2019.pdf";
+    const record = "https://www.ecoi.net/en/document/4321.html";
+    const attachment = "https://www.ecoi.net/en/file/local/4321/report.pdf";
+    const discover = deps.discover;
+    deps.discover = async (conf, plan) => {
+      const { candidates, failedBatches } = await discover(conf, plan);
+      return { candidates: candidates.filter(c => c.url === original), failedBatches };
+    };
+    deps.searchMirrors = vi.fn().mockResolvedValue([record]);
+    deps.fetchDocument = vi.fn(async (url, _verified, expectedOriginal) => {
+      if (url === record && expectedOriginal === original) return {
+        ok: true as const, url, finalUrl: attachment, kind: "pdf" as const, bytes: PDF,
+        sha256: sha256(PDF), accessedAt: NOW.toISOString(), publicCopy: true,
+      };
+      if (failure === "403") return { ok: false as const, url, reason: "HTTP 403" };
+      const bytes = new TextEncoder().encode("<html><body></body></html>");
+      return { ok: true as const, url, finalUrl: url, kind: "html" as const, bytes,
+        sha256: sha256(bytes), accessedAt: NOW.toISOString() };
+    });
+    const cards = await runResearch(cfg, input, () => undefined, {
+      ...DEFAULT_OPTIONS, maxDocs: 1, deadline: Date.now() + 180_000, now: NOW,
+    }, deps);
+    expect(deps.fetchDocument).toHaveBeenNthCalledWith(2, record, true, original);
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toMatchObject({ url: original, finalUrl: attachment, sha256: sha256(PDF) });
+    const { paragraphs } = await extractParagraphs(PDF, "pdf");
+    expect(cards[0].original[0].text).toBe(paragraphs.find(p => p.paraId === cards[0].original[0].paraId)?.text);
+  });
+
   it("발견→수집→추출→선별→카드를 거쳐 원문 그대로의 카드를 낸다", async () => {
     const events: ResearchEvent[] = [];
     const log: string[] = [];

@@ -13,6 +13,7 @@ import { handbookCopyForTitle, paragraphsInOfficialCopy } from "./officialCopies
 import { matchesIrbOriginal } from "./irbOriginal";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
+import { ecoiRecord, publishedMirrorQuery, searchPublicMirrors } from "./publicMirror";
 import { issueSupport } from "./score";
 import {
   asksProtectionAfterReporting,
@@ -34,12 +35,13 @@ import type { DocVectors } from "./corpus";
 export interface PipelineDeps {
   plan: typeof planDefault;
   discover: typeof discoverDefault;
-  fetchDocument: (url: string, verified: boolean) => Promise<FetchResult>;
+  fetchDocument: (url: string, verified: boolean, originalUrl?: string) => Promise<FetchResult>;
   canCollect?: typeof hasCollectorRoute;
   embed: typeof embedDefault;
   rank: typeof rankDefault;
   judge: typeof judgeDefault;
   repairAnnotations?: typeof repairAnnotationsDefault;
+  searchMirrors?: typeof searchPublicMirrors;
 }
 
 export const defaultDeps: PipelineDeps = {
@@ -50,6 +52,7 @@ export const defaultDeps: PipelineDeps = {
   rank: rankDefault,
   judge: judgeDefault,
   repairAnnotations: repairAnnotationsDefault,
+  searchMirrors: searchPublicMirrors,
 };
 
 export interface PipelineOptions {
@@ -140,6 +143,34 @@ function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise
       },
     );
   });
+}
+
+async function readCollectedDocument(got: FetchResult, title: string, maxPdfPages: number) {
+  const fail = (stage: Stage, reason: string) => ({ ok: false as const, stage, reason });
+  if (!got.ok) return fail("access", got.reason);
+  const scopedCopy = got.scopedCopy ?? handbookCopyForTitle(got.finalUrl, title);
+  if (scopedCopy && (got.kind !== "pdf" || got.sha256 !== scopedCopy.sha256)) {
+    return fail("access", "공식 보관본의 판본을 확인하지 못했어요");
+  }
+  // ⑦ 추출
+  let paragraphs, pages;
+  try {
+    if (got.kind === "pdf") {
+      // 쪽 수를 먼저 보지 않고 추출하면 큰 전권 PDF에서 시간이 오래 걸린다 → 크기로 1차 거름(평균 1쪽 ≈ 100KB 미만 가정)
+      if (got.bytes.byteLength > 25 * 1024 * 1024) return fail("extract", "PDF가 너무 큼 — 국가별 장 대신 전권일 수 있음");
+    }
+    ({ paragraphs, pages } = await extractParagraphs(got.bytes, got.kind, maxPdfPages, scopedCopy?.range, got.finalUrl));
+    if (scopedCopy) {
+      paragraphs = paragraphsInOfficialCopy(paragraphs, scopedCopy);
+      if (!paragraphs.length) return fail("extract", "공식 보관본에서 지정한 원문 범위를 확인하지 못했어요");
+    }
+  } catch (e) {
+    if (e instanceof PdfTooLongError) return fail("extract", `PDF ${e.pages}쪽 — 상한 ${maxPdfPages}쪽 초과(전권일 수 있음)`);
+    return fail("extract", got.kind === "pdf" ? "PDF를 읽지 못함(손상·암호화)" : "본문 추출 실패");
+  }
+  if (paragraphs.length === 0) return fail("extract", got.kind === "pdf" ? "텍스트 없음(스캔본일 수 있음)" : "본문 없음");
+  if (looksLikeErrorPage(paragraphs)) return fail("access", "오류·차단 페이지로 보임 — 근거로 쓰지 않음");
+  return { ok: true as const, got, scopedCopy, paragraphs, pages };
 }
 
 async function runInner(
@@ -261,7 +292,23 @@ async function runInner(
   const allCards: EvidenceCard[] = [];
   const sentOriginals = new Map<string, Promise<void>>();
   let collected = 0;
+  let mirrorAttempts = 0;
   const hints = { countryEn: plan.countryEn, regionEn: plan.regionEn, period: input.period };
+
+  async function readPublicMirror(c: Candidate, documentCfg: LlmConfig, deadline: number) {
+    if (!deps.searchMirrors || mirrorAttempts >= 6 || deadline - Date.now() < 45_000 || documentCfg.signal?.aborted) return;
+    const query = publishedMirrorQuery(c);
+    if (!query) return;
+    mirrorAttempts += 1;
+    const matches = await deps.searchMirrors(documentCfg, query).catch(() => []);
+    for (const record of matches) {
+      if (documentCfg.signal?.aborted || deadline - Date.now() < 25_000) return;
+      if (ecoiRecord(record) !== record) continue;
+      const result = await deps.fetchDocument(record, true, c.url);
+      const mirror = await readCollectedDocument(result, c.title, opts.maxPdfPages);
+      if (mirror.ok) return mirror;
+    }
+  }
 
   async function processOne(c: Candidate, token: { abandoned: boolean }, documentCfg: LlmConfig, documentDeadline: number): Promise<boolean> {
     // 시간 초과로 포기한 문서는 늦게 끝나도 기록·카드를 내보내지 않는다
@@ -274,31 +321,16 @@ async function runInner(
     };
     // ⑤⑥ 접근·수집
     const original = c.irbOriginal ? await deps.fetchDocument(c.irbOriginal.url, c.verified) : undefined;
-    const got = original?.ok ? original : await deps.fetchDocument(c.url, c.verified);
-    if (!got.ok) return fail("access", got.reason);
-    const scopedCopy = got.scopedCopy ?? handbookCopyForTitle(got.finalUrl, c.title);
-    if (scopedCopy && (got.kind !== "pdf" || got.sha256 !== scopedCopy.sha256)) {
-      return fail("access", "공식 보관본의 판본을 확인하지 못했어요");
+    const direct = original?.ok ? original : await deps.fetchDocument(c.url, c.verified);
+    let read = await readCollectedDocument(direct, c.title, opts.maxPdfPages);
+    if (!read.ok) {
+      const mirror = await readPublicMirror(c, documentCfg, documentDeadline);
+      if (!mirror) return fail(read.stage, read.reason);
+      read = mirror;
+      if (!token.abandoned) emit({ type: "log", message: "원본 주소를 확인한 공개 게재본을 열었어요" });
     }
-    // ⑦ 추출
-    let paragraphs, pages;
-    try {
-      if (got.kind === "pdf") {
-        // 쪽 수를 먼저 보지 않고 추출하면 큰 전권 PDF에서 시간이 오래 걸린다 → 크기로 1차 거름(평균 1쪽 ≈ 100KB 미만 가정)
-        if (got.bytes.byteLength > 25 * 1024 * 1024) return fail("extract", "PDF가 너무 큼 — 국가별 장 대신 전권일 수 있음");
-      }
-      ({ paragraphs, pages } = await extractParagraphs(got.bytes, got.kind, opts.maxPdfPages, scopedCopy?.range, got.finalUrl));
-      if (scopedCopy) {
-        paragraphs = paragraphsInOfficialCopy(paragraphs, scopedCopy);
-        if (!paragraphs.length) return fail("extract", "공식 보관본에서 지정한 원문 범위를 확인하지 못했어요");
-      }
-    } catch (e) {
-      if (e instanceof PdfTooLongError) return fail("extract", `PDF ${e.pages}쪽 — 상한 ${opts.maxPdfPages}쪽 초과(전권일 수 있음)`);
-      return fail("extract", got.kind === "pdf" ? "PDF를 읽지 못함(손상·암호화)" : "본문 추출 실패");
-    }
-    if (paragraphs.length === 0) return fail("extract", got.kind === "pdf" ? "텍스트 없음(스캔본일 수 있음)" : "본문 없음");
-    if (looksLikeErrorPage(paragraphs)) return fail("access", "오류·차단 페이지로 보임 — 근거로 쓰지 않음");
-    if (c.irbOriginal && original?.ok && !matchesIrbOriginal(c.irbOriginal, got.finalUrl, paragraphs)) {
+    const { got, scopedCopy, paragraphs, pages } = read;
+    if (c.irbOriginal && got === original && !matchesIrbOriginal(c.irbOriginal, got.finalUrl, paragraphs)) {
       return fail("access", "원 발행기관 문서의 IRB 번호를 확인하지 못했어요");
     }
 
@@ -316,7 +348,8 @@ async function runInner(
       paragraphs,
       // 웹페이지는 문서 머리에 적힌 발행일을 먼저 읽어 둔다 — 본문 문단에 날짜가 없어도 미상으로 남지 않게
       meta: {
-        publisher: scopedCopy?.publisher ?? publisherForUrl(got.finalUrl), title: scopedCopy?.title ?? (c.title || null), coverage: null,
+        publisher: scopedCopy?.publisher ?? publisherForUrl(got.finalUrl) ?? (got.publicCopy ? publisherForUrl(c.url) : null),
+        title: scopedCopy?.title ?? (c.title || null), coverage: null,
         published: scopedCopy?.published ?? (got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes), c.title) : null),
       },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
