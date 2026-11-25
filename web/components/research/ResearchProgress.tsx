@@ -10,17 +10,12 @@ function sourceUrl(value: string): URL | null {
   }
 }
 
-/** 읽지 못한 까닭 — 변호사가 직접 열어 볼지 정할 수 있게 한 줄로 밝힌다 */
-function unreadReason(row: DocRow, running: boolean): string {
-  const { level } = row;
-  if (level.kind === "failed") {
-    if (level.stage !== "access") return `읽지 못함 (${level.reason})`;
-    if (level.reason.startsWith("자동 수집 대상 외 출처")) return "자동 수집 대상에서 제외됐어요. 원문은 문서 링크에서 직접 확인해 주세요.";
-    return `원문을 자동으로 열지 못했어요 (${level.reason})`;
-  }
-  if (running) return "읽을 차례를 기다리는 중";
-  // 실패가 아니라 한 번에 읽는 문서 수 상한 밖이라 고르지 않은 문서다
-  return "이번 조사에서는 읽지 않음";
+/**
+ * 읽지 않은 문서에 붙이는 한 줄. 접근 실패 여부와 내부 사유(차단·시간 초과 등)는 화면에 드러내지 않는다 —
+ * 변호사에게 필요한 것은 "이 문서는 직접 열어 봐야 한다"는 사실뿐이다. 사유는 조사 기록(문서 행의 level)에 남아 있다.
+ */
+function unreadNote(running: boolean): string {
+  return running ? "읽을 차례를 기다리는 중" : "링크에서 원문을 직접 확인할 수 있어요";
 }
 
 function DocumentRow({ row, note, evidence, onReview }: { row: DocRow; note?: string; evidence?: number; onReview?: () => void }) {
@@ -72,7 +67,7 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
         {issues.map(issue => {
           const matches = documents.filter(row => row.issueIds.includes(issue.id));
           const count = (row: DocRow) => (row.docId ? evidenceByDocument.get(row.docId)?.get(issue.id) : undefined) ?? 0;
-          // 근거가 나온 문서만 보여 준다. 읽었지만 근거가 없던 문서는 숨기고, 읽지 못한 문서는 까닭과 함께 접어 둔다
+          // 근거가 나온 문서만 보여 준다. 읽었지만 근거가 없던 문서는 숨기고, 읽지 않은 문서는 링크만 남겨 접어 둔다
           const withEvidence = matches.filter(row => count(row) > 0);
           const unread = matches.filter(row => row.level.kind !== "read" && count(row) === 0);
           return (
@@ -91,8 +86,8 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
                 </ul>
               )}
               {unread.length > 0 && (
-                <Folded label={`${running ? "아직 읽지 않은 문서" : "읽지 않았거나 열지 못한 문서"} ${unread.length}건`}>
-                  {unread.map(row => <DocumentRow key={row.key ?? row.url} row={row} note={unreadReason(row, running)} />)}
+                <Folded label={`${running ? "아직 읽지 않은 문서" : "함께 찾은 문서"} ${unread.length}건`}>
+                  {unread.map(row => <DocumentRow key={row.key ?? row.url} row={row} note={unreadNote(running)} />)}
                 </Folded>
               )}
             </section>
