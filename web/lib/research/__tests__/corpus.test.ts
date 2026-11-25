@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CORPUS_DIMS, MAX_CORPUS_CANDIDATES, archivable, archiveDocument, archiveParagraphs, corpusCandidates, corpusConfig, pickParagraphs, reduceVector, storedParagraphs, vectorText,
+  CORPUS_DIMS, MAX_CORPUS_CANDIDATES, archivable, archiveDocument, archiveParagraphs, corpusCandidates, corpusConfig, dropOverlaps, pickParagraphs, reduceVector, storedParagraphs, vectorText,
 } from "../corpus";
 import type { CollectedDoc } from "../types";
 
@@ -111,6 +111,31 @@ describe("창고에서 후보 찾기", () => {
     const many = Array.from({ length: 20 }, (_, n) => row(n, 0.9 - n / 100));
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(many), { status: 200 })));
     expect(await corpusCandidates(issueVectors, "Ghana", cfg)).toHaveLength(MAX_CORPUS_CANDIDATES);
+  });
+});
+
+describe("겹치는 창고 결과 걷어내기", () => {
+  const irf = (year: number) => ({
+    final_url: `https://www.state.gov/reports/${year}-report-on-international-religious-freedom/iran/`,
+    title: `${year} Report on International Religious Freedom: Iran`, series_id: "usdos_irf",
+  });
+  const cpin = { final_url: "https://assets.publishing.service.gov.uk/media/a/IRN_CPIN_Christians.pdf", title: "Christians and Christian converts, Iran", series_id: "uk_cpin" };
+  const years = (rows: { title: string | null }[]) => rows.map((r) => r.title?.slice(0, 4));
+
+  it("연례 보고서는 조사 계획이 고른 연도 판만 남긴다", () => {
+    const kept = dropOverlaps([irf(2022), irf(2016), cpin, irf(2023), irf(2019)], [2019, 2023]);
+    expect(years(kept)).toEqual(["Chri", "2023", "2019"]);
+  });
+
+  it("고른 연도 판이 창고에 없으면 가장 가까운 판으로 대신한다", () => {
+    expect(years(dropOverlaps([irf(2024), irf(2019), irf(2021)], [2019, 2025]))).toEqual(["2024", "2019"]);
+    expect(years(dropOverlaps([irf(2016), irf(2022), irf(2018)], [2020, 2025]))).toEqual(["2022"]);
+    expect(years(dropOverlaps([irf(2016), irf(2022), irf(2018)], []))).toEqual(["2022"]);
+  });
+
+  it("주소만 다른 같은 문서는 하나만 남긴다", () => {
+    const copy = { ...cpin, final_url: "https://assets.publishing.service.gov.uk/media/b/IRN_CPIN_Christians.pdf" };
+    expect(dropOverlaps([cpin, copy], [])).toEqual([cpin]);
   });
 });
 
