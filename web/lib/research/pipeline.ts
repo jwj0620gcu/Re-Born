@@ -77,7 +77,7 @@ export interface PipelineOptions {
 }
 
 export const DEFAULT_OPTIONS: Omit<PipelineOptions, "deadline"> = {
-  // 6개 동시·20건이면 찾은 문서의 절반이 남았다. 12개 동시로 30건 안팎을 270초 예산 안에 읽는다(실측 243초)
+  // 6개 동시·20건이면 찾은 문서의 절반이 남았다. 12개 동시로도 270초 예산에서는 20~30건에서 끊겨, 예산을 720초로 늘렸다(route.ts)
   maxDocs: 45,
   perIssueMin: 4,
   concurrency: 12,
@@ -123,7 +123,8 @@ export async function runResearch(
 }
 
 /** 문서 하나에 쓸 수 있는 최대 시간 */
-const PER_DOC_MS = 150_000;
+// 150초일 때는 큰 보고서가 선별 도중 잘려 문서째 버려졌다(2026-11-24 저장 조사 5건에서 19건)
+const PER_DOC_MS = 240_000;
 
 function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
