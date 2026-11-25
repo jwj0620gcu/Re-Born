@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cpinCountries, cpinDocuments, seedDocument, type SeedDeps, type SeedItem } from "../seed";
+import { cpinCountries, cpinDocuments, seedDocument, usdosDocuments, type SeedDeps, type SeedItem } from "../seed";
 import type { FetchResult } from "../fetchDoc";
 
 const collection = {
@@ -41,6 +41,24 @@ describe("CPIN 목록", () => {
 
   it("목록에 없는 국가는 빈 목록", async () => {
     expect(await cpinDocuments("Atlantis", getJson)).toEqual([]);
+  });
+});
+
+describe("미 국무부 보고서 주소", () => {
+  it("연도마다 인권보고서와 종교자유보고서 주소를 만든다", () => {
+    const items = usdosDocuments(" Sri Lanka ", [2019, 2020]);
+    expect(items).toHaveLength(4);
+    expect(items[0]).toEqual({
+      url: "https://www.state.gov/reports/2019-country-reports-on-human-rights-practices/sri-lanka/",
+      title: "2019 Country Reports on Human Rights Practices: Sri Lanka",
+      seriesId: "usdos_hr",
+      mustContain: "2019 Country Reports on Human Rights Practices",
+    });
+    expect(items[3]).toMatchObject({ seriesId: "usdos_irf", mustContain: "2020 Report on International Religious Freedom" });
+  });
+
+  it("국가 이름이 비면 만들지 않는다", () => {
+    expect(usdosDocuments(" ", [2020])).toEqual([]);
   });
 });
 
@@ -86,6 +104,14 @@ describe("문서 하나 채우기", () => {
     expect(await seedDocument(item, null, null, { ...opts, dryRun: true }, d)).toMatchObject({ ok: true, searchable: 2, added: 0 });
     expect(d.stored).not.toHaveBeenCalled();
     expect(d.embed).not.toHaveBeenCalled();
+  });
+
+  it("확인 문구가 없는 쪽은 넣지 않는다", async () => {
+    const d = deps();
+    const result = await seedDocument({ ...item, mustContain: "2019 Country Reports" }, llm, store, opts, d);
+    expect(result).toMatchObject({ ok: false });
+    expect(d.embed).not.toHaveBeenCalled();
+    expect((await seedDocument({ ...item, mustContain: "treatment of returnees" }, llm, store, opts, deps())).ok).toBe(true);
   });
 
   it("받지 못했거나 오류 화면이면 넣지 않는다", async () => {

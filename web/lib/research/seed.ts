@@ -16,6 +16,8 @@ export interface SeedItem {
   url: string;
   title: string;
   seriesId: string;
+  /** 받은 문서에 이 문구가 있어야 한다. 주소를 규칙으로 만든 문서가 맞는 판인지 확인하는 데 쓴다 */
+  mustContain?: string;
 }
 
 type JsonFetcher = (url: string) => Promise<unknown>;
@@ -69,6 +71,26 @@ export async function cpinDocuments(country: string, getJson: JsonFetcher = fetc
   });
 }
 
+const USDOS_REPORTS = [
+  { seriesId: "usdos_hr", name: "Country Reports on Human Rights Practices", path: "country-reports-on-human-rights-practices" },
+  { seriesId: "usdos_irf", name: "Report on International Religious Freedom", path: "report-on-international-religious-freedom" },
+] as const;
+
+/**
+ * 미 국무부 인권보고서·종교자유보고서의 국가별 쪽 주소를 연도마다 만든다. 주소는 규칙으로 만든 것이라
+ * 그 판이 없을 수 있다 — 받은 쪽에 보고서 이름과 연도가 없으면 넣지 않는다(mustContain).
+ */
+export function usdosDocuments(country: string, years: readonly number[]): SeedItem[] {
+  const slug = country.trim().toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
+  if (!slug) return [];
+  return years.flatMap((year) => USDOS_REPORTS.map((report) => ({
+    url: `https://www.state.gov/reports/${year}-${report.path}/${slug}/`,
+    title: `${year} ${report.name}: ${country.trim()}`,
+    seriesId: report.seriesId,
+    mustContain: `${year} ${report.name}`,
+  })));
+}
+
 export type SeedResult =
   | { ok: true; url: string; title: string; paragraphs: number; searchable: number; added: number; skipped: boolean }
   | { ok: false; url: string; title: string; reason: string };
@@ -105,6 +127,9 @@ export async function seedDocument(
     return fail(e instanceof PdfTooLongError ? `PDF ${e.pages}쪽 — 상한 ${opts.maxPdfPages}쪽 초과` : "본문 추출 실패");
   }
   const { paragraphs, pages } = extracted;
+  if (item.mustContain && !new TextDecoder("utf-8", { fatal: false }).decode(got.bytes).includes(item.mustContain)) {
+    return fail(`이 판이 아님 — "${item.mustContain}" 문구 없음`);
+  }
   if (paragraphs.length === 0) return fail("본문 없음");
   if (looksLikeErrorPage(paragraphs)) return fail("오류·차단 페이지로 보임");
 
