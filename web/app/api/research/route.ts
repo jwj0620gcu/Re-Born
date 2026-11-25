@@ -6,12 +6,14 @@
  * - 한 요청 안에서 끝낸다(maxDuration). 시간 예산을 넘기면 새 문서를 시작하지 않고 그때까지의 카드로 마친다.
  */
 import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
-import { requireAccess } from "@/lib/access/server";
+import { accessOf, requireAccess } from "@/lib/access/server";
 import { archiveDocument, corpusCandidates, corpusConfig } from "@/lib/research/corpus";
 import { llmConfigFromEnv } from "@/lib/research/openai";
 import { DEFAULT_OPTIONS, runResearch } from "@/lib/research/pipeline";
 import { MAX_BODY_BYTES, hasPiiInInput, parseResearchRequest } from "@/lib/research/researchApi";
-import type { ResearchEvent } from "@/lib/research/types";
+import { TRANSLATION_PROMPT_VERSION } from "@/lib/research/select";
+import type { EvidenceCard, ResearchEvent } from "@/lib/research/types";
+import { createUsageMeter, saveTranslations, saveUsage } from "@/lib/research/usageLog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,8 +60,16 @@ export async function POST(request: Request): Promise<Response> {
       stop.abort();
     }
   };
+  // 기록용: 보낸 카드와 마지막 결과를 따라 적는다 (조사 뒤 사용량·번역문 저장에 쓴다)
+  const sentCards = new Map<string, EvidenceCard>();
+  const outcome: { done: Extract<ResearchEvent, { type: "done" }> | null } = { done: null };
   const send = (event: ResearchEvent) => {
     if (event.type === "error") errorSent = true;
+    else if (event.type === "card") sentCards.set(event.card.id, event.card);
+    else if (event.type === "card_annotations") {
+      const card = sentCards.get(event.id);
+      if (card && card.sha256 === event.sha256) sentCards.set(event.id, { ...card, ...event.annotations });
+    } else if (event.type === "done") outcome.done = event;
     return write(encoder.encode(JSON.stringify(event) + "\n"));
   };
   // 원본은 나눠 보내고, 다음 조각은 클라이언트가 앞 조각을 읽을 때까지 기다린다.
@@ -76,11 +86,13 @@ export async function POST(request: Request): Promise<Response> {
   };
 
   const corpus = corpusConfig();
-  const archives: Promise<number>[] = [];
+  /** 응답을 다 보낸 뒤에 끝나도 되는 저장 작업 (문서 창고·사용량·번역문) */
+  const archives: Promise<unknown>[] = [];
+  const meter = createUsageMeter();
   void (async () => {
     const heartbeat = setInterval(() => { void write(encoder.encode("\n")); }, 15_000);
     try {
-      await runResearch({ ...cfg, signal }, input, send, {
+      await runResearch({ ...cfg, signal, onUsage: meter.record }, input, send, {
         ...DEFAULT_OPTIONS, deadline, preserveOriginal,
         corpusCandidates: corpus?.search ? (vectors, country) => corpusCandidates(vectors, country, corpus) : undefined,
         archiveDocument: corpus
@@ -91,7 +103,26 @@ export async function POST(request: Request): Promise<Response> {
       if (!errorSent) void send({ type: "error", code: "research_failed", message: "조사 중 오류가 났어요. 잠시 후 다시 시도해 주세요." });
       void send({ type: "done", cards: 0, docs: 0, elapsedMs: 0, keptIds: [] });
     } finally {
-      // 문서 창고 저장이 끝나길 잠시 기다린다 — 결과는 이미 다 보냈고, 함수 제한 시간 안에서만 기다린다
+      if (corpus) {
+        // 사용량 요약과 번역문을 남긴다. 쟁점 문장 같은 사건 내용은 넣지 않는다
+        const done = outcome.done;
+        const kept = done && done.keptIds.length > 0 ? new Set(done.keptIds) : null;
+        const cards = [...sentCards.values()].filter((card) => !kept || kept.has(card.id));
+        const access = accessOf(request);
+        archives.push(saveUsage(corpus, {
+          orgId: access?.org?.id ?? null,
+          isOperator: access?.isOperator ?? false,
+          country: input.country,
+          issues: input.issues.length,
+          docs: done?.docs ?? 0,
+          cards: cards.length,
+          elapsedMs: done?.elapsedMs || BUDGET_MS - (deadline - Date.now()),
+          status: !done ? "cancelled" : errorSent && cards.length === 0 ? "error" : "done",
+          ...meter.summary(),
+        }).catch(() => undefined));
+        archives.push(saveTranslations(corpus, cards, cfg.model, TRANSLATION_PROMPT_VERSION).catch(() => undefined));
+      }
+      // 저장이 끝나길 잠시 기다린다 — 결과는 이미 다 보냈고, 함수 제한 시간 안에서만 기다린다
       const wait = Math.min(15_000, deadline + 20_000 - Date.now());
       if (archives.length > 0 && wait > 0) {
         await Promise.race([Promise.allSettled(archives), new Promise((resolve) => setTimeout(resolve, wait))]);
