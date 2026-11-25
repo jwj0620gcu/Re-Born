@@ -27,20 +27,30 @@ export default function EvidenceReview({
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<{ id: string; identity: string } | null>(null);
 
-  const matched = useMemo(() => {
+  /** 쟁점을 뺀 나머지 조건(검색·채택·문서)에 맞는 근거 — 쟁점 탭마다 개수를 세는 데도 쓴다 */
+  const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
     return cards.filter(card => {
       if (adoptedOnly && !adopted.has(card.id)) return false;
       if (source && card.docId !== source.docId) return false;
-      if (issue !== "all" && card.issueId !== issue) return false;
       if (!term) return true;
       const fields = [card.meta.title, card.meta.publisher, locationText(card), ...card.original.map(p => p.text), ...card.translation];
       return fields.some(field => field?.toLowerCase().includes(term));
     });
-  }, [cards, source, issue, query, adoptedOnly, adopted]);
+  }, [cards, source, query, adoptedOnly, adopted]);
+  const matched = useMemo(() => issue === "all" ? filtered : filtered.filter(card => card.issueId === issue), [filtered, issue]);
   const direct = useMemo(() => matched.filter(card => card.assessment.issue_fit === "direct"), [matched]);
   // 직접 근거가 하나도 없으면 빈 화면 대신 전체를 보여 준다. 채택한 근거만 볼 때는 범위를 좁히지 않는다.
   const directOnly = scope === "direct" && direct.length > 0 && !adoptedOnly;
+  /** 탭에 적을 개수 — 그 탭을 눌렀을 때 실제로 보게 될 근거 수와 같게 센다 */
+  function shownCount(list: Card[]) {
+    const directCount = list.filter(card => card.assessment.issue_fit === "direct").length;
+    return scope === "direct" && directCount > 0 && !adoptedOnly ? directCount : list.length;
+  }
+  const issueTabs = [
+    { id: "all", label: "모든 쟁점", text: `쟁점 ${issues.length}개 한 번에 보기`, count: shownCount(filtered) },
+    ...issues.map(item => ({ id: item.id, label: `쟁점 ${item.id}`, text: item.text, count: shownCount(filtered.filter(card => card.issueId === item.id)) })),
+  ];
   const visible = useMemo(() => orderForReview(directOnly ? direct : matched), [directOnly, direct, matched]);
 
   const exactIndex = visible.findIndex(card => card.id === selection?.id);
@@ -67,7 +77,9 @@ export default function EvidenceReview({
     onClearSource();
   }
 
-  const hasFilters = issue !== "all" || adoptedOnly || Boolean(query.trim()) || Boolean(source);
+  /** 검색·필터 상자 안의 조건 (쟁점은 탭으로 고르므로 빼고 센다) */
+  const panelFiltered = adoptedOnly || Boolean(query.trim());
+  const hasFilters = issue !== "all" || panelFiltered || Boolean(source);
 
   return (
     <section aria-labelledby="evidence-review-title" className="min-w-0">
@@ -97,6 +109,24 @@ export default function EvidenceReview({
         </div>
       </header>
 
+      {issues.length > 1 && (cards.length > 0 || hasFilters) && (
+        <div role="group" aria-label="쟁점별 보기" className="mb-3 grid auto-cols-[minmax(7.5rem,1fr)] grid-flow-col gap-2 overflow-x-auto">
+          {issueTabs.map(tab => {
+            const on = issue === tab.id;
+            return (
+              <button key={tab.id} type="button" aria-pressed={on} onClick={() => setIssue(tab.id)} title={tab.text}
+                className={`flex min-w-0 flex-col items-start rounded-xl border px-3.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 ${on ? "border-secondary-700 bg-secondary-700 text-white" : "border-gray-200 bg-white text-gray-800 hover:border-secondary-200 hover:bg-secondary-50"}`}>
+                <span className="flex items-baseline gap-2 text-sm font-bold">
+                  {tab.label}
+                  <span className={`rounded px-1.5 text-xs tabular-nums ${on ? "bg-white/20" : "bg-gray-100 text-gray-700"}`}>{tab.count}<span className="sr-only">개</span></span>
+                </span>
+                <span className={`mt-0.5 w-full truncate text-xs ${on ? "text-white/85" : "text-gray-600"}`}>{tab.text}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {(cards.length > 0 || hasFilters) && (
         <div className="mb-3 flex flex-wrap items-start gap-2">
           <div role="group" aria-label="보여 줄 근거 범위" className="inline-flex rounded-lg border border-gray-200 bg-white p-1 text-sm">
@@ -113,21 +143,13 @@ export default function EvidenceReview({
           </div>
           <details className="min-w-0 max-w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-700">
             <summary className="cursor-pointer rounded font-semibold focus-visible:outline-2 focus-visible:outline-secondary-700">
-              검색·필터{hasFilters && <span className="ml-2 text-xs font-semibold text-secondary-700">적용 중</span>}
+              검색·필터{panelFiltered &&<span className="ml-2 text-xs font-semibold text-secondary-700">적용 중</span>}
             </summary>
             <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-3 pb-1.5">
               <label className="flex min-w-0 flex-col gap-1.5">
                 근거 검색
                 <input type="search" placeholder="원문·번역·출처" value={query} onChange={event => setQuery(event.target.value)}
                   className="min-w-0 rounded-lg border border-gray-300 px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-secondary-700" />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                쟁점
-                <select value={issue} onChange={event => setIssue(event.target.value)}
-                  className="rounded-lg border border-gray-300 bg-white px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-secondary-700">
-                  <option value="all">모든 쟁점</option>
-                  {issues.map(item => <option key={item.id} value={item.id}>쟁점 {item.id}</option>)}
-                </select>
               </label>
               <label className="flex cursor-pointer items-center gap-2 py-2">
                 <input type="checkbox" checked={adoptedOnly} onChange={event => setAdoptedOnly(event.target.checked)}
