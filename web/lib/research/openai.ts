@@ -12,7 +12,55 @@ export interface LlmConfig {
   embeddingModel: string;
   /** 조사 전체 취소(시간 예산 종료·연결 끊김). 진행 중인 호출도 즉시 멈춘다 */
   signal?: AbortSignal;
+  /** 호출 하나가 끝날 때마다 사용량을 알린다(기록용). 조사 동작에는 영향을 주지 않는다 */
+  onUsage?: (event: UsageEvent) => void;
 }
+
+/** AI 호출 한 번의 사용량. 토큰 수와 시간만 담는다 — 입력·출력 내용은 담지 않는다 */
+export interface UsageEvent {
+  /** 호출 종류: 구조화 출력은 스키마 이름(evidence_selection 등), 임베딩은 "embedding" */
+  kind: string;
+  model: string;
+  input: number;
+  /** input 중 프롬프트 캐시에서 읽은 토큰 */
+  cached: number;
+  output: number;
+  /** output 중 추론 토큰 */
+  reasoning: number;
+  webSearches: number;
+  /** 느려서 같은 요청을 한 번 더 보냈는가. 취소된 쪽의 토큰은 응답이 없어 알 수 없다 */
+  hedged: boolean;
+  failed: boolean;
+  ms: number;
+}
+
+const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** 응답의 usage에서 토큰 수를 읽는다. 없으면 0 */
+export function usageOf(data: unknown): Pick<UsageEvent, "input" | "cached" | "output" | "reasoning" | "webSearches"> {
+  const usage = isRecord(data) && isRecord(data.usage) ? data.usage : {};
+  const inputDetails = isRecord(usage.input_tokens_details) ? usage.input_tokens_details : {};
+  const outputDetails = isRecord(usage.output_tokens_details) ? usage.output_tokens_details : {};
+  const output = isRecord(data) && Array.isArray(data.output) ? data.output : [];
+  return {
+    // 임베딩 응답은 prompt_tokens만 준다
+    input: count(usage.input_tokens) || count(usage.prompt_tokens),
+    cached: count(inputDetails.cached_tokens),
+    output: count(usage.output_tokens),
+    reasoning: count(outputDetails.reasoning_tokens),
+    webSearches: output.filter((o) => isRecord(o) && o.type === "web_search_call").length,
+  };
+}
+
+function report(cfg: LlmConfig, event: UsageEvent): void {
+  try {
+    cfg.onUsage?.(event);
+  } catch {
+    // 기록 실패가 조사를 멈추게 하지 않는다
+  }
+}
+
+const NO_USAGE = { input: 0, cached: 0, output: 0, reasoning: 0, webSearches: 0 };
 
 export function llmConfigFromEnv(): LlmConfig | null {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -217,10 +265,22 @@ export async function structured<T>(
   }
   const timeoutMs = opts.timeoutMs ?? 120_000;
   const hedgeBody = opts.hedgeInstructions ? { ...body, instructions: `${opts.instructions}\n\n${opts.hedgeInstructions}` } : body;
-  const data =
-    opts.hedgeAfterMs !== undefined
-      ? await hedged((signal, isHedge) => postJson(RESPONSES_URL, cfg.apiKey, isHedge ? hedgeBody : body, timeoutMs, signal), opts.hedgeAfterMs, cfg.signal)
-      : await postJson(RESPONSES_URL, cfg.apiKey, body, timeoutMs, cfg.signal);
+  const startedAt = Date.now();
+  let hedgeSent = false;
+  let data: unknown;
+  try {
+    data =
+      opts.hedgeAfterMs !== undefined
+        ? await hedged((signal, isHedge) => {
+            if (isHedge) hedgeSent = true;
+            return postJson(RESPONSES_URL, cfg.apiKey, isHedge ? hedgeBody : body, timeoutMs, signal);
+          }, opts.hedgeAfterMs, cfg.signal)
+        : await postJson(RESPONSES_URL, cfg.apiKey, body, timeoutMs, cfg.signal);
+  } catch (error) {
+    report(cfg, { kind: opts.name, model: cfg.model, ...NO_USAGE, hedged: hedgeSent, failed: true, ms: Date.now() - startedAt });
+    throw error;
+  }
+  report(cfg, { kind: opts.name, model: cfg.model, ...usageOf(data), hedged: hedgeSent, failed: false, ms: Date.now() - startedAt });
   const { text, sources, queries, incomplete } = collect(data);
   if (incomplete) throw new LlmError("llm_truncated");
   if (!text.trim()) throw new LlmError("llm_empty");
@@ -261,7 +321,9 @@ async function embedBatch(cfg: LlmConfig, texts: readonly string[]): Promise<num
   try {
     // Base64 transports the model's float32 values without the larger JSON number arrays.
     const body = { model: cfg.embeddingModel, input: texts, encoding_format: "base64" };
+    const startedAt = Date.now();
     const result = await postJson(EMBEDDINGS_URL, cfg.apiKey, body, 20_000, cfg.signal);
+    report(cfg, { kind: "embedding", model: cfg.embeddingModel, ...usageOf(result), hedged: false, failed: false, ms: Date.now() - startedAt });
     return decodeEmbeddingBatch(result, texts.length);
   } catch (error) {
     const canSplit = error instanceof LlmError && ["llm_timeout", "llm_body_read_failed", "llm_http_413"].includes(error.code);

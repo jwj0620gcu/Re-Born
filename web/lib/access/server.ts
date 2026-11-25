@@ -4,11 +4,13 @@
  */
 import { fail } from "@/lib/apiGuard";
 import { ACCESS_ENABLED, SUPABASE_ANON_KEY, SUPABASE_URL } from "./config";
-import { parseAccess } from "./codes";
+import { parseAccess, type Access } from "./codes";
 
 /** 같은 토큰을 매 요청마다 다시 묻지 않는다. 코드를 차단하면 길어도 이 시간 뒤에는 막힌다 */
 const CACHE_MS = 60_000;
 const allowedUntil = new Map<string, number>();
+/** 통과한 토큰의 접근 상태 (사용량 기록에 기관을 남기는 데 쓴다) */
+const accessByToken = new Map<string, Access>();
 
 export function bearerToken(request: Request): string | null {
   const m = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "");
@@ -48,13 +50,26 @@ export async function requireAccess(request: Request, opts: Options = {}): Promi
   if (!access.isOperator && !access.org) return fail(403, "no_access");
 
   allowedUntil.set(token, now + CACHE_MS);
+  accessByToken.set(token, access);
   if (allowedUntil.size > 2000) {
-    for (const [k, until] of allowedUntil) if (until <= now) allowedUntil.delete(k);
+    for (const [k, until] of allowedUntil) {
+      if (until <= now) {
+        allowedUntil.delete(k);
+        accessByToken.delete(k);
+      }
+    }
   }
   return null;
+}
+
+/** requireAccess를 통과한 요청의 접근 상태. 접근 제어가 꺼져 있거나 기억에 없으면 null */
+export function accessOf(request: Request): Access | null {
+  const token = bearerToken(request);
+  return token ? accessByToken.get(token) ?? null : null;
 }
 
 /** 테스트용: 기억해 둔 통과 기록을 비운다 */
 export function clearAccessCache(): void {
   allowedUntil.clear();
+  accessByToken.clear();
 }

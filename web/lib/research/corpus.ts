@@ -18,7 +18,7 @@ export const MAX_CORPUS_CANDIDATES = 4;
 /** 이 유사도 미만이면 후보로 올리지 않는다 */
 export const MIN_SCORE = 0.45;
 
-interface Config {
+export interface StoreConfig {
   url: string;
   key: string;
   model: string;
@@ -26,7 +26,7 @@ interface Config {
 }
 
 /** 창고 설정. 비밀 키나 주소가 없으면 null(창고 끔). 검색은 COI_CORPUS_SEARCH=1일 때만 켠다 */
-export function corpusConfig(env: Record<string, string | undefined> = process.env): Config | null {
+export function corpusConfig(env: Record<string, string | undefined> = process.env): StoreConfig | null {
   const url = env.NEXT_PUBLIC_SUPABASE_URL;
   const key = env.SUPABASE_SECRET_KEY;
   if (!url || !key) return null;
@@ -64,7 +64,7 @@ export function pickParagraphs(ranked: ReadonlyMap<string, readonly { paraId: nu
   return ids;
 }
 
-async function rpc(cfg: Config, name: string, body: unknown, signal: AbortSignal): Promise<unknown> {
+export async function rpc(cfg: StoreConfig, name: string, body: unknown, signal: AbortSignal): Promise<unknown> {
   const res = await fetch(`${cfg.url}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
@@ -89,7 +89,7 @@ export async function archiveDocument(
   vectors: DocVectors,
   ranked: ReadonlyMap<string, readonly { paraId: number }[]>,
   countryEn: string,
-  cfg: Config | null = corpusConfig(),
+  cfg: StoreConfig | null = corpusConfig(),
   signal: AbortSignal = AbortSignal.timeout(20_000),
 ): Promise<number> {
   if (!cfg || !reducible(cfg.model) || !archivable(doc.finalUrl) || !countryEn) return 0;
@@ -138,7 +138,7 @@ function parseMatches(v: unknown): Match[] {
 export async function corpusCandidates(
   issueVectors: ReadonlyMap<string, readonly number[]>,
   countryEn: string,
-  cfg: Config | null = corpusConfig(),
+  cfg: StoreConfig | null = corpusConfig(),
   signal: AbortSignal = AbortSignal.timeout(8_000),
 ): Promise<Candidate[]> {
   if (!cfg || !cfg.search || !reducible(cfg.model) || !countryEn) return [];
