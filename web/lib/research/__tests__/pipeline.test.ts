@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { extractParagraphs } from "../extract";
+import * as extractModule from "../extract";
 import { sha256 } from "../fetchDoc";
 import type { LlmConfig } from "../openai";
 import { DEFAULT_OPTIONS, runResearch, type PipelineDeps } from "../pipeline";
@@ -301,4 +302,33 @@ it("번역 재검증에 실패해도 원문 카드를 유지하고, 성공한 �
   const repaired = cards.find(card => card.issueId === "2")!;
   expect(repaired.relevance).toBe("공항 심문 보고");
   expect(events).toContainEqual(expect.objectContaining({ type: "card_annotations", id: repaired.id, sha256: repaired.sha256 }));
+});
+
+it("긴 PDF의 검증된 발췌를 번역보다 먼저 전송하고 번역 실패 뒤에도 유지한다", async () => {
+  const deps = makeDeps([]);
+  const parsed = await extractParagraphs(PDF, "pdf");
+  const extract = vi.spyOn(extractModule, "extractParagraphs").mockResolvedValue({ ...parsed, pages: 83 });
+  const events: ResearchEvent[] = [];
+  let firstCardBeforeTranslation: ResearchEvent | undefined;
+  const judge = deps.judge;
+  deps.judge = async (...args) => {
+    expect(args[4].deferAnnotations).toBe(true);
+    const judgement = await judge(...args);
+    return { ...judgement, selections: judgement.selections.map(selection => ({
+      ...selection, translation: [], relevance: "", limits: "",
+    })) };
+  };
+  deps.repairAnnotations = vi.fn(async () => {
+    firstCardBeforeTranslation ??= events.find(event => event.type === "card");
+    throw new Error("annotation timeout");
+  });
+  const cards = await runResearch(cfg, input, e => events.push(e), {
+    ...DEFAULT_OPTIONS, maxDocs: 1, concurrency: 1, deadline: Date.now() + 120_000,
+  }, deps).finally(() => extract.mockRestore());
+  expect(deps.repairAnnotations).toHaveBeenCalled();
+  expect(firstCardBeforeTranslation).toMatchObject({
+    card: { sha256: sha256(PDF), translation: [], annotationReview: { translation: true } },
+  });
+  expect(cards).toHaveLength(2);
+  expect(cards.every(card => card.original.length > 0 && card.translation.length === 0)).toBe(true);
 });

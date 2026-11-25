@@ -369,6 +369,7 @@ async function runInner(
       return fail("rank", reason);
     }
     const batches = selectionBatches(doc, ranked, issues);
+    const longReport = (doc.pages ?? 0) >= LONG_REPORT_PAGES;
     const viewed = new Set<number>();
     const viewedByIssue = new Map<string, Set<number>>();
     const directPagesByIssue = new Map<string, Set<number>>();
@@ -377,13 +378,29 @@ async function runInner(
     let publisher = doc.meta.publisher;
     let published = doc.meta.published;
     let selectionFailure = "문단 선별 실패";
+    const annotationBatches: { cards: EvidenceCard[]; start: number; issues: readonly IssueQuery[] }[] = [];
+    const annotate = async ({ cards, start, issues: batchIssues }: (typeof annotationBatches)[number]) => {
+      const timeLeft = documentDeadline - Date.now() - 1000;
+      if (!deps.repairAnnotations || token.abandoned || timeLeft < 5000 || !cards.some(card => card.annotationReview)) return;
+      const signal = AbortSignal.any([documentCfg.signal ?? stopSignal, AbortSignal.timeout(timeLeft)]);
+      const repaired = await deps.repairAnnotations({ ...documentCfg, signal }, cards, batchIssues, doc.publicCopy).catch(() => []);
+      if (token.abandoned || signal.aborted) return;
+      const byId = new Map(repaired.map(card => [card.id, card]));
+      cards.forEach((card, index) => {
+        const update = byId.get(card.id);
+        if (!update) return;
+        allCards[start + index] = update;
+        const { id, sha256, translation, relevance, limits, purpose, annotationReview, highlight } = update;
+        emit({ type: "card_annotations", id, sha256, annotations: { translation, relevance, limits, purpose, annotationReview, highlight } });
+      });
+    };
     // 쟁점별 완료분은 다음 요청이 중단되더라도 최종 카드 목록에 남긴다.
     const judgeBatch = async ({ shown, issues: batchIssues }: typeof batches[number], batchCfg = documentCfg, followUp = false) => {
       if (token.abandoned || batchCfg.signal?.aborted) return;
       let judgement;
       try {
         judgement = await deps.judge(batchCfg, doc, shown, batchIssues, {
-          ...hints, keepFullSelection: (doc.pages ?? 0) >= LONG_REPORT_PAGES && !followUp,
+          ...hints, keepFullSelection: longReport && !followUp, deferAnnotations: longReport,
         });
       } catch (error) {
         if (token.abandoned) return;
@@ -446,17 +463,12 @@ async function runInner(
         docCards += 1;
         emit({ type: "card", card });
       }
-      if (deps.repairAnnotations && cards.some(card => card.annotationReview)) {
-        const repaired = await deps.repairAnnotations(documentCfg, cards, batchIssues, doc.publicCopy).catch(() => []);
-        if (token.abandoned || documentCfg.signal?.aborted) return;
-        const byId = new Map(repaired.map(card => [card.id, card]));
-        cards.forEach((card, index) => {
-          const update = byId.get(card.id);
-          if (!update) return;
-          allCards[start + index] = update;
-          const { id, sha256, translation, relevance, limits, purpose, annotationReview } = update;
-          emit({ type: "card_annotations", id, sha256, annotations: { translation, relevance, limits, purpose, annotationReview } });
-        });
+      if (longReport) {
+        for (let index = 0; index < cards.length; index += 2) {
+          annotationBatches.push({ cards: cards.slice(index, index + 2), start: start + index, issues: batchIssues });
+        }
+      } else {
+        await annotate({ cards, start, issues: batchIssues });
       }
     };
     await pool(batches, 2, batch => judgeBatch(batch));
@@ -473,6 +485,7 @@ async function runInner(
       emit({ type: "log", message: `${doc.docId}: 쟁점 ${batch.issues[0].issueId} · ${batch.shown.length}문단 추가 검토` });
       await judgeBatch(batch, { ...documentCfg, signal }, true);
     });
+    await pool(annotationBatches, 2, annotate);
     if (token.abandoned) return false;
     if (viewed.size === 0) return fail("select", selectionFailure);
     const pct = Math.round((viewed.size * 100) / paragraphs.length);

@@ -146,7 +146,7 @@ export default function EvidenceReview({
       )}
 
       {selected ? (
-        <EvidenceCard card={selected} issueText={issueDetail?.text} adopted={adopted.has(selected.id)}
+        <EvidenceCard card={selected} issueText={issueDetail?.text} adopted={adopted.has(selected.id)} running={running}
           onToggle={() => onToggle(selected.id)} />
       ) : (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 break-keep">
