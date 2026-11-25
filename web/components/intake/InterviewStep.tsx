@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import StepShell from "./StepShell";
 import ArrowButton from "@/components/ui/ArrowButton";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { STEP_BTN } from "@/components/ui/outlineButton";
 import Composer from "@/components/interview/Composer";
 import PersonaOrb from "@/components/interview/PersonaOrb";
@@ -225,6 +226,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
   // 화면에 들어올 때 이미 있던 말풍선 수 — 그 뒤에 생긴 말풍선만 떠오르는 효과를 준다(돌아왔을 때 한꺼번에 움직이지 않게)
   const [shownAtMount] = useState(() => saved?.messages.length ?? 0);
   // 인터뷰에 처음 들어오면 인사말이 먼저 떠올랐다 사라지고, 그다음에 첫 질문 말풍선이 뜬다 (이어서 하는 대화면 건너뛴다)
+  const [askBack, setAskBack] = useState(false); // "이전 단계로 돌아갈까요?" 확인 창
   const [greeted, setGreeted] = useState(() => (saved?.messages.length ?? 0) > 0);
   useEffect(() => {
     if (greeted) return;
@@ -502,8 +504,9 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
       onBack={
         onBack
           ? () => {
-              if (qa.length > 0 && !window.confirm("돌아가도 대화는 남아 있어요. 다만 가릴 내용을 바꾸거나 자료를 새로 올리면 대화가 처음부터 시작돼요. 돌아갈까요?")) return;
-              onBack();
+              // 답한 내용이 있으면 먼저 확인 창을 띄운다
+              if (qa.length > 0) setAskBack(true);
+              else onBack();
             }
           : undefined
       }
@@ -645,6 +648,19 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={askBack}
+        title="이전 단계로 돌아갈까요?"
+        cancelLabel="계속 인터뷰하기"
+        confirmLabel="돌아가기"
+        onCancel={() => setAskBack(false)}
+        onConfirm={() => {
+          setAskBack(false);
+          onBack?.();
+        }}
+      >
+        대화는 그대로 남아 있어요. 다만 가릴 내용을 바꾸거나 자료를 새로 올리면 대화가 처음부터 시작돼요.
+      </ConfirmDialog>
     </StepShell>
   );
 }
