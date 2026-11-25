@@ -1,7 +1,7 @@
 /**
  * ③ 검색 질문 구성.
  * - 어떤 시리즈의 몇 년판을 찾을지는 sources.ts 규칙(결정적)으로 정한다 (2.I1·2.I2).
- * - 모델은 쟁점을 영어 명제로 옮기고, 주제어와 추가 질의(COI 질의응답·주제 보고서·언론·불리한 자료·법리)를 만든다.
+ * - 모델은 쟁점을 영어 명제로 옮기고, 주제어와 추가 질의(COI 질의응답·주제 보고서·언론·법리)를 만든다.
  * - 외부로 나가는 검색어는 비식별 검사를 통과한 것만 쓴다: 자리표시자([이름1] 등)·개인정보 후보·한글이 남으면 버린다.
  */
 import { hasUnmaskedPii } from "@/lib/deid";
@@ -9,7 +9,7 @@ import { structured, type LlmConfig } from "./openai";
 import { classifyCaseTypes, editionTargets, type CaseType, type EditionTarget } from "./sources";
 import type { ResearchInput } from "./types";
 
-export type QueryKind = "coi_qa" | "thematic" | "news" | "adverse" | "legal";
+export type QueryKind = "coi_qa" | "thematic" | "news" | "legal";
 
 export interface IssuePlan {
   issueId: string;
@@ -53,7 +53,7 @@ const PLAN_SCHEMA = {
               required: ["text", "kind"],
               properties: {
                 text: { type: "string" },
-                kind: { type: "string", enum: ["coi_qa", "thematic", "news", "adverse", "legal"] },
+                kind: { type: "string", enum: ["coi_qa", "thematic", "news", "legal"] },
               },
             },
           },
@@ -74,7 +74,6 @@ Return:
     coi_qa: COI query-response style (Canada IRB "Responses to Information Requests", UK CPIN topic notes, Landinfo, ACCORD, EUAA).
     thematic: NGO / UN thematic reports on this exact harm and group.
     news: international or national English-language news showing the pattern nationwide, at the period and in later years (include year numbers).
-    adverse: material that may limit the risk (improvement, internal relocation, state protection available).
     legal: UNHCR Guidelines on International Protection or foreign tribunal country guidance on this persecution type (only when relevant).
 Rules:
 - Use only country, province-level region, years, party/group/institution names and harm types. Never include personal names, exact dates, case numbers, towns/villages, employers, family details, or combinations that identify an applicant.

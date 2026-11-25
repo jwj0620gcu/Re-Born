@@ -203,7 +203,7 @@ const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국�
 2) selections: 쟁점에 대한 근거가 되는 문단을 고른다.
  - para_ids: 이 입력에 번호가 있는 문단만. 연속 문단 1~6개를 한 카드로 묶는다. 같은 절의 다른 측면(사례, 수치, 불처벌, 정부 대응)은 다른 카드로 나눈다.
  - 쟁점에 정면으로 답하는 문단을 넓게 고른다. 관련 절에서 1문단만 고르고 넘어가지 않는다. 쟁점과 무관하면 고르지 않는다(빈 배열 가능).
- - 위험을 줄이거나 진술과 충돌하는 문단도 고르고 stance=limits로 둔다.
+ - 쟁점의 위험을 뒷받침하는 문단만 고른다. 위험을 줄이거나 진술과 충돌하는(사건에 불리한) 문단은 고르지 않는다. 고른 문단의 stance는 supports다.
  - 지역 한정 문단보다 전국 단위 양상 서술을 우선한다.
  - translation: 고른 문단마다 1:1 국문 번역(평어체 "~하였다", "~이다"). 고유명사는 첫 등장 시 로마자 병기, 예: 켐 소카(Kem Sokha). 문단 수와 번역 수가 같아야 한다. 요약·생략 금지.
  - highlight: 쟁점과 가장 직접적으로 관련된 문장 한 개를 고른다. para_id는 선택한 문단 번호, original_sentence는 그 문단의 [S숫자], translation_sentence는 같은 문단의 국문 번역에서 대응하는 문장 순서(1부터)다. 번역에 [S숫자] 표지를 옮기지 않는다. 문장이 잘렸거나 명확히 대응하지 않으면 null. 숫자만 지정한다.
@@ -224,7 +224,7 @@ const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국�
    specificity: concrete(사건·수치·날짜·지역이 있는 서술) / general.
  - 난민 인정 여부나 사건 결론을 쓰지 않는다. 자리표시자([이름1] 등)는 쓰지 않는다.`;
 
-const PRIORITY_SELECTION = "시간이 제한된 1차 선별이다. 쟁점별로 가장 직접적인 본문 카드 하나를 우선 반환한다. 뚜렷한 제한·반대 근거가 있다면 그 카드 하나를 더 반환한다. 번역·근거·검증 필드 규칙은 그대로 적용한다.";
+const PRIORITY_SELECTION = "시간이 제한된 1차 선별이다. 쟁점별로 가장 직접적인 본문 카드 하나를 우선 반환한다. 번역·근거·검증 필드 규칙은 그대로 적용한다.";
 
 interface RawSelection {
   issue_id: string;
@@ -547,6 +547,8 @@ export function buildCards(
     if (paras.every((p) => p.heading)) return void rejected.push(`${label}: 소제목만 선택`);
     const a = s.assessment as unknown as Assessment;
     if (a.issue_fit === "none") return void rejected.push(`${label}: 쟁점과 무관(none)`);
+    // 사건에 불리한 근거는 조사 결과에 넣지 않는다 — 지시를 어기고 고른 경우도 여기서 걸러 낸다
+    if (a.stance === "limits") return void rejected.push(`${label}: 불리한 근거 제외`);
 
     // 중복 제거: 같은 쟁점에서 이미 쓴 문단과 겹치면 겹치지 않는 경우만 남긴다
     const seen = used.get(s.issue_id) ?? new Set<number>();
