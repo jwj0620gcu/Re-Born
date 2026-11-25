@@ -100,3 +100,25 @@ COI_CORPUS_SEARCH=1               # 창고 검색 켜기. 조사 결과가 달�
 ```
 
 창고 검색은 발견 단계의 결과를 바꾼다. 켜기 전후를 `tools/retrieval_eval.py`·`tools/collection_gap.py`로 비교한다.
+
+## 조사 기록 (사용량·번역문)
+
+조사 동작은 바꾸지 않고 숫자만 남긴다. 비밀 키(`SUPABASE_SECRET_KEY`)가 있을 때만 저장한다.
+
+- `research_usage` — 조사 한 번의 AI 사용량. `total`은 전체, `by_kind`는 호출 종류별(`evidence_selection` 선별·번역, `embedding` 등)로
+  `{ calls, failed, hedged, input, cached, output, reasoning, webSearches, ms }`를 담는다.
+  `hedged`는 느려서 같은 요청을 한 번 더 보낸 횟수다(취소된 쪽의 토큰은 응답이 없어 포함되지 않는다).
+  기관·국가·쟁점 수·문서 수·카드 수는 남기고, **쟁점 문장은 남기지 않는다.**
+- `coi_translations` — 근거 카드에 들어간 문단 번역. 열쇠는 문서 해시·문단 번호·모델·번역 지시 버전.
+  같은 문단이 다시 번역되면 먼저 저장된 번역을 그대로 두고 `seen_count`만 올린다.
+  **아직 조사에서 다시 쓰지는 않는다** — 문단이 사건 사이에 얼마나 겹치는지(`seen_count >= 2`) 먼저 본다.
+  발견 전용 출처의 번역은 넣지 않는다.
+
+조사당 비용을 볼 때:
+
+```sql
+select created_at, country, docs, cards, elapsed_ms,
+       total->>'input' as input, total->>'cached' as cached, total->>'output' as output,
+       total->>'reasoning' as reasoning, total->>'hedged' as hedged, total->>'webSearches' as web_searches
+from research_usage order by created_at desc limit 20;
+```
