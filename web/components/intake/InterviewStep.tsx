@@ -98,7 +98,10 @@ function CtxTag({ text }: { text: string }) {
   return (
     <p className="mb-1.5 flex w-fit max-w-full items-center gap-1.5 self-start rounded-full bg-secondary-50 px-2.5 py-1 text-left text-[0.74rem] font-semibold leading-snug text-brand-blue [word-break:keep-all]">
       <span aria-hidden="true" className="size-1.5 flex-none rounded-full bg-brand-blue" />
-      {text}
+      {/* 꼬리표는 한 줄만 — 길면 말줄임 (전체는 마우스를 올리면 보인다) */}
+      <span className="min-w-0 truncate" title={text}>
+        {text}
+      </span>
     </p>
   );
 }
@@ -106,6 +109,7 @@ function CtxTag({ text }: { text: string }) {
 /** 첫 인사말이 떠올랐다 사라지는 시간 — 아래 .greeting 애니메이션 길이(2.6s)와 같아야 한다 */
 const GREETING_MS = 2600;
 const LIST_TOP_FADE = "linear-gradient(to bottom, transparent, #000 24px)";
+const MEANINGLESS_TEXT = "답변을 이해하지 못했어요. 문장으로 다시 적어 주세요.";
 const WELCOME_BACK_TEXT = "다시 오셨네요. 더 알려 주실 내용이 있으면 이어서 적어 주세요. 다 됐으면 ‘다음 단계’를 눌러 주세요.";
 const EXTRA_OFF_TOPIC_TEXT = "이 대화는 사건 조사를 위한 것이라 그 이야기는 반영하지 않았어요. 사건에 대해 더 알려 주실 내용이 있으면 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const EXTRA_IMPLAUSIBLE_TEXT = "방금 내용은 앞뒤가 맞지 않아 반영하지 않았어요. 다시 한 번 적어 주시거나, 없으면 ‘다음 단계’를 눌러 주세요.";
@@ -385,7 +389,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
         setMessages((prev) => [
           ...prev,
           { role: "user", text: a },
-          { role: "ai", text: "답변을 이해하지 못했어요. 문장으로 다시 적어 주세요." },
+          { role: "ai", text: MEANINGLESS_TEXT },
         ]);
         return;
       }
@@ -403,7 +407,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
     // 규칙 질문: 동문서답이면 되묻되 MAX_REASKS번까지만 (넘으면 그대로 받아 대화가 막히지 않게). 답변은 기록하지 않음
     const check: { ok: boolean; hint?: string } = fromLlm
       ? isMeaningless(a)
-        ? { ok: false, hint: "답변을 이해하지 못했어요. 문장으로 다시 적어 주세요." }
+        ? { ok: false, hint: MEANINGLESS_TEXT }
         : { ok: true }
       : reasks.current >= MAX_REASKS && !isMeaningless(a)
         ? { ok: true }
@@ -413,10 +417,11 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
       setMessages((prev) => [
         ...prev,
         { role: "user", text: a },
+        // 꼬리표에 질문 전체를 다시 싣지 않는다(바로 위 말풍선에 있다) — 길어져서 핵심이 묻힌다.
+        // 뜻 없는 입력이면 안내 한 문장만, 질문과 어긋난 답이면 무엇을 적으면 되는지를 붙인다
         {
           role: "ai",
-          text: `조금 다르게 이해한 것 같아요. ${check.hint ?? "다시 한 번 답해 주세요."}`,
-          ctx: current.q,
+          text: isMeaningless(a) ? MEANINGLESS_TEXT : `조금 다르게 이해한 것 같아요. ${check.hint ?? "다시 한 번 답해 주세요."}`,
         },
       ]);
       if (clear) setValue("");
