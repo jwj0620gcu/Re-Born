@@ -15,9 +15,13 @@ import type { ResearchEvent } from "@/lib/research/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-/** 플랫폼 함수 최대 실행 시간(초). 파이프라인 시간 예산은 이보다 짧게 잡는다. */
-export const maxDuration = 300;
-const BUDGET_MS = 270_000;
+/**
+ * 플랫폼 함수 최대 실행 시간(초) — Vercel Pro의 상한. 파이프라인 시간 예산은 마무리(중복 정리·저장)를 위해 이보다 짧게 잡는다.
+ * 300초/270초일 때는 찾은 문서의 절반 이상을 시간 때문에 못 읽는 조사가 대부분이었다(2026-11-24 저장 조사 5건 중 4건이 예산을 다 씀,
+ * 조사당 최대 31건 누락). 변호사 PRD의 목표는 쟁점당 15분 이내다.
+ */
+export const maxDuration = 800;
+const BUDGET_MS = 720_000;
 
 // 조사는 비용이 크다: IP당 1시간 6회 (메모리 방식 — 한계는 lib/apiGuard.ts 주석 참고)
 const rateLimited = createRateLimiter(60 * 60 * 1000, 6);
