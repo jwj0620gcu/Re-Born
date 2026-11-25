@@ -160,7 +160,7 @@ export type ResearchEvent =
   | { type: "plan"; issueId: string; caseTypes: string[]; queries: string[]; editions: string[] }
   | { type: "doc"; row: DocRow }
   | { type: "card"; card: EvidenceCard }
-  | { type: "card_annotations"; id: string; sha256: string; annotations: Pick<EvidenceCard, "translation" | "relevance" | "limits" | "purpose" | "annotationReview"> }
+  | { type: "card_annotations"; id: string; sha256: string; annotations: Pick<EvidenceCard, "translation" | "relevance" | "limits" | "purpose" | "annotationReview" | "highlight"> }
   | { type: "support"; support: IssueSupport[] }
   | { type: "log"; message: string }
   | { type: "error"; code: string; message: string }

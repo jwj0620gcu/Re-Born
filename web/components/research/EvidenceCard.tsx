@@ -67,10 +67,11 @@ function ScoreRing({ pct, label }: { pct: number; label: string }) {
   );
 }
 
-export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
+export default function EvidenceCard({ card, issueText, adopted, running, onToggle }: {
   card: Card;
   issueText?: string;
   adopted: boolean;
+  running?: boolean;
   onToggle: () => void;
 }) {
   const [readingMode, setReadingMode] = useState<(typeof READING_MODES)[number]["id"]>("paired");
@@ -120,7 +121,7 @@ export default function EvidenceCard({ card, issueText, adopted, onToggle }: {
               <button type="button" key={item.id} aria-pressed={mode === item.id} onClick={() => setReadingMode(item.id)}
                 className={`rounded-md px-2.5 py-1.5 text-xs font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${mode === item.id ? "bg-white text-secondary-800 shadow-sm" : "text-gray-700 hover:bg-white/70"}`}>{item.label}</button>
             ))}
-          </div> : <span className="text-xs font-medium text-gray-600">국문 번역 확인 필요</span>}
+          </div> : <span className="text-xs font-medium text-gray-600">{running && card.annotationReview?.translation ? "국문 번역 중" : "국문 번역 확인 필요"}</span>}
         </div>
         <ol className="overflow-hidden rounded-xl border border-gray-200">
           {card.original.map((original, index) => {

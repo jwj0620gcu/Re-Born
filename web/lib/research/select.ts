@@ -197,10 +197,33 @@ const SELECT_SCHEMA = {
   },
 } as const;
 
-/** 번역 지시(문체·고유명사 표기 등)를 바꾸면 올린다 — 저장해 둔 번역과 섞이지 않게 하는 열쇠다 */
-export const TRANSLATION_PROMPT_VERSION = "select-1";
+const ANNOTATION_FIELDS = new Set(["translation", "highlight", "relevance", "purpose", "limits"]);
+const selectionItem = SELECT_SCHEMA.properties.selections.items;
+const ORIGINAL_SELECTION_SCHEMA = {
+  ...SELECT_SCHEMA,
+  properties: {
+    ...SELECT_SCHEMA.properties,
+    selections: {
+      ...SELECT_SCHEMA.properties.selections,
+      items: {
+        ...selectionItem,
+        required: selectionItem.required.filter(key => !ANNOTATION_FIELDS.has(key)),
+        properties: Object.fromEntries(Object.entries(selectionItem.properties).filter(([key]) => !ANNOTATION_FIELDS.has(key))),
+      },
+    },
+  },
+};
 
-const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국정보(COI) 근거 선별자다. 한 문서에서 번호가 붙은 문단들과 쟁점 목록(영문 명제)을 받는다.
+/** 번역 지시(문체·고유명사 표기 등)를 바꾸면 올린다 — 저장해 둔 번역과 섞이지 않게 하는 열쇠다 */
+export const TRANSLATION_PROMPT_VERSION = "select-2";
+
+const SELECT_ANNOTATION_INSTRUCTIONS = ` - translation: 고른 문단마다 1:1 국문 번역(평어체 "~하였다", "~이다"). 고유명사는 첫 등장 시 로마자 병기, 예: 켐 소카(Kem Sokha). 문단 수와 번역 수가 같아야 한다. 요약·생략 금지.
+ - highlight: 쟁점과 가장 직접적으로 관련된 문장 한 개를 고른다. para_id는 선택한 문단 번호, original_sentence는 그 문단의 [S숫자], translation_sentence는 같은 문단의 국문 번역에서 대응하는 문장 순서(1부터)다. 번역에 [S숫자] 표지를 옮기지 않는다. 문장이 잘렸거나 명확히 대응하지 않으면 null. 숫자만 지정한다.
+ - relevance: 이 자료에서 쟁점과 관련해 무엇을 확인할 수 있는지 해요체로 한두 문장. "자료를 제시해요" 대신 자료에 적힌 사실과 출처의 진술을 구분해 구체적으로 쓴다.
+ - purpose: 증거설명서에 적을 입증취지. relevance와 같은 내용을 법원 서면 문체로 한 문장, "~한 사실"처럼 명사형으로 끝낸다. 예: "당국이 가정교회 참석자를 체포하여 기소한 사실", 출처의 진술이면 "~라고 보고한 사실". 해요체·합니다체를 쓰지 않고 마침표를 찍지 않는다. 선택한 문단에 적힌 내용만 쓰고 평가·결론을 더하지 않는다.
+ - limits: 인용 전에 확인할 점이나 적용 범위의 한계를 해요체로 쓴다. 일치 항목을 반복하지 않는다. 뚜렷한 한계가 없다면 "인용하기 전에 원문 맥락을 확인해 주세요."처럼 쓴다. relevance와 limits에만 해요체를 쓴다.`;
+
+const selectInstructions = (deferAnnotations: boolean) => `너는 난민 사건 변호사를 돕는 출신국정보(COI) 근거 선별자다. 한 문서에서 번호가 붙은 문단들과 쟁점 목록(영문 명제)을 받는다.
 할 일:
 1) meta: 문단에 적힌 값만 옮긴다. publisher(발행기관), title(문서 제목), published(발행일, 문서에 적힌 그대로), coverage(다루는 시기, 예: "2019" 또는 "2015-2017"). 문단에 없으면 null. 추정 금지.
 2) selections: 쟁점에 대한 근거가 되는 문단을 고른다.
@@ -208,12 +231,7 @@ const SELECT_INSTRUCTIONS = `너는 난민 사건 변호사를 돕는 출신국�
  - 쟁점에 정면으로 답하는 문단을 넓게 고른다. 관련 절에서 1문단만 고르고 넘어가지 않는다. 쟁점과 무관하면 고르지 않는다(빈 배열 가능).
  - 쟁점의 위험을 뒷받침하는 문단만 고른다. 위험을 줄이거나 진술과 충돌하는(사건에 불리한) 문단은 고르지 않는다. 고른 문단의 stance는 supports다.
  - 지역 한정 문단보다 전국 단위 양상 서술을 우선한다.
- - translation: 고른 문단마다 1:1 국문 번역(평어체 "~하였다", "~이다"). 고유명사는 첫 등장 시 로마자 병기, 예: 켐 소카(Kem Sokha). 문단 수와 번역 수가 같아야 한다. 요약·생략 금지.
- - highlight: 쟁점과 가장 직접적으로 관련된 문장 한 개를 고른다. para_id는 선택한 문단 번호, original_sentence는 그 문단의 [S숫자], translation_sentence는 같은 문단의 국문 번역에서 대응하는 문장 순서(1부터)다. 번역에 [S숫자] 표지를 옮기지 않는다. 문장이 잘렸거나 명확히 대응하지 않으면 null. 숫자만 지정한다.
- - relevance: 이 자료에서 쟁점과 관련해 무엇을 확인할 수 있는지 해요체로 한두 문장. "자료를 제시해요" 대신 자료에 적힌 사실과 출처의 진술을 구분해 구체적으로 쓴다.
- - purpose: 증거설명서에 적을 입증취지. relevance와 같은 내용을 법원 서면 문체로 한 문장, "~한 사실"처럼 명사형으로 끝낸다. 예: "당국이 가정교회 참석자를 체포하여 기소한 사실", 출처의 진술이면 "~라고 보고한 사실". 해요체·합니다체를 쓰지 않고 마침표를 찍지 않는다. 선택한 문단에 적힌 내용만 쓰고 평가·결론을 더하지 않는다.
- - limits: 인용 전에 확인할 점이나 적용 범위의 한계를 해요체로 쓴다. 일치 항목을 반복하지 않는다. 뚜렷한 한계가 없다면 "인용하기 전에 원문 맥락을 확인해 주세요."처럼 쓴다. relevance와 limits에만 해요체를 쓴다.
- - assessment는 범주만 고른다. 애매하면 낮은 쪽을 고른다. 높게 매겨 점수를 올리지 않는다.
+${deferAnnotations ? "" : SELECT_ANNOTATION_INSTRUCTIONS + "\n"} - assessment는 범주만 고른다. 애매하면 낮은 쪽을 고른다. 높게 매겨 점수를 올리지 않는다.
    issue_fit: direct(쟁점 명제에 바로 답함) / partial(일부 요소만) / background(일반 정황) / none
    신고 뒤 실제 보호 여부가 쟁점일 때는 보호 조치 제공·거부, 피해자 안전이나 재피해 결과가 선택한 문단에 명시되어야 직접 근거다.
    신고 창구·신고 접수·수사·송치·기소·제도 소개만 있으면 절차 근거다. 피해자 보호 결과를 추정하거나 소수 사례를 전국으로 일반화하지 않는다.
@@ -296,16 +314,14 @@ export async function judgeDocument(
   doc: CollectedDoc,
   shown: readonly number[],
   issues: readonly IssueQuery[],
-  hints: { countryEn: string; regionEn: string | null; period: string | null; keepFullSelection?: boolean },
+  hints: { countryEn: string; regionEn: string | null; period: string | null; keepFullSelection?: boolean; deferAnnotations?: boolean },
 ): Promise<RawJudgement> {
   const byId = new Map(doc.paragraphs.map((p) => [p.paraId, p]));
   const lines = shown.map((id) => {
     const p = byId.get(id)!;
     const where = p.page ? ` p.${p.page}${p.pageEnd && p.pageEnd !== p.page ? `-${p.pageEnd}` : ""}` : "";
     const tag = p.heading ? " [소제목]" : p.footnote ? " [각주]" : "";
-    const ranges = sentenceRanges(p.text, ORIGINAL_SENTENCES);
-    const numbered = p.text.slice(0, ranges[0]?.start ?? p.text.length) + ranges
-      .map(({ start }, index) => `[S${index + 1}] ${p.text.slice(start, ranges[index + 1]?.start)}`).join("");
+    const numbered = hints.deferAnnotations ? p.text : numberOriginalSentences(p.text);
     return `#${id}${where}${tag}\n${numbered}`;
   });
   const input = [
@@ -320,18 +336,24 @@ export async function judgeDocument(
   const expanded = !hints.keepFullSelection && shown.length > CONTEXT_BATCH_LIMIT;
   const { value } = await structured(cfg, {
     name: "evidence_selection",
-    schema: SELECT_SCHEMA as unknown as Record<string, unknown>,
-    instructions: SELECT_INSTRUCTIONS,
+    schema: hints.deferAnnotations ? ORIGINAL_SELECTION_SCHEMA : SELECT_SCHEMA,
+    instructions: selectInstructions(Boolean(hints.deferAnnotations)),
     input,
     // 확장된 후보 묶음은 문서별 제한 안에 번역까지 끝날 가능성을 높인다.
     effort: expanded ? "low" : "medium",
-    maxOutputTokens: 16000,
+    maxOutputTokens: hints.deferAnnotations ? 8000 : 16000,
     timeoutMs: 120_000,
-    hedgeAfterMs: expanded ? 35_000 : 60_000,
-    hedgeInstructions: expanded ? PRIORITY_SELECTION : undefined,
+    hedgeAfterMs: expanded || hints.deferAnnotations ? 35_000 : 60_000,
+    hedgeInstructions: expanded && !hints.deferAnnotations ? PRIORITY_SELECTION : undefined,
     parse: parseJudgement,
   });
   return value;
+}
+
+function numberOriginalSentences(text: string): string {
+  const ranges = sentenceRanges(text, ORIGINAL_SENTENCES);
+  return text.slice(0, ranges[0]?.start ?? text.length) + ranges
+    .map(({ start }, index) => `[S${index + 1}] ${text.slice(start, ranges[index + 1]?.start)}`).join("");
 }
 
 // ── 게이트·카드 (결정적) ─────────────────────────────────────
@@ -460,10 +482,11 @@ function validateAnnotations(draft: AnnotationDraft, originals: readonly string[
 const REPAIR_SCHEMA = {
   type: "object", additionalProperties: false, required: ["cards"],
   properties: { cards: { type: "array", items: {
-    type: "object", additionalProperties: false, required: ["id", "translation", "relevance", "limits", "purpose"],
+    type: "object", additionalProperties: false, required: ["id", "translation", "relevance", "limits", "purpose", "highlight"],
     properties: {
       id: { type: "string" }, translation: { type: "array", items: { type: "string" } },
       relevance: { type: "string" }, limits: { type: "string" }, purpose: { type: "string" },
+      highlight: selectionItem.properties.highlight,
     },
   } } },
 } as const;
@@ -480,13 +503,15 @@ export async function repairAnnotations(
   const { value } = await structured(cfg, {
     name: "evidence_annotation_repair",
     schema: REPAIR_SCHEMA,
-    instructions: "제공된 원문 발췌와 쟁점만 사용하세요. 각 카드의 id를 그대로 사용하고, 원문 순서에 맞춰 문단마다 한 개의 한국어 번역을 작성하세요. relevance와 limits는 해요체로, purpose는 서면의 입증취지를 명사형으로 쓰세요. pending에서 true인 항목만 다시 작성하고, 다른 항목은 빈 값으로 두세요. 각주·문단 식별자·자리표시자를 새로 넣지 마세요. 판단할 수 없는 값은 빈 문자열로 두세요.",
+    instructions: "제공된 원문 발췌와 쟁점만 사용하세요. id를 그대로 사용하고 문단마다 한국어 번역을 한 개 작성하세요. 요약·생략 없이 평어체로 번역하고 고유명사는 첫 등장 시 로마자를 병기하세요. relevance와 limits는 해요체로, purpose는 서면의 입증취지를 명사형으로 쓰세요. pending에서 true인 항목만 작성하고 나머지는 빈 값으로 두세요. 번역에서 [S숫자]는 빼고 각주·식별자·자리표시자를 새로 넣지 마세요. 번역을 작성했으면 쟁점에 가장 가까운 문장의 para_id, 원문·번역의 문장 순서를 highlight에 지정하세요. 대응이 분명하지 않으면 null로 두세요.",
     input: JSON.stringify(pending.map(card => ({
       id: card.id, pending: card.annotationReview, issue: issues.find(issue => issue.issueId === card.issueId)?.englishIssue,
-      original: card.original.map(para => para.text),
+      original: card.original.map(para => ({
+        para_id: para.paraId, text: card.annotationReview?.translation ? numberOriginalSentences(para.text) : para.text,
+      })),
     }))),
     effort: "low",
-    timeoutMs: 15_000,
+    timeoutMs: 30_000,
     maxOutputTokens: 8000,
     parse: value => {
       if (!isRecord(value) || !Array.isArray(value.cards)) return null;
@@ -494,7 +519,7 @@ export async function repairAnnotations(
         if (!isRecord(row) || typeof row.id !== "string" || !Array.isArray(row.translation) ||
           !row.translation.every((text): text is string => typeof text === "string")) return [];
         return [{ id: row.id, translation: row.translation, relevance: strOrNull(row.relevance) ?? "",
-          limits: strOrNull(row.limits) ?? "", purpose: strOrNull(row.purpose) ?? undefined }];
+          limits: strOrNull(row.limits) ?? "", purpose: strOrNull(row.purpose) ?? undefined, highlight: parseHighlight(row.highlight) }];
       });
     },
   });
@@ -508,8 +533,10 @@ export async function repairAnnotations(
     if (!translation && !notes) return [];
     const review = { translation: Boolean(card.annotationReview?.translation && !translation),
       notes: Boolean(card.annotationReview?.notes && !notes) };
+    const highlight = translation ? resolveHighlight(draft.highlight, card.original, checked.translation) : undefined;
     return [{ ...card,
       ...(translation && { translation: checked.translation }),
+      ...(highlight && { highlight }),
       ...(notes && { relevance: checked.relevance, limits: annotationLimits(checked.limits, publicCopy), purpose: checked.purpose }),
       annotationReview: review.translation || review.notes ? review : undefined,
     }];
@@ -605,7 +632,7 @@ export function buildCards(
 
 function resolveHighlight(
   choice: RawSelection["highlight"],
-  paragraphs: readonly Paragraph[],
+  paragraphs: readonly (Pick<Paragraph, "paraId" | "text" | "fragment"> & Partial<Pick<Paragraph, "heading" | "footnote">>)[],
   translations: readonly string[],
 ): EvidenceCard["highlight"] {
   if (!choice || !translations.length) return;
