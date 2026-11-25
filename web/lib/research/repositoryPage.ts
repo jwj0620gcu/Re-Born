@@ -3,6 +3,23 @@ import { DomUtils, parseDocument } from "htmlparser2";
 const HOSTS = new Set(["www.ecoi.net", "www.refworld.org", "reliefweb.int"]);
 const hasClass = (classes: string | undefined, name: string) => classes?.split(/\s+/).includes(name) ?? false;
 
+export function ecoiOriginalLink(html: string, recordUrl: string): string | undefined {
+  const id = new URL(recordUrl).pathname.match(/\/(\d+)\.html$/)?.[1];
+  if (!id) return undefined;
+  const doc = parseDocument(html);
+  const content = DomUtils.findOne(tag => hasClass(tag.attribs.class, "document-content"), doc.children);
+  const sidebar = content && DomUtils.nextElementSibling(content);
+  const metadata = sidebar && DomUtils.findOne(tag => hasClass(tag.attribs.class, "document-metadata") &&
+    tag.attribs["data-ecoi-id"] === id, [sidebar]);
+  if (!metadata) return undefined;
+  const label = DomUtils.findOne(tag => tag.name === "dt" &&
+    /^(?:original link|originallink):?$/i.test(DomUtils.textContent(tag).trim()), metadata.children);
+  const field = label && DomUtils.nextElementSibling(label);
+  if (field?.name !== "dd") return undefined;
+  const links = DomUtils.findAll(tag => tag.name === "a" && !!tag.attribs.href, field.children);
+  return links.length === 1 ? links[0].attribs.href : undefined;
+}
+
 export function repositoryPage(url: string, html: string): { attachment?: string; body?: string } | undefined {
   if (!URL.canParse(url)) return undefined;
   const base = new URL(url);
@@ -18,6 +35,15 @@ export function repositoryPage(url: string, html: string): { attachment?: string
   const doc = parseDocument(html);
   const bodyClass = ecoiId ? "document-content" : "rw-report__content";
   const body = DomUtils.findOne(tag => hasClass(tag.attribs.class, bodyClass), doc.children);
+  if (ecoiId && body) {
+    // Associated-document titles and abstracts belong to the catalogue, not this document.
+    for (const child of body.children.slice()) {
+      if (!DomUtils.isTag(child) || !hasClass(child.attribs.class, "doc-list")) continue;
+      const heading = DomUtils.prevElementSibling(child);
+      if (heading?.name === "h3") DomUtils.removeElement(heading);
+      DomUtils.removeElement(child);
+    }
+  }
   const attachmentSection = relief
     ? DomUtils.findOne(tag => hasClass(tag.attribs.class, "rw-attachment--report"), doc.children)
     : null;
@@ -38,8 +64,7 @@ export function repositoryPage(url: string, html: string): { attachment?: string
   const content = body && DomUtils.findAll(tag => tag.name === "p" || tag.name === "blockquote" || tag.name === "table", body.children);
   const inline = content?.some(tag => DomUtils.textContent(tag).trim().length >= 60);
   const inlineBody = inline && body ? DomUtils.getInnerHTML(body) : "";
-  if (inlineBody && ecoiId) return { body: inlineBody };
   if (attachment) return { attachment: attachment.origin + attachment.pathname, body: inlineBody };
-  if (ecoiId && body) return { body: "" };
+  if (ecoiId && body) return { body: inlineBody };
   return body ? { body: DomUtils.getInnerHTML(body) } : undefined;
 }

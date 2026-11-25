@@ -276,3 +276,34 @@ it("검색 주소 대조를 통과하지 못한 EUAA PDF도 확인하고 Q54의 
   });
   expect(request.mock.calls.map(([, opts]) => JSON.parse(String(opts?.body)).url)).toEqual([official, copy]);
 });
+
+it.each([
+  ["https://reports.example/public/2024.pdf", true],
+  ["https://reports.example/public/2023.pdf", false],
+])("게재본 원본 링크로 판본을 대조한 뒤 같은 기록의 PDF만 요청한다 (%s)", async (linked, matches) => {
+  const original = "https://reports.example/public/2024.pdf";
+  const record = "https://www.ecoi.net/en/document/4321.html";
+  const attachment = "https://www.ecoi.net/en/file/local/4321/report.pdf";
+  const html = new TextEncoder().encode(`
+    <div class="document-content">
+      <a href="${attachment}">PDF</a>
+      <h3>Associated documents</h3>
+      <div class="doc-list"><p>This is a long description of an associated summary and cannot serve as the original.</p></div>
+      <a href="${original}">An arbitrary link outside the catalogue metadata</a>
+    </div>
+    <div class="document-metadata" data-ecoi-id="4321"><dl><dt>Original link:</dt><dd><a href="${linked}">Original</a></dd></dl></div>
+  `);
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(html, {
+    headers: { "Content-Type": "text/html", "X-Coi-Final-Url": record, "X-Coi-Sha256": sha256(html) },
+  })).mockResolvedValueOnce(pdf(attachment));
+  vi.stubGlobal("fetch", request);
+  const collect = researchCollector(undefined, endpoint, "test-token");
+  const result = await collect(record, true, original);
+  if (matches) {
+    expect(result).toMatchObject({ ok: true, finalUrl: attachment, kind: "pdf", publicCopy: true });
+    expect(request).toHaveBeenCalledTimes(2);
+  } else {
+    expect(result).toMatchObject({ ok: false, reason: "게재본의 원본 주소가 일치하지 않아요" });
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+});
