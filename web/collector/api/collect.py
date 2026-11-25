@@ -16,7 +16,11 @@ from urllib.parse import quote, urljoin, urlsplit
 from protego import Protego
 from scrapling.fetchers import Fetcher
 
-POLICY = json.loads((Path(__file__).resolve().parent.parent / "policy.json").read_text())
+CONFIG = Path(__file__).resolve().parent.parent
+POLICY = json.loads((CONFIG / "policy.json").read_text())
+VERIFIED_URLS = {
+    source["url"] for source in json.loads((CONFIG / "verified-sources.json").read_text())
+}
 AUTOMATIC = set(POLICY["automatic"])
 REGISTERED = AUTOMATIC | set(POLICY["robotsRequired"])
 DISCOVERY_ONLY = set(POLICY["discoveryOnly"])
@@ -154,7 +158,7 @@ def collect(url):
                 return "robots_challenge"
             if status == 200 and "text/plain" in headers.get("content-type", "") and len(body) <= MAX_ROBOTS_BYTES:
                 robot = Protego.parse(body.decode("utf-8", "replace"))
-            elif status in {404, 410} and (u.hostname in AUTOMATIC or
+            elif status in {404, 410} and (url in VERIFIED_URLS or u.hostname in AUTOMATIC or
                     (u.hostname not in REGISTERED and not has_source_approval(u))):
                 robot = Protego.parse("")
             else:

@@ -6,6 +6,7 @@
  * 이 파일의 규칙으로 정한다. 출처: .claude/skills/coi-research/SKILL.md 2-A, references/sources.md.
  */
 import type { Assessment } from "./types";
+import { verifiedSource } from "./verifiedSources";
 
 export type CaseType =
   | "political"
@@ -313,6 +314,8 @@ function domainSeries(url: string): SourceSeries[] {
  * 같은 도메인에 시리즈가 여럿이면 경로 패턴이 맞는 것만 인정한다 — 다른 시리즈로 잘못 묶이면 판본 중복 제거에서 빠진다.
  */
 export function seriesForUrl(url: string): SourceSeries | null {
+  const source = verifiedSource(url);
+  if (source) return SERIES.find((series) => series.id === source.series) ?? null;
   const list = domainSeries(url);
   let path = "";
   try {
@@ -330,6 +333,8 @@ export function isBlocked(url: string): boolean {
 
 /** 도메인으로 정할 수 있는 출처 등급 기본값. 모델 판정이 이보다 높으면 이 값으로 낮춘다(과대평가 방지). */
 export function tierForUrl(url: string): Assessment["source_tier"] | null {
+  const source = verifiedSource(url);
+  if (source) return source.tier;
   const series = domainSeries(url)[0];
   if (series) return series.tier;
   const host = domainOf(url);
@@ -340,7 +345,7 @@ export function tierForUrl(url: string): Assessment["source_tier"] | null {
 }
 
 export function publisherForUrl(url: string): string | null {
-  return domainSeries(url)[0]?.publisher ?? null;
+  return verifiedSource(url)?.publisher ?? domainSeries(url)[0]?.publisher ?? null;
 }
 
 const STOPWORDS = new Set(
@@ -456,6 +461,8 @@ function fill(template: string, country: string, edition: string, topic: string)
 export function coveredYearFromUrl(url: string, title: string): number | null {
   const series = seriesForUrl(url);
   if (!series || series.rule === "topical") return null;
+  const registeredYear = verifiedSource(url)?.year;
+  if (registeredYear !== undefined) return registeredYear;
   // 호스트(2017-2021.state.gov 같은 아카이브 이름)의 연도는 판 연도가 아니므로 경로·제목만 본다
   let path = "";
   try {

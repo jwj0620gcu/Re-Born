@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { canonUrl, detectKind, docIdFor, fetchDocument, isPublicAddress, sha256, urlProblem } from "../fetchDoc";
 import { sourceLinks, textFragment } from "../links";
 
@@ -37,6 +37,16 @@ describe("SSRF 방어", () => {
 });
 
 describe("수집", () => {
+  it.each([
+    { body: "<html>Archive home</html>", type: "text/html", reason: "robots_invalid" },
+    { body: "User-agent: *\nDisallow: /report.pdf", type: "text/plain", reason: "robots_denied" },
+  ])("등록 경로의 수집 규칙을 적용한다 ($reason)", async ({ body, type, reason }) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(body, { headers: { "content-type": type } }));
+    const r = await fetchDocument("https://public.example/report.pdf", { resolve: publicDns, fetchImpl: request, respectRobots: true });
+    expect(r).toMatchObject({ ok: false, reason });
+    expect(request.mock.calls.map(([url]) => url)).toEqual(["https://public.example/robots.txt"]);
+  });
+
   it("PDF 바이트를 받아 SHA-256을 남긴다", async () => {
     const body = enc("%PDF-1.4 fake");
     const fetchImpl = (async () => new Response(body, { headers: { "content-type": "application/octet-stream" } })) as typeof fetch;

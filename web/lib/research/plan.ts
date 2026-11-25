@@ -24,6 +24,7 @@ export interface IssuePlan {
 export interface ResearchPlan {
   countryEn: string;
   regionEn: string | null;
+  period?: string | null;
   editions: EditionTarget[];
   issues: IssuePlan[];
 }
@@ -160,5 +161,5 @@ export async function buildPlan(cfg: LlmConfig, input: ResearchInput, now = new 
     const topical = editionTargets({ caseTypes: ip.caseTypes, country: countryEn, period: input.period, topic: ip.topic, now }).filter((t) => t.edition === null);
     for (const t of topical) if (safeQuery(t.query)) ip.queries.unshift({ text: t.query, kind: "edition", seriesId: t.seriesId });
   }
-  return { countryEn, regionEn, editions: annual.filter((t) => safeQuery(t.query)), issues };
+  return { countryEn, regionEn, period: input.period, editions: annual.filter((t) => safeQuery(t.query)), issues };
 }
