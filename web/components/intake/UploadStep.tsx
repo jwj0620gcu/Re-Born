@@ -254,7 +254,7 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
                           {it.reason}
                         </p>
                       ) : (
-                        <p className="truncate text-[0.78rem] text-gray-500">
+                        <p className={["truncate text-[0.78rem]", it.status === "ready" ? "text-[#0f1b3d]" : "text-gray-500"].join(" ")}>
                           {it.status === "reading"
                             ? it.ocrAt
                               ? `글자 읽는 중 · ${it.ocrAt[0]}/${it.ocrAt[1]}쪽`

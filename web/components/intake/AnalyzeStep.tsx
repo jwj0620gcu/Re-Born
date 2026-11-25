@@ -94,7 +94,7 @@ export default function AnalyzeStep({ maskedText, masks, maskCount, previous = n
   return (
     <StepShell
       current="analyze"
-      title={allDone ? <>자료를 다 읽었어요</> : <>자료를 읽고 있어요</>}
+      title={<span className="font-semibold text-[#191f28]">{allDone ? "보내주신 자료를 다 읽었어요" : "보내주신 자료를 읽고 있어요"}</span>}
       subtitle={
         allDone
           ? analysis?.source === "rules"
@@ -119,7 +119,7 @@ export default function AnalyzeStep({ maskedText, masks, maskCount, previous = n
           return (
             <li
               key={i}
-              className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white px-4 py-3 text-[0.95rem] shadow-[0_1px_2px_rgb(15_23_42/0.03)] motion-safe:animate-[fadeIn_0.3s_ease]"
+              className="raised-card flex items-center gap-3 rounded-2xl border border-gray-200/80 px-4 py-3.5 text-[0.95rem] motion-safe:animate-[fadeIn_0.3s_ease]"
             >
               {done && line.warn ? (
                 <svg className="size-5 flex-none text-amber-500 motion-safe:animate-[pop_0.25s_ease]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-label="확인 필요">
@@ -137,7 +137,7 @@ export default function AnalyzeStep({ maskedText, masks, maskCount, previous = n
                   <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                 </svg>
               )}
-              <span className={done ? (line.warn ? "text-amber-700" : "text-gray-800") : "text-gray-500"}>
+              <span className={done ? "font-medium text-[#191f28]" : "text-gray-500"}>
                 {done ? line.done : line.running}
               </span>
             </li>
