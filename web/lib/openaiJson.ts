@@ -8,6 +8,8 @@
  * 두 브랜치가 합쳐지면 인터뷰도 이 함수를 쓰게 바꾼다.
  */
 
+import { UNTRUSTED_INPUT_RULE } from "@/lib/promptGuard";
+
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 /**
  * 추론 모델은 "minimal"을 거부하는 것이 있다(gpt-6-luna). "low"는 GPT-5 계열도 지원한다.
@@ -57,7 +59,8 @@ export async function callOpenAIJson(c: OpenAIJsonCall): Promise<OpenAIJsonResul
       body: JSON.stringify({
         model: c.model,
         messages: [
-          { role: "system", content: c.system },
+          // 입력 속 지시를 따르지 않게 하는 규칙을 모든 호출에 붙인다 (lib/promptGuard.ts)
+          { role: "system", content: `${c.system}\n\n${UNTRUSTED_INPUT_RULE}` },
           { role: "user", content: c.user },
         ],
         response_format: { type: "json_schema", json_schema: { name: c.schemaName, strict: true, schema: c.schema } },
