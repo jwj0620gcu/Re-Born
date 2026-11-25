@@ -16,6 +16,12 @@
     {"hostname": "reliefweb.int", "exactPaths": [], "pathPrefixes": ["/"]}
   ],
   "publicCopies": {
+    "https://www.refworld.org/policy/countrypos/unhcr/2024/en/147710": "https://www.ecoi.net/en/file/local/2106032/ipcs_haiti_20_march_2024_final_0.pdf",
+    "https://www.refworld.org/policy/countrypos/unhcr/2024/147710": "https://www.ecoi.net/en/file/local/2106032/ipcs_haiti_20_march_2024_final_0.pdf",
+    "https://www.refworld.org/sites/default/files/2024-03/ipcs_haiti_20_march_2024_final_0.pdf": "https://www.ecoi.net/en/file/local/2106032/ipcs_haiti_20_march_2024_final_0.pdf",
+    "https://www.uscirf.gov/sites/default/files/2025-04/Iran%202025%20USCIRF%20Annual%20Report.pdf": "https://www.ecoi.net/en/file/local/2124278/Iran%202025%20USCIRF%20Annual%20Report.pdf",
+    "https://www.crisisgroup.org/sites/default/files/2025-03/oth-iran-march-2025-18iii25.pdf": "https://www.ecoi.net/en/file/local/2123177/oth-iran-march-2025-18iii25.pdf",
+    "https://www.ohchr.org/en/press-releases/2022/08/iran-un-experts-alarmed-escalating-religious-persecution": "https://www.ecoi.net/en/document/2077818.html",
     "https://coi.euaa.europa.eu/administration/easo/PLib/2024_08_EUAA_COI_Query_Response_Q54_Iran_Situation_of_Christian_Returnees.pdf": "https://www.ecoi.net/en/file/local/2113439/2024_08_EUAA_COI_Query_Response_Q54_Iran_Situation_of_Christian_Returnees.pdf",
     "https://www.gov.uk/government/publications/afghanistan-country-policy-and-information-notes/country-policy-and-information-note-fear-of-the-taliban-afghanistan-february-2026-accessible": "https://assets.publishing.service.gov.uk/media/69a0669cc497bac082bc7743/AFG_CPIN_Fear_of_the_Taliban.pdf",
     "https://www.gov.uk/government/publications/afghanistan-country-policy-and-information-notes/country-policy-and-information-note-humanitarian-situation-afghanistan-april-2026-accessible": "https://assets.publishing.service.gov.uk/media/69df8d9fa68b527bd9408ecc/AFG_CPIN_Humanitarian_situation.pdf"

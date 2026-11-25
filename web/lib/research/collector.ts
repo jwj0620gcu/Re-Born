@@ -49,8 +49,11 @@ function collectionRoute(url: string, verified: boolean) {
     /^\/administration\/easo\/PLib\/[^/]+\.pdf$/i.test(candidate?.pathname ?? "");
   const registered = !!host && allowed.has(host);
   const target = verified && registered ? url.split("#", 1)[0] : clean;
-  const scopedCopy = host ? scopedOfficialCopyFor(new URL(url)) : undefined;
-  const copy = scopedCopy?.url ?? (host ? copies.get(target) ?? copies.get(clean) : undefined);
+  const original = host ? new URL(url) : undefined;
+  const scopedCopy = original ? scopedOfficialCopyFor(original) : undefined;
+  const copyLanguageMatches = original && (host !== "www.refworld.org" ||
+    original.searchParams.getAll("lang").every(language => language === "en"));
+  const copy = scopedCopy?.url ?? (copyLanguageMatches ? copies.get(target) ?? copies.get(clean) : undefined);
   const targets: string[] = [];
   if (registered || (candidate && (verified || repositoryDocument || officialReport) && canCheckPublicHost(candidate) && !isBlocked(clean))) targets.push(target);
   if (copy && hostname(copy) && canCheckPublicHost(new URL(copy))) targets.push(copy);
