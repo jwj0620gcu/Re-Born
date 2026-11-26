@@ -44,6 +44,13 @@ describe("출처별 발행일 확인", () => {
     expect(html("https://reports.example/article", '<meta property="article:published_time" content="2025-06-10">')).toBe("2025-06-10");
   });
 
+  it("연례 보고서의 판과 맞지 않는 웹 메타데이터 날짜는 버린다", () => {
+    const url = "https://freedomhouse.org/country/iran/freedom-world/2019";
+    const meta = (date: string) => `<meta property="article:published_time" content="${date}">`;
+    expect(html(url, meta("2020-02-28"))).toBeNull();
+    expect(html(url, meta("2019-02-05"))).toBe("2019-02-05");
+  });
+
   it("시맨틱 게시일을 읽고 수정일이나 표시용 날짜는 쓰지 않는다", () => {
     const url = "https://reports.example/article";
     const time = '<time datetime="2025-06-10" itemprop="datePublished">June 10, 2025</time>';

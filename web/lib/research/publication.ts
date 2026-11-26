@@ -1,5 +1,6 @@
 import { DomUtils, parseDocument } from "htmlparser2";
 import { htmlPublished } from "./extract";
+import { plausiblePublicationYear } from "./sources";
 import type { DocKind, Paragraph } from "./types";
 
 // Official Department of State edition release notices, 2016–2024.
@@ -82,7 +83,7 @@ export function cataloguePublication(url: URL, html: string): string | null {
   }));
 }
 
-function labelledPublication(text: string): string | null {
+export function labelledPublication(text: string): string | null {
   const explicit = new RegExp(
     `^(?:date of publication|publication date|first published|published)(?: on| in)?[ :]*\\s*(${DATE_VALUE})$`,
     "gim",
@@ -126,7 +127,11 @@ export function documentPublication(doc: {
       /^\/en\/country-information\/rir\/Pages\/index\.aspx$/i.test(url.pathname)) return irbRelease(url, html);
     const published = cataloguePublication(url, html);
     if (url.hostname.endsWith(".ecoi.net") || url.hostname === "ecoi.net") return published;
-    return published ?? govUkPublication(url, html) ?? htmlPublished(html, doc.title) ?? labelledPublication(headingText(doc.paragraphs.slice(0, 8)));
+    const explicit = published ?? govUkPublication(url, html);
+    if (explicit) return explicit;
+    const metadata = htmlPublished(html, doc.title);
+    if (metadata && plausiblePublicationYear(doc.finalUrl, doc.title ?? "", Number(metadata.slice(0, 4)))) return metadata;
+    return labelledPublication(headingText(doc.paragraphs.slice(0, 8)));
   }
 
   const frontMatter = doc.paragraphs.filter((p) => p.page === 1 || p.page === 2).slice(0, 50);
