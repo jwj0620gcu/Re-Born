@@ -386,7 +386,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
               )}
               {state.status === "running" && (
                 <button type="button" onClick={stop}
-                  className="btn-press flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[14px] border border-gray-200 bg-white text-sm font-bold text-gray-700 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-secondary-700">
+                  // 마우스를 올리면 빨간 글씨·아이콘 + 분홍빛 바탕·테두리 — 멈추는 버튼임을 알린다
+                  className="btn-press flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[14px] border border-gray-200 bg-white text-sm font-bold text-gray-700 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-500">
                   <svg aria-hidden="true" className="size-3.5" viewBox="0 0 24 24" fill="currentColor">
                     <rect x="5" y="5" width="14" height="14" rx="3" />
                   </svg>
