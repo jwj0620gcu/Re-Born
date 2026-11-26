@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createZip } from "@/lib/zip";
-import { DOC_UNREADABLE, readFileText } from "@/lib/deid";
+import { DOC_EMPTY, DOC_PASSWORD, DOC_UNREADABLE, DOC_WRONG_FORMAT, readFileText } from "@/lib/deid";
 
 const enc = new TextEncoder();
 
@@ -110,25 +110,28 @@ describe("hwpx 글자 추출", () => {
   });
 });
 
-describe("읽지 못하는 문서", () => {
-  const fail = { supported: false, text: "", reason: DOC_UNREADABLE };
-  it("ZIP이 아님(암호 걸린 Office 문서는 ZIP이 아닌 OLE 형식)", async () => {
-    expect(await readFileText(file(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 1, 2, 3]), "a.docx"))).toEqual(fail);
+describe("읽지 못하는 문서 — 원인별 안내", () => {
+  const fail = (reason: string) => ({ supported: false, text: "", reason });
+  it("ZIP이 아닌 OLE 형식(암호 걸린 Office 문서·옛 doc) → 암호·옛 형식", async () => {
+    expect(await readFileText(file(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 1, 2, 3]), "a.docx"))).toEqual(fail(DOC_PASSWORD));
   });
-  it("ZIP 항목이 암호화됨", async () => {
+  it("ZIP 항목이 암호화됨 → 암호", async () => {
     const zip = await deflateZip([{ name: "word/document.xml", data: DOCX_XML }], 1);
-    expect(await readFileText(file(zip as BlobPart, "a.docx"))).toEqual(fail);
+    expect(await readFileText(file(zip as BlobPart, "a.docx"))).toEqual(fail(DOC_PASSWORD));
   });
-  it("손상(잘린 파일)", async () => {
+  it("ZIP도 OLE도 아님 → 확장자와 형식이 다름", async () => {
+    expect(await readFileText(file(new TextEncoder().encode("그냥 글자"), "a.docx"))).toEqual(fail(DOC_WRONG_FORMAT));
+  });
+  it("손상(잘린 파일) → 깨짐", async () => {
     const zip = await deflateZip([{ name: "word/document.xml", data: DOCX_XML }]);
-    expect(await readFileText(file(zip.slice(0, zip.length - 30) as BlobPart, "a.docx"))).toEqual(fail);
+    expect(await readFileText(file(zip.slice(0, zip.length - 30) as BlobPart, "a.docx"))).toEqual(fail(DOC_UNREADABLE));
   });
-  it("글자 0자", async () => {
+  it("글자 0자 → 글자 없음", async () => {
     const zip = createZip([{ name: "word/document.xml", data: `<w:document><w:body><w:p/></w:body></w:document>` }]);
-    expect(await readFileText(file(zip, "a.docx"))).toEqual(fail);
+    expect(await readFileText(file(zip, "a.docx"))).toEqual(fail(DOC_EMPTY));
   });
-  it("필요한 XML이 없음", async () => {
-    expect(await readFileText(file(createZip([{ name: "x.txt", data: "hi" }]), "a.hwpx"))).toEqual(fail);
+  it("필요한 XML이 없는 ZIP → 확장자와 형식이 다름", async () => {
+    expect(await readFileText(file(createZip([{ name: "x.txt", data: "hi" }]), "a.hwpx"))).toEqual(fail(DOC_WRONG_FORMAT));
   });
 });
 

@@ -9,6 +9,7 @@
     "euaa.europa.eu", "www.euaa.europa.eu", "landinfo.no", "www.nyidanmark.dk", "www.crisisgroup.org"
   ],
   "discoveryOnly": ["amnesty.org", "ecoi.net", "refworld.org", "reliefweb.int"],
+  "corpusStorageExclusions": ["amnesty.org", "reliefweb.int"],
   "sourceApprovals": [
     {"hostname": "www.amnesty.org", "exactPaths": [], "pathPrefixes": ["/"]},
     {"hostname": "www.ecoi.net", "exactPaths": [], "pathPrefixes": ["/"]},

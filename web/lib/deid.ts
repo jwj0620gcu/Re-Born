@@ -1215,32 +1215,60 @@ async function readPdfText(
   } catch (err) {
     // 원인 파악용: 실제 오류를 브라우저 콘솔에 남긴다 (파일 이름·내용은 남기지 않음 — 개인정보가 있을 수 있음)
     console.warn("[readPdfText] PDF 읽기 실패:", err);
-    return {
-      supported: false,
-      text: "",
-      reason: "PDF를 읽는 중 문제가 생겼어요. 다른 PDF를 올리거나, 파일 없이 인터뷰를 시작해 주세요.",
-    };
+    // pdf.js가 알려 주는 원인(오류 이름)을 그대로 안내로 옮긴다
+    const name = err instanceof Error ? err.name : "";
+    const reason =
+      name === "PasswordException" ? PDF_PASSWORD : name === "InvalidPDFException" ? PDF_INVALID : PDF_UNREADABLE;
+    return { supported: false, text: "", reason };
   }
 }
 
-export const DOC_UNREADABLE = "이 문서를 읽지 못했어요. 파일이 손상됐을 수 있어요. PDF로 저장해 올려 주세요.";
+export const PDF_PASSWORD = "암호가 걸린 PDF예요. 암호를 풀고 다시 올려 주세요.";
+export const PDF_INVALID = "PDF 파일이 아니거나 내용이 깨졌어요. 원본에서 PDF로 다시 저장해 올려 주세요.";
+export const PDF_UNREADABLE = "PDF를 여는 중 오류가 났어요. 다른 프로그램에서 PDF로 다시 저장해 올려 주세요.";
+
+// 문서(docx·hwpx·hwp)를 못 읽은 원인별 안내 — 원인을 모를 때만 "깨졌어요"라고 한다
+export const DOC_UNREADABLE = "파일 내용이 깨졌거나 잘려서 열 수 없어요. 원본에서 다시 저장하거나 PDF로 저장해 올려 주세요.";
+export const DOC_EMPTY = "문서에 글자가 없어요. 그림만 든 문서라면 PDF나 사진(JPG·PNG)으로 올려 주세요.";
+export const DOC_WRONG_FORMAT = "확장자와 실제 파일 형식이 달라요. 원래 프로그램에서 열어 다시 저장하거나 PDF로 저장해 올려 주세요.";
+export const DOC_PASSWORD = "암호가 걸렸거나 옛 형식(DOC)인 문서예요. 암호를 풀고 DOCX나 PDF로 다시 저장해 올려 주세요.";
+
+const startsWith = (buf: Uint8Array, sig: readonly number[]) => sig.every((b, i) => buf[i] === b);
+const ZIP_SIG = [0x50, 0x4b]; // "PK" — docx·hwpx
+const OLE_SIG = [0xd0, 0xcf, 0x11, 0xe0]; // hwp, 그리고 암호 걸린 Office 문서·옛 doc
+
+/** 문서를 못 읽은 원인: 파일 첫 바이트(실제 형식)와 읽다가 난 오류로 가린다 */
+function docFailReason(buf: Uint8Array, ext: "docx" | "hwpx" | "hwp", err: unknown): string {
+  const message = err instanceof Error ? err.message : "";
+  if (ext === "hwp") {
+    // 한글 문서의 머리표(FileHeader)가 없거나 다르면 한글 문서가 아니다
+    const notHwp = !startsWith(buf, OLE_SIG) || message === "not hwp" || message === "no FileHeader";
+    return notHwp ? DOC_WRONG_FORMAT : DOC_UNREADABLE;
+  }
+  if (startsWith(buf, OLE_SIG) || message === "encrypted") return DOC_PASSWORD;
+  if (!startsWith(buf, ZIP_SIG)) return DOC_WRONG_FORMAT;
+  // ZIP이긴 한데 문서 본문이 없다 — 다른 종류의 ZIP에 확장자만 붙인 파일
+  if (message === "no word/document.xml" || message === "no sections") return DOC_WRONG_FORMAT;
+  return DOC_UNREADABLE;
+}
 
 export const HWP_PASSWORD = "암호가 걸린 한글 문서예요. 한글에서 암호를 풀고 다시 올려 주세요.";
 export const HWP_DISTRIBUTION = "배포용 한글 문서는 읽을 수 없어요. 원본 문서나 PDF로 올려 주세요.";
 
 /** hwpx·docx(ZIP)·hwp(CFB): 브라우저 안에서 글자만 꺼낸다. 원본·푼 내용은 서버로 보내지 않는다 */
 async function readDocText(file: File, ext: "docx" | "hwpx" | "hwp"): Promise<ReadResult> {
+  const buf = new Uint8Array(await file.arrayBuffer());
   try {
-    const buf = new Uint8Array(await file.arrayBuffer());
     const text = ext === "docx" ? await docxText(buf) : ext === "hwpx" ? await hwpxText(buf) : await hwpText(buf);
     if (text.replace(/\s/g, "")) return { supported: true, text };
+    return { supported: false, text: "", reason: DOC_EMPTY };
   } catch (err) {
     if (err instanceof HwpLockedError)
       return { supported: false, text: "", reason: err.kind === "password" ? HWP_PASSWORD : HWP_DISTRIBUTION };
     // 원인 파악용 (파일 이름·내용은 남기지 않음)
     console.warn("[readDocText] 문서 읽기 실패:", err);
+    return { supported: false, text: "", reason: docFailReason(buf, ext, err) };
   }
-  return { supported: false, text: "", reason: DOC_UNREADABLE };
 }
 
 /** jpg·png 사진 — 1쪽짜리 스캔으로 다룬다 */

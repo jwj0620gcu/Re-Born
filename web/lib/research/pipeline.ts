@@ -71,7 +71,7 @@ export interface PipelineOptions {
   now?: Date;
   preserveOriginal?: (digest: string, bytes: Uint8Array, signal: AbortSignal) => Promise<void>;
   /** 문서 창고에서 쟁점과 가까운 문서를 수집 후보로 더한다 (없으면 웹 검색 후보만 쓴다) */
-  corpusCandidates?: (issueVectors: ReadonlyMap<string, readonly number[]>, countryEn: string) => Promise<Candidate[]>;
+  corpusCandidates?: (issueVectors: ReadonlyMap<string, readonly number[]>, countryEn: string, targetYears: readonly number[]) => Promise<Candidate[]>;
   /** 근거 카드가 나온 문서를 창고에 넣는다. 기다리지 않는다 — 조사 속도에 영향을 주지 않게 */
   archiveDocument?: (doc: CollectedDoc, vectors: DocVectors, ranked: ReadonlyMap<string, readonly { paraId: number }[]>, countryEn: string) => void;
 }
@@ -270,8 +270,10 @@ async function runInner(
 
   // 문서 창고: 창고에 있는 문서 중 이번 쟁점과 가까운 것을 후보로 올린다. 평소처럼 원 주소에서 다시 받아 확인한다.
   // 창고 후보는 수집 상한 안에서 자리를 먼저 받는다(읽는 문서 수는 늘지 않는다). 웹 검색도 찾은 문서면 웹 후보의 정보를 쓴다
+  // 창고의 연례 보고서는 조사 계획이 고른 연도 판만 후보로 쓴다
+  const targetYears = [...new Set(plan.editions.flatMap((e) => e.covers === null ? [] : [e.covers]))];
   const fromCorpus = opts.corpusCandidates
-    ? (await opts.corpusCandidates(issueVecs, plan.countryEn).catch(() => [])).slice(0, opts.maxDocs)
+    ? (await opts.corpusCandidates(issueVecs, plan.countryEn, targetYears).catch(() => [])).slice(0, opts.maxDocs)
     : [];
   const corpusUrls = new Set(fromCorpus.map((c) => canonUrl(c.url)));
   const fromSearch = candidates.filter((c) => !corpusUrls.has(canonUrl(c.url)));

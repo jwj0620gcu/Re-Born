@@ -9,6 +9,8 @@ import type { InterviewFacts } from "@/lib/interviewApi";
 import { displayAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
 import { buildCaseConditions, canStartResearch, normalizePeriod, usableAnswers } from "@/lib/caseConditions";
 import { PRIMARY_SM_BTN, QUIET_BTN } from "@/components/ui/outlineButton";
+import { countryFlagCode } from "@/lib/countryFlags";
+import "flag-icons/css/flag-icons.min.css";
 
 interface ConfirmStepProps {
   extracted: Extracted | null;
@@ -107,11 +109,7 @@ export default function ConfirmStep({ extracted, qa, facts, masks, onBack }: Con
   return (
     <StepShell
       current="confirm"
-      title={
-        <>
-          이렇게 <strong>조사할게요</strong>
-        </>
-      }
+      title={<span className="font-semibold text-[#191f28]">이렇게 조사할게요</span>}
       subtitle="인터뷰에서 확인한 내용을 정리했어요. 고칠 내용이 있으면 항목의 ‘고치기’를 눌러 바로 고쳐 주세요."
       onBack={onBack}
       maxWidth={720}
@@ -125,14 +123,22 @@ export default function ConfirmStep({ extracted, qa, facts, masks, onBack }: Con
       <div className="flex flex-col gap-3">
         {/* 인터뷰에서 되물어도 말이 안 되거나 자료와 어긋난 답 — 조사 조건에는 넣지 않았다 */}
         {facts.unsure.length > 0 && (
-          <div role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[0.85rem] text-amber-800 [word-break:keep-all]">
-            <p className="font-semibold">확인이 필요한 답이 있어요</p>
-            <ul className="mt-1 list-disc pl-5">
+          <div role="note" className="raised-card rounded-2xl border border-gray-200/80 px-5 py-4 text-[0.88rem] font-medium text-[#191f28] [word-break:keep-all]">
+            {/* 분석 화면의 "확인 필요" 줄과 같은 모양: 주황 느낌표 + 검은 글씨 */}
+            <p className="flex items-center gap-2 font-semibold">
+              <svg className="size-5 flex-none text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7.5v5.5" />
+                <path d="M12 16.5h.01" />
+              </svg>
+              확인이 필요한 답이 있어요
+            </p>
+            <ul className="mt-1.5 list-disc pl-9">
               {facts.unsure.map((u) => (
                 <li key={u}>{u}</li>
               ))}
             </ul>
-            <p className="mt-1 text-[0.8rem] text-amber-700">이 답은 조사 조건에 넣지 않았어요. 맞는 값이 있으면 아래 항목의 ‘고치기’로 적어 주세요.</p>
+            <p className="mt-1.5 pl-7 text-[0.8rem] font-normal text-gray-500">이 답은 조사 조건에 넣지 않았어요. 맞는 값이 있으면 아래 항목의 ‘고치기’로 적어 주세요.</p>
           </div>
         )}
         <Section label="출신 국가·지역" edited={originEdited} onEdit={editBtn("origin")}>
@@ -148,7 +154,7 @@ export default function ConfirmStep({ extracted, qa, facts, masks, onBack }: Con
             />
           ) : (
             <>
-              <Values items={originItems} empty={UNKNOWN_LABEL} />
+              <Values items={originItems} empty={UNKNOWN_LABEL} flagged={country?.trim()} />
               {!canStartResearch(conditions) && (
                 <p className="mt-1.5 text-[0.82rem] text-gray-500">국가를 알아야 관련 COI를 찾을 수 있어요. ‘고치기’를 눌러 적어 주세요.</p>
               )}
@@ -194,7 +200,7 @@ export default function ConfirmStep({ extracted, qa, facts, masks, onBack }: Con
           ) : issues.length > 0 ? (
             <ol className="flex flex-col gap-2">
               {issues.map((it, i) => (
-                <li key={i} className="flex gap-2.5 text-[0.95rem] leading-relaxed text-gray-800 [word-break:keep-all]">
+                <li key={i} className="flex gap-2.5 text-[0.95rem] font-medium leading-relaxed text-[#191f28] [word-break:keep-all]">
                   <NumBadge n={i + 1} />
                   {displayAnswer(it)}
                 </li>
@@ -346,12 +352,13 @@ function Section({
   return (
     <section
       className={[
-        "rounded-2xl border px-5 py-4",
-        highlight ? "border-secondary-200 bg-secondary-50/60" : "border-gray-200 bg-white",
+        // 분석 화면 카드와 같은 입체감. 쟁점 카드는 파란 테두리로만 구분한다
+        "raised-card rounded-2xl border px-5 py-4",
+        highlight ? "border-secondary-300" : "border-gray-200/80",
       ].join(" ")}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className={["text-[0.8rem] font-bold", highlight ? "text-brand-blue" : "text-gray-400"].join(" ")}>
+        <h2 className={["text-[0.8rem] font-bold", highlight ? "text-brand-blue" : "text-gray-500"].join(" ")}>
           {label}
           {edited && <span className="ml-1.5 font-medium text-gray-400">· 직접 고침</span>}
         </h2>
@@ -370,13 +377,30 @@ function Section({
   );
 }
 
-function Values({ items, empty }: { items: string[]; empty?: string }) {
+/** flagged: 이 값과 같은 항목(출신 국가)은 나라별로 국기를 앞에 붙인다. 국기를 못 찾는 이름은 글자만 보여 준다 */
+function Values({ items, empty, flagged }: { items: string[]; empty?: string; flagged?: string }) {
   if (items.length === 0) return <p className="text-[0.92rem] text-gray-400">{empty}</p>;
   return (
     <ul className="flex flex-col gap-1">
       {items.map((v, i) => (
-        <li key={i} className="text-[0.95rem] leading-relaxed text-gray-800 [word-break:keep-all]">
-          {displayAnswer(v)}
+        <li key={i} className="text-[0.95rem] font-medium leading-relaxed text-[#191f28] [word-break:keep-all]">
+          {flagged && v === flagged ? (
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {displayAnswer(v)
+                .split(/\s*·\s*/)
+                .map((name, j) => {
+                  const code = countryFlagCode(name);
+                  return (
+                    <span key={j} className="inline-flex items-center gap-2">
+                      {code && <span aria-hidden="true" className={`fi fi-${code} flex-none rounded-sm text-[1.1rem] ring-1 ring-gray-200`} />}
+                      {name}
+                    </span>
+                  );
+                })}
+            </span>
+          ) : (
+            displayAnswer(v)
+          )}
         </li>
       ))}
     </ul>

@@ -52,7 +52,7 @@ function fmtSize(bytes: number): string {
 
 function FileBadge({ name }: { name: string }) {
   return (
-    <span className="flex size-9 flex-none items-center justify-center rounded-lg bg-secondary-50 text-[0.62rem] font-extrabold tracking-tight text-brand-blue">
+    <span className="file-badge flex size-10 flex-none items-center justify-center rounded-[10px] text-[0.62rem] font-extrabold tracking-tight text-brand-blue">
       {(name.split(".").pop() ?? "").toUpperCase().slice(0, 4) || "FILE"}
     </span>
   );
@@ -230,50 +230,49 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
 
           {/* 파일 리스트 */}
           {items.length > 0 && (
-            <ul className="flex w-full max-w-[560px] flex-col gap-2 text-left">
+            <ul className="flex w-full max-w-[560px] flex-col gap-2.5 text-left">
               {items.map((it) => {
                 const err = it.status === "error";
                 return (
                   <li
                     key={it.id}
                     className={[
-                      "flex items-center gap-3 rounded-xl border px-3 py-2.5",
-                      err ? "border-amber-200 bg-amber-50" : "border-gray-200 bg-white",
+                      "file-card flex items-center gap-3 rounded-2xl border px-3.5 py-3",
+                      "border-gray-200/80",
                     ].join(" ")}
                   >
                     <FileBadge name={it.name} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[0.9rem] font-semibold text-[#0f1b3d]">{it.name}</p>
-                      <p className={["text-[0.78rem]", err ? "text-amber-700" : it.scan ? "text-gray-500" : "truncate text-gray-500"].join(" ")}>
-                        {err
-                          ? it.reason
-                          : it.status === "reading"
+                      {err ? (
+                        // 오류: 빨간 느낌표 + 검은 글씨 — 카드는 그대로 두고 아이콘만 색을 쓴다
+                        <p className="mt-0.5 flex items-start gap-1.5 text-[0.8rem] font-medium text-[#0f1b3d] [word-break:keep-all]">
+                          <svg className="mt-[2px] size-3.5 flex-none text-red-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M12 7.5v5.5M12 16.5h.01" />
+                          </svg>
+                          {it.reason}
+                        </p>
+                      ) : (
+                        <p className={["truncate text-[0.78rem]", it.status === "ready" ? "text-[#0f1b3d]" : "text-gray-500"].join(" ")}>
+                          {it.status === "reading"
                             ? it.ocrAt
                               ? `글자 읽는 중 · ${it.ocrAt[0]}/${it.ocrAt[1]}쪽`
                               : `${fmtSize(it.size)} · ${it.pct}% 읽는 중`
-                            : it.scan
-                              ? it.pages
-                                ? "스캔 문서예요 · 글자를 자동으로 읽었어요(틀릴 수 있어요)"
-                                : "스캔 문서예요 · 다음 화면에서 개인정보를 직접 가려 주세요"
-                              : it.pages
-                                ? "일부 쪽은 스캔이라 글자를 자동으로 읽었어요(틀릴 수 있어요)"
-                                : `${fmtSize(it.size)} · 준비됨`}
-                      </p>
+                            : `${fmtSize(it.size)} · 다 읽었어요!`}
+                        </p>
+                      )}
                     </div>
                     {it.status === "reading" ? (
                       <svg className="size-5 flex-none animate-spin text-brand-blue" viewBox="0 0 24 24" fill="none">
                         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
                         <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                       </svg>
-                    ) : it.status === "ready" ? (
-                      <svg className="size-5 flex-none text-brand-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="m20 6-11 11-5-5" />
-                      </svg>
                     ) : null}
                     <button
                       type="button"
                       onClick={() => setItems((prev) => prev.filter((x) => x.id !== it.id))}
-                      className="flex-none cursor-pointer rounded-md px-1 text-gray-300 hover:text-gray-600"
+                      className="flex size-7 flex-none cursor-pointer items-center justify-center rounded-full text-[1.05rem] leading-none text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-2 focus-visible:outline-brand-blue"
                       aria-label="제거"
                     >
                       ×
@@ -290,7 +289,7 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
               <rect x="5" y="11" width="14" height="9" rx="2" />
               <path d="M8 11V8a4 4 0 0 1 8 0v3" />
             </svg>
-            모든 파일은 보내기 전에 브라우저에서 개인정보를 마스킹합니다
+            모든 파일은 서버에 보내기 전에 개인정보를 마스킹합니다
           </p>
         </div>
 

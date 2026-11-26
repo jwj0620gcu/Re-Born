@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CORPUS_DIMS, MAX_CORPUS_CANDIDATES, archivable, archiveDocument, archiveParagraphs, corpusCandidates, corpusConfig, pickParagraphs, reduceVector, storedParagraphs, vectorText,
+  CORPUS_DIMS, MAX_CORPUS_CANDIDATES, archivable, archiveDocument, archiveParagraphs, corpusCandidates, corpusConfig, dropOverlaps, pickParagraphs, reduceVector, storedParagraphs, vectorText,
 } from "../corpus";
 import type { CollectedDoc } from "../types";
 
 const cfg = { url: "https://example.test", key: "secret", model: "text-embedding-3-large", search: true };
+const repostedUrls = [
+  "https://www.ecoi.net/en/file/local/123456/afghanistan-guidance.pdf",
+  "https://www.refworld.org/policy/countrypos/unhcr/2025/en/150460",
+];
 const long = (seed: number) => Array.from({ length: 3072 }, (_, i) => Math.sin(seed + i));
 
 const doc: CollectedDoc = {
@@ -47,9 +51,9 @@ describe("벡터 줄이기", () => {
 });
 
 describe("창고에 넣을 대상", () => {
-  it("발견 전용 출처는 넣지 않는다", () => {
+  it("창고 저장 제외 출처는 넣지 않는다", () => {
     expect(archivable("https://www.gov.uk/x")).toBe(true);
-    expect(archivable("https://www.ecoi.net/en/document/1.html")).toBe(false);
+    expect(archivable("https://reliefweb.int/report/x")).toBe(false);
     expect(archivable("https://www.amnesty.org/en/documents/x")).toBe(false);
     expect(archivable("not a url")).toBe(false);
   });
@@ -77,13 +81,23 @@ describe("창고에 넣기", () => {
     expect(body.paragraphs[0].embedding.split(",")).toHaveLength(CORPUS_DIMS);
   });
 
-  it("설정이 없거나, 줄일 수 없는 모델이거나, 발견 전용 출처면 보내지 않는다", async () => {
+  it("설정이 없거나, 줄일 수 없는 모델이거나, 저장 제외 출처면 보내지 않는다", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     expect(await archiveDocument(doc, vectors, ranked, "Ghana", null)).toBe(0);
     expect(await archiveDocument(doc, vectors, ranked, "Ghana", { ...cfg, model: "other-model" })).toBe(0);
-    expect(await archiveDocument({ ...doc, finalUrl: "https://www.ecoi.net/en/document/1.html" }, vectors, ranked, "Ghana", cfg)).toBe(0);
+    expect(await archiveDocument({ ...doc, finalUrl: "https://www.amnesty.org/en/documents/x" }, vectors, ranked, "Ghana", cfg)).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(repostedUrls)("게재본 %s의 문단을 저장한다", async (finalUrl) => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(JSON.parse(init.body as string).doc.final_url).toBe(finalUrl);
+      return new Response("2", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await archiveDocument({ ...doc, finalUrl }, vectors, ranked, "Afghanistan", cfg)).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -107,10 +121,42 @@ describe("창고에서 후보 찾기", () => {
     expect(found[0].issueIds.sort()).toEqual(["1", "2"]);
   });
 
+  it("창고에서 찾은 ecoi.net과 Refworld 게재본을 후보로 올린다", async () => {
+    const answers = repostedUrls.map((final_url, i) => ({ ...row(i, 0.9 - i * 0.1), final_url }));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(answers)));
+    const found = await corpusCandidates(issueVectors, "Afghanistan", cfg);
+    expect(found.map((candidate) => candidate.url)).toEqual(repostedUrls);
+  });
+
   it("창고 몫을 넘기지 않는다", async () => {
     const many = Array.from({ length: 20 }, (_, n) => row(n, 0.9 - n / 100));
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(many), { status: 200 })));
     expect(await corpusCandidates(issueVectors, "Ghana", cfg)).toHaveLength(MAX_CORPUS_CANDIDATES);
+  });
+});
+
+describe("겹치는 창고 결과 걷어내기", () => {
+  const irf = (year: number) => ({
+    final_url: `https://www.state.gov/reports/${year}-report-on-international-religious-freedom/iran/`,
+    title: `${year} Report on International Religious Freedom: Iran`, series_id: "usdos_irf",
+  });
+  const cpin = { final_url: "https://assets.publishing.service.gov.uk/media/a/IRN_CPIN_Christians.pdf", title: "Christians and Christian converts, Iran", series_id: "uk_cpin" };
+  const years = (rows: { title: string | null }[]) => rows.map((r) => r.title?.slice(0, 4));
+
+  it("연례 보고서는 조사 계획이 고른 연도 판만 남긴다", () => {
+    const kept = dropOverlaps([irf(2022), irf(2016), cpin, irf(2023), irf(2019)], [2019, 2023]);
+    expect(years(kept)).toEqual(["Chri", "2023", "2019"]);
+  });
+
+  it("고른 연도 판이 창고에 없으면 가장 가까운 판으로 대신한다", () => {
+    expect(years(dropOverlaps([irf(2024), irf(2019), irf(2021)], [2019, 2025]))).toEqual(["2024", "2019"]);
+    expect(years(dropOverlaps([irf(2016), irf(2022), irf(2018)], [2020, 2025]))).toEqual(["2022"]);
+    expect(years(dropOverlaps([irf(2016), irf(2022), irf(2018)], []))).toEqual(["2022"]);
+  });
+
+  it("주소만 다른 같은 문서는 하나만 남긴다", () => {
+    const copy = { ...cpin, final_url: "https://assets.publishing.service.gov.uk/media/b/IRN_CPIN_Christians.pdf" };
+    expect(dropOverlaps([cpin, copy], [])).toEqual([cpin]);
   });
 });
 

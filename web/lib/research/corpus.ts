@@ -8,6 +8,7 @@
  */
 import policy from "../../collector/policy.json";
 import type { Candidate } from "./discover";
+import { coveredYearFromUrl, seriesForUrl } from "./sources";
 import type { CollectedDoc, Paragraph } from "./types";
 
 export const CORPUS_DIMS = 512;
@@ -17,6 +18,8 @@ export const TOP_PER_ISSUE = 60;
 export const MAX_CORPUS_CANDIDATES = 10;
 /** 이 유사도 미만이면 후보로 올리지 않는다 */
 export const MIN_SCORE = 0.45;
+/** 쟁점 하나로 창고에서 받아 오는 문서 수(검색 함수의 상한). 같은 보고서의 다른 연도 판을 걸러낼 여유분이다 */
+const SEARCH_DEPTH = 20;
 
 export interface StoreConfig {
   url: string;
@@ -46,15 +49,16 @@ export const vectorText = (vector: readonly number[]) => `[${vector.map((v) => v
 
 const reducible = (model: string) => /^text-embedding-3-/.test(model);
 
-/** 발견 전용 출처(수집·보관 범위가 따로 정해진 곳)의 문서는 창고에 넣지 않는다 */
-export function archivable(finalUrl: string): boolean {
+/** 문서 창고와 번역 기록에 적용되는 출처별 저장 조건을 확인한다. */
+export function archivable(finalUrl: string, target: "corpus" | "translation" = "corpus"): boolean {
   let host: string;
   try {
     host = new URL(finalUrl).hostname;
   } catch {
     return false;
   }
-  return !policy.discoveryOnly.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  const exclusions = target === "translation" ? policy.discoveryOnly : policy.corpusStorageExclusions;
+  return !exclusions.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
 /** 쟁점별 순위에서 상위 문단만 고른다 */
@@ -163,6 +167,39 @@ function parseMatches(v: unknown): Match[] {
 }
 
 /**
+ * 한 쟁점의 검색 결과(점수 높은 순)에서 겹치는 것을 걷어낸다.
+ * - 연례 보고서는 해마다 내용이 비슷해 여러 연도 판이 한꺼번에 걸린다. 조사 계획이 고른 연도(targetYears)를
+ *   다루는 판만 남기고, 그 연도 판이 창고에 없으면 가장 가까운 연도 판으로 대신한다.
+ * - 같은 문서가 다른 주소로 여러 번 들어 있으면 하나만 남긴다.
+ */
+export function dropOverlaps<T extends { final_url: string; title: string | null; series_id: string | null }>(
+  rows: readonly T[],
+  targetYears: readonly number[],
+): T[] {
+  const yearOf = (row: T) => coveredYearFromUrl(row.final_url, row.title ?? "");
+  const seriesOf = (row: T) => seriesForUrl(row.final_url)?.id ?? row.series_id ?? "";
+  // 시리즈마다 있는 연도를 모으고, 기준 연도 하나에 가장 가까운 판(같은 거리면 최신) 하나씩을 고른다. 기준 연도가 없으면 최신 판
+  const available = new Map<string, number[]>();
+  for (const row of rows) {
+    const year = yearOf(row);
+    if (year !== null) available.set(seriesOf(row), [...(available.get(seriesOf(row)) ?? []), year]);
+  }
+  const wanted = new Map([...available].map(([series, years]) => {
+    const closest = (target: number) => years.reduce((best, y) => Math.abs(y - target) < Math.abs(best - target) || (Math.abs(y - target) === Math.abs(best - target) && y > best) ? y : best);
+    return [series, new Set(targetYears.length > 0 ? targetYears.map(closest) : [Math.max(...years)])] as const;
+  }));
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const year = yearOf(row);
+    if (year !== null && !wanted.get(seriesOf(row))?.has(year)) return false;
+    const key = row.title ? `${seriesOf(row)}|${year ?? ""}|${row.title.trim().toLowerCase()}` : row.final_url;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
  * 쟁점 벡터로 창고를 검색해 수집 후보를 만든다. 후보는 평소처럼 원 주소에서 다시 받아 확인한다 —
  * 창고의 문단을 근거로 바로 쓰지 않는다.
  */
@@ -171,15 +208,16 @@ export async function corpusCandidates(
   countryEn: string,
   cfg: StoreConfig | null = corpusConfig(),
   signal: AbortSignal = AbortSignal.timeout(8_000),
+  targetYears: readonly number[] = [],
 ): Promise<Candidate[]> {
   if (!cfg || !cfg.search || !reducible(cfg.model) || !countryEn) return [];
   const byUrl = new Map<string, Candidate & { score: number }>();
   await Promise.all([...issueVectors].map(async ([issueId, vector]) => {
     const reduced = reduceVector(vector);
     if (!reduced) return;
-    const rows = parseMatches(await rpc(cfg, "match_coi_documents", {
-      query: vectorText(reduced), country: countryEn, match_count: MAX_CORPUS_CANDIDATES, min_score: MIN_SCORE,
-    }, signal));
+    const rows = dropOverlaps(parseMatches(await rpc(cfg, "match_coi_documents", {
+      query: vectorText(reduced), country: countryEn, match_count: SEARCH_DEPTH, min_score: MIN_SCORE,
+    }, signal)), targetYears).slice(0, MAX_CORPUS_CANDIDATES);
     for (const row of rows) {
       if (!archivable(row.final_url)) continue;
       const found = byUrl.get(row.final_url);
