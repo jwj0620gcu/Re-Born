@@ -11,7 +11,16 @@ const STAGE_MESSAGE = {
   discover: "관련 COI 문서를 찾고 있어요",
   collect: "근거가 될 문단을 고르고 있어요",
 } as const;
-const CHEERS = ["지금 열심히 찾고 있어요", "조금만 기다려 주세요!"];
+const CHEERS = [
+  "지금 열심히 찾고 있어요",
+  "조금만 기다려 주세요!",
+  "더 나은 자료가 있는지 계속 찾는 중이에요",
+  "믿을 만한 기관 자료부터 살펴보고 있어요",
+  "원문을 한 문단씩 꼼꼼히 읽고 있어요",
+];
+/** 쟁점 평균 진행률이 이만큼 넘으면 응원 문구 대신 보여 준다 */
+const ALMOST_DONE = "거의 다 됐어요!";
+const ALMOST_DONE_PCT = 85;
 const MESSAGE_MS = 2600;
 
 const LEVEL_LABEL: Record<DocLevel["kind"], { text: string; tone: string }> = {
@@ -61,7 +70,9 @@ export default function ResearchSidePanel({ state, running, issues, cardCounts, 
   const finished = state.status === "done";
   const stageMessage = STAGE_MESSAGE[currentStage(state)];
   // 단계 문구 → 응원 문구 → 단계 문구 → 응원 문구 순서
-  const message = tick % 2 === 0 ? stageMessage : CHEERS[Math.floor(tick / 2) % CHEERS.length];
+  const progress = issues.length ? issues.reduce((sum, issue) => sum + issueProgress(state, issue.id, finished), 0) / issues.length : 0;
+  const cheer = progress >= ALMOST_DONE_PCT ? ALMOST_DONE : CHEERS[Math.floor(tick / 2) % CHEERS.length];
+  const message = tick % 2 === 0 ? stageMessage : cheer;
   const headline = running ? message
     : finished ? "조사를 마쳤어요."
     : state.status === "stopped" ? "조사를 멈췄어요."
