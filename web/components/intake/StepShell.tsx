@@ -327,7 +327,7 @@ export default function StepShell({
   );
 }
 
-/** 공용 주요 버튼 (파란 테두리 버튼) */
+/** 공용 주요 버튼 (파란 버튼, 예: "COI 조사 시작하기"). "다음 단계"와 같은 파란 그림자(.step-raised-blue) */
 export function PrimaryButton({
   children,
   disabled,
@@ -342,7 +342,7 @@ export function PrimaryButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={OUTLINE_BTN}
+      className={`${OUTLINE_BTN} step-raised-blue`}
     >
       {children}
     </button>
