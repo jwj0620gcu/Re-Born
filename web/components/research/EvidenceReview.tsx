@@ -165,9 +165,9 @@ export default function EvidenceReview({
         <IssueTabs tabs={issueTabs} selected={issues.length === 1 && issue === "all" ? issues[0].id : issue} onSelect={setIssue} />
       )}
 
-      {/* ③ 보기 도구: 왼쪽은 무엇을 볼지(범위·검색·채택만), 오른쪽은 카드 넘기기 */}
+      {/* ③ 보기 도구: 범위·검색·발행연도·출처, 그 옆에 카드 넘기기 */}
       {showToolbar && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div role="group" aria-label="보여 줄 근거 범위" className="inline-flex rounded-lg border border-gray-200 bg-white p-1 text-sm">
               {([
@@ -191,7 +191,7 @@ export default function EvidenceReview({
                 <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
               </svg>
               <input type="search" placeholder="원문·번역·출처 검색" value={query} onChange={event => setQuery(event.target.value)}
-                className="h-10 w-48 min-w-0 rounded-lg border border-gray-200 bg-white pl-8 pr-2.5 text-sm focus-visible:outline-2 focus-visible:outline-secondary-700" />
+                className="h-10 w-40 min-w-0 rounded-lg border border-gray-200 bg-white pl-8 pr-2.5 text-sm focus-visible:outline-2 focus-visible:outline-secondary-700" />
             </label>
             {/* 고르는 필터 (QA #30, 시험용) — 글자를 치지 않고 발행연도·출처로 좁힌다 */}
             {([
@@ -201,7 +201,7 @@ export default function EvidenceReview({
               <label key={f.label} className="relative">
                 <span className="sr-only">{f.label}로 좁히기</span>
                 <select value={f.value ?? ""} onChange={event => f.set(event.target.value || null)}
-                  className={`h-10 max-w-48 cursor-pointer appearance-none truncate rounded-lg border bg-white pl-3 pr-8 text-sm font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${f.value !== null ? "border-secondary-700 text-secondary-800" : "border-gray-200 text-gray-700"}`}>
+                  className={`h-10 max-w-40 cursor-pointer appearance-none truncate rounded-lg border bg-white pl-3 pr-8 text-sm font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${f.value !== null ? "border-secondary-700 text-secondary-800" : "border-gray-200 text-gray-700"}`}>
                   <option value="">{f.label} 전체</option>
                   {f.options.map(option => <option key={option} value={option}>{optionLabel(option, f.unknown)}</option>)}
                 </select>
@@ -210,6 +210,20 @@ export default function EvidenceReview({
                 </svg>
               </label>
             ))}
+            {/* 카드 넘기기 — 필터 바로 옆 */}
+            {selected && (
+              <div role="group" aria-label="근거 카드 이동" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white p-1 text-sm text-gray-700">
+                <button type="button" disabled={index === 0} onClick={() => changeCard(index - 1)}
+                  className="grid size-8 place-items-center rounded-md text-base font-bold hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 disabled:hover:bg-transparent"
+                  aria-label="이전 근거" title="이전 근거">←</button>
+                <span role="status" className="min-w-12 text-center font-semibold tabular-nums" aria-label={`근거 ${visible.length}개 중 ${index + 1}번째`}>
+                  {index + 1} / {visible.length}
+                </span>
+                <button type="button" disabled={index + 1 >= visible.length} onClick={() => changeCard(index + 1)}
+                  className="grid size-8 place-items-center rounded-md text-base font-bold hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 disabled:hover:bg-transparent"
+                  aria-label="다음 근거" title="다음 근거">→</button>
+              </div>
+            )}
             {/* 쟁점 단위 전체 선택 (QA #2) — 한 쟁점을 보고 있을 때만, 지금 범위에 보이는 근거 전체 */}
             {onAdoptMany && tabIssue && !adoptedOnly && visible.length > 0 && (
               <button type="button" onClick={() => onAdoptMany(visible.map(card => card.id), !allVisibleAdopted)}
@@ -225,19 +239,6 @@ export default function EvidenceReview({
               </button>
             )}
           </div>
-          {selected && (
-            <div role="group" aria-label="근거 카드 이동" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white p-1 text-sm text-gray-700">
-              <button type="button" disabled={index === 0} onClick={() => changeCard(index - 1)}
-                className="grid size-8 place-items-center rounded-md text-base font-bold hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 disabled:hover:bg-transparent"
-                aria-label="이전 근거" title="이전 근거">←</button>
-              <span role="status" className="min-w-12 text-center font-semibold tabular-nums" aria-label={`근거 ${visible.length}개 중 ${index + 1}번째`}>
-                {index + 1} / {visible.length}
-              </span>
-              <button type="button" disabled={index + 1 >= visible.length} onClick={() => changeCard(index + 1)}
-                className="grid size-8 place-items-center rounded-md text-base font-bold hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 disabled:hover:bg-transparent"
-                aria-label="다음 근거" title="다음 근거">→</button>
-            </div>
-          )}
         </div>
       )}
       {/* 적용 중인 필터 칩 — ✕로 하나씩, "모두 해제"로 한 번에 */}
