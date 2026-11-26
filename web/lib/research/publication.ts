@@ -19,6 +19,42 @@ const STATE_RELEASES: Record<string, Record<string, string>> = {
   },
 };
 
+// Official launch notices for the English report editions and their country chapters.
+const WORLD_REPORT_RELEASES: Readonly<Record<string, string>> = {
+  2019: "2019-01-17", // https://media.hrw.org/story/en/1481/world-report-2019-reversing-autocrats-attacks-on-rights
+  2020: "2020-01-14", // https://www.hrw.org/news/2020/01/14/chinese-government-poses-global-threat-human-rights
+  2021: "2021-01-13", // https://www.hrw.org/news/2021/01/13/biden-should-cement-rights-us-policy
+  2022: "2022-01-13", // https://www.hrw.org/the-day-in-human-rights/2022/01/13
+  2023: "2023-01-12", // https://www.hrw.org/news/2023/01/12/new-model-global-leadership-human-rights
+  2024: "2024-01-11", // https://www.hrw.org/tag/world-report-2024-news-releases
+  2025: "2025-01-16", // https://www.hrw.org/tag/world-report-2025-news-releases
+  2026: "2026-02-04", // https://www.hrw.org/world-report/2026/stream
+};
+
+const FREEDOM_REPORT_RELEASES: Readonly<Record<string, string>> = {
+  2019: "2019-02-04", // https://freedomhouse.org/article/new-report-freedom-world-2019-featuring-special-release-united-states
+  2020: "2020-03-04", // https://freedomhouse.org/id/node/2122
+  2021: "2021-03-03", // https://freedomhouse.org/article/new-report-global-decline-democracy-has-accelerated
+  2022: "2022-02-24", // https://freedomhouse.org/article/new-report-authoritarian-rule-challenging-democracy-dominant-global-model
+  2023: "2023-03-09", // https://freedomhouse.org/sr/node/5945
+  2024: "2024-02-29", // https://freedomhouse.org/article/new-report-election-manipulation-and-armed-conflict-drove-18th-consecutive-year-decline
+  2025: "2025-02-26", // https://freedomhouse.org/event/launch-event-freedom-world-2025
+  2026: "2026-03-19", // https://freedomhouse.org/article/new-report-global-freedom-declined-20th-consecutive-year-2025
+};
+
+function annualChapterRelease(url: URL): string | null {
+  const host = url.hostname.replace(/^www\./, "");
+  if (host === "hrw.org") {
+    const edition = url.pathname.match(/^\/world-report\/(\d{4})\/country-chapters\/[a-z0-9-]+\/?$/)?.[1];
+    return edition ? WORLD_REPORT_RELEASES[edition] ?? null : null;
+  }
+  if (host === "freedomhouse.org") {
+    const edition = url.pathname.match(/^\/country\/[a-z0-9-]+\/freedom-world\/(\d{4})\/?$/)?.[1];
+    return edition ? FREEDOM_REPORT_RELEASES[edition] ?? null : null;
+  }
+  return null;
+}
+
 const DATE_VALUE = `(?:\\d{4}(?:-\\d{2}(?:-\\d{2})?)?|${NAMED_CALENDAR_DATE})`;
 
 function isoDate(year: string, month?: string | number, day?: string): string | null {
@@ -41,10 +77,19 @@ function uniqueDate(values: readonly (string | null)[]): string | null {
   return dates.length === 1 ? dates[0] : null;
 }
 
-function stateRelease(url: URL): string | null {
+function stateRelease(url: URL, kind: DocKind): string | null {
   if (!/^(?:www|\d{4}-\d{4})\.state\.gov$/.test(url.hostname)) return null;
-  const match = url.pathname.match(/^\/reports\/(\d{4})-(country-reports-on-human-rights-practices|report-on-international-religious-freedom)(?:\/[^/]+)?\/?$/);
-  return match ? STATE_RELEASES[match[2]]?.[match[1]] ?? null : null;
+  const chapter = url.pathname.match(/^\/reports\/(\d{4})-(country-reports-on-human-rights-practices|report-on-international-religious-freedom)(?:\/[^/]+)?\/?$/);
+  if (chapter) return STATE_RELEASES[chapter[2]]?.[chapter[1]] ?? null;
+  if (kind !== "pdf") return null;
+
+  const attachment = url.pathname.match(/^\/wp-content\/uploads\/(\d{4}\/\d{2})\/[a-z0-9-]+-(\d{4})-(human-rights-report|international-religious-freedom-report)\.pdf$/i);
+  if (!attachment) return null;
+  const [, uploadMonth, edition, reportKind] = attachment;
+  const series = reportKind.toLowerCase() === "human-rights-report"
+    ? "country-reports-on-human-rights-practices" : "report-on-international-religious-freedom";
+  const date = STATE_RELEASES[series]?.[edition];
+  return date && date.slice(0, 7).replace("-", "/") === uploadMonth ? date : null;
 }
 
 function irbRelease(url: URL, html: string): string | null {
@@ -172,7 +217,7 @@ export function documentPublication(doc: {
   if (!URL.canParse(doc.finalUrl)) return null;
   const url = new URL(doc.finalUrl);
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  const annual = stateRelease(url);
+  const annual = stateRelease(url, doc.kind);
   if (annual) return annual;
   if (doc.kind === "html") {
     const html = new TextDecoder().decode(doc.bytes);
@@ -184,7 +229,8 @@ export function documentPublication(doc: {
     if (explicit) return explicit;
     const metadata = htmlPublished(html, doc.title);
     if (metadata && plausiblePublicationYear(doc.finalUrl, doc.title ?? "", Number(metadata.slice(0, 4)))) return metadata;
-    return labelledPublication(headingText(doc.paragraphs.slice(0, 8))) ?? articleBodyPublication(url, html, doc.paragraphs);
+    return labelledPublication(headingText(doc.paragraphs.slice(0, 8))) ??
+      articleBodyPublication(url, html, doc.paragraphs) ?? annualChapterRelease(url);
   }
 
   const frontMatter = doc.paragraphs.filter((p) => p.page === 1 || p.page === 2).slice(0, 50);

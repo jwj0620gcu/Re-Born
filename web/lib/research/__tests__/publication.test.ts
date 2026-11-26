@@ -44,11 +44,27 @@ describe("출처별 발행일 확인", () => {
     expect(html("https://reports.example/article", '<meta property="article:published_time" content="2025-06-10">')).toBe("2025-06-10");
   });
 
-  it("연례 보고서의 판과 맞지 않는 웹 메타데이터 날짜는 버린다", () => {
-    const url = "https://freedomhouse.org/country/iran/freedom-world/2019";
+  it("공식 연례 보고서 발표일을 여러 국가 장에 적용한다", () => {
     const meta = (date: string) => `<meta property="article:published_time" content="${date}">`;
-    expect(html(url, meta("2020-02-28"))).toBeNull();
-    expect(html(url, meta("2019-02-05"))).toBe("2019-02-05");
+    expect(html("https://freedomhouse.org/country/nigeria/freedom-world/2019", meta("2020-02-28"))).toBe("2019-02-04");
+    expect(html("https://www.hrw.org/world-report/2020/country-chapters/ethiopia", meta("2019-12-12"))).toBe("2020-01-14");
+    expect(html("https://www.hrw.org/world-report/2023/country-chapters/afghanistan", "")).toBe("2023-01-12");
+    expect(html("https://freedomhouse.org/country/pakistan/freedom-world/2025", "")).toBe("2025-02-26");
+    expect(html("https://freedomhouse.org/country/ghana/freedom-world/2019", meta("2019-02-05"))).toBe("2019-02-05");
+    expect(html("https://freedomhouse.org/country/ghana/freedom-world/2018", "")).toBeNull();
+    expect(html("https://example.org/world-report/2020/country-chapters/ethiopia", "")).toBeNull();
+    expect(html("https://www.hrw.org/world-report/2020/country-chapters/ethiopia/updates", "")).toBeNull();
+  });
+
+  it("보고서 계열과 발표 월이 일치하는 국무부의 공식 PDF 경로만 인정한다", () => {
+    const url = "https://2017-2021.state.gov/wp-content/uploads/";
+    const hrr = "2020/03/NIGERIA-2019-HUMAN-RIGHTS-REPORT.pdf";
+    const irf = "2020/06/PAKISTAN-2019-INTERNATIONAL-RELIGIOUS-FREEDOM-REPORT.pdf";
+    expect(pdf(url + hrr, [])).toBe("2020-03-11");
+    expect(pdf(url + irf, [])).toBe("2020-06-10");
+    expect(pdf(url + hrr.replace("2020/03", "2021/03"), [])).toBeNull();
+    expect(pdf("https://example.org/wp-content/uploads/" + hrr, [])).toBeNull();
+    expect(html(url + hrr, "")).toBeNull();
   });
 
   it("시맨틱 게시일을 읽고 수정일이나 표시용 날짜는 쓰지 않는다", () => {
