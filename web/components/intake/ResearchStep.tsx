@@ -10,6 +10,7 @@ import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPan
 import SubmissionPackage from "@/components/research/SubmissionPackage";
 import { checkSubmissionMetadata, withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import { useResearch } from "@/components/research/useResearch";
+import { useWaitingMessage } from "@/components/research/useWaitingMessage";
 import { researchIssues } from "@/lib/caseConditions";
 import { countryFlagCode } from "@/lib/countryFlags";
 import "flag-icons/css/flag-icons.min.css";
@@ -166,7 +167,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     return result;
   }, [cards]);
   const reviewedIssues = input?.issues.map((item, index) => ({ id: item.id, text: issues[index] ?? item.text })) ?? [];
-  const status = running ? "쟁점에 관련된 자료를 찾고 있어요"
+  const waiting = useWaitingMessage(state, running);
+  const status = running ? waiting.message
     : state.status === "stopped" ? "조사를 중지했어요"
     : state.error ? (cards.length ? "조사를 일부 마쳤어요" : "조사를 마치지 못했어요")
     : "조사를 마쳤어요";
@@ -279,7 +281,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
                 <PersonaOrb size={72} still />
               </div>
               <div role="status">
-                <p className="break-keep text-base font-bold leading-relaxed text-gray-900">{status}</p>
+                <p key={running ? waiting.key : status} className={`${running ? "research-msg-cycle" : "research-msg"} break-keep text-base font-bold leading-relaxed text-gray-900`}>{status}</p>
                 {(!running || state.docs.length > 0 || cards.length > 0) && (
                   <p className="mt-1 break-keep text-xs leading-relaxed text-gray-600">{researchSummary}</p>
                 )}

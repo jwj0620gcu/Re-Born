@@ -46,6 +46,16 @@ body {
   to { opacity: 1; transform: none; }
 }
 .research-msg { animation: researchMsg 0.4s ease-out both; }
+/* 조사 중 문구: 천천히 떠올랐다가 다음 문구로 바뀌기 직전에 옅어진다 (길이는 화면에서 문구 간격과 같게 준다) */
+@keyframes researchMsgCycle {
+  0% { opacity: 0; transform: translateY(6px); }
+  16%, 86% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+.research-msg-cycle { animation: researchMsgCycle 3.4s ease-in-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .research-msg-cycle { animation: none; }
+}
 
 @keyframes researchShimmer {
   from { background-position: 200% 0; }
