@@ -164,7 +164,7 @@ export default function EvidenceReview({
             )}
             {/* 무엇이 나가는지 누르기 전에 보이게: 버튼에 건수 (QA #13) */}
             <button type="button" disabled={adoptedCount === 0} onClick={onExport}
-              title={adoptedCount === 0 ? "근거 카드에서 '근거 채택'을 누르면 내보낼 수 있어요" : undefined}
+              title={adoptedCount === 0 ? "근거 카드에서 '채택'을 누르면 내보낼 수 있어요" : undefined}
               className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-500">
               {adoptedCount === 0 ? "채택한 근거 없음" : `채택 ${adoptedCount}건 내보내기`}
             </button>
@@ -263,7 +263,7 @@ export default function EvidenceReview({
           onToggle={() => onToggle(selected.id)} />
       ) : (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 break-keep">
-          <p className="font-bold text-gray-900">{adoptedOnly && !query.trim() && !source ? "아직 채택한 근거가 없어요. '핵심 근거'나 '전체'에서 근거를 보고 '근거 채택'을 눌러 주세요."
+          <p className="font-bold text-gray-900">{adoptedOnly && !query.trim() && !source ? "아직 채택한 근거가 없어요. '핵심 근거'나 '전체'에서 근거를 보고 '채택'을 눌러 주세요."
             : cards.length ? "선택한 조건에 맞는 근거가 없어요." : running ? "근거를 찾으면 여기에 나타나요." : "검토할 근거가 없어요."}</p>
           {hasFilters && <button type="button" onClick={resetFilters} className="mt-3 font-bold text-secondary-700 underline">모든 근거 보기</button>}
         </div>

@@ -130,9 +130,18 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
             {card.links.pdfPage && card.original[0]?.page ? `PDF ${card.original[0].page}쪽 열기` : "원문 열기"}
             <ExternalIcon />
           </a>
-          <label className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm font-bold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-secondary-700 ${adopted ? "border-secondary-200 bg-secondary-50 text-secondary-800" : "border-secondary-700 bg-secondary-700 text-white hover:bg-secondary-800"}`}>
-            <input type="checkbox" aria-label="근거 채택" checked={adopted} onChange={onToggle} className="size-4 accent-secondary-700" />
-            {adopted ? "채택됨" : "근거 채택"}
+          {/* 글자는 늘 "☆ 채택" —
+              채택 전: 파란 바탕·흰 글씨에 흰 테두리 빈 별(누르라는 주요 버튼)
+              채택 후: 진한 남색 바탕(#1e3a8a)에 노란(APIL 노랑) 꽉 찬 별과 노란 글씨
+              별과 글씨는 붙여서(gap-1) 버튼 가운데에 둔다.
+              진짜 체크박스는 숨기고(화면 낭독·키보드용) 별을 그려 보여 준다 */}
+          <label className={`inline-flex min-h-10 min-w-[5.5rem] cursor-pointer items-center justify-center gap-1 rounded-lg border px-3 text-sm font-bold leading-none transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-secondary-700 ${adopted ? "border-[#1e3a8a] bg-[#1e3a8a] text-brand-yellow hover:bg-[#172554]" : "border-secondary-700 bg-secondary-700 text-white hover:bg-secondary-800"}`}>
+            <input type="checkbox" aria-label="근거 채택" checked={adopted} onChange={onToggle} className="sr-only" />
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="block size-4 shrink-0"
+              fill={adopted ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round">
+              <path d="M12 3.2l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17.1 6.6 20l1-6.1-4.4-4.3 6.1-.9z" />
+            </svg>
+            <span>채택</span>
           </label>
         </div>
       </header>
