@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planReuse, type ResearchResult } from "../reuse";
 import { evidenceIdentity } from "../evidenceIdentity";
-import { reduce, type ResearchState } from "@/components/research/useResearch";
+import { reduce, reviewCards, type ResearchState } from "@/components/research/useResearch";
 import type { DocRow, EvidenceCard, ResearchInput } from "../types";
 
 const card = (docId: string, issueId: string, text: string): EvidenceCard =>
@@ -94,6 +94,29 @@ describe("reduce — 바뀐 쟁점만 조사", () => {
     expect(s.cards.map((c) => c.id).sort()).toEqual(["b:2:p1", "c:2:p1", "d:1:p1"]);
     expect(s.support.map((x) => x.issueId).sort()).toEqual(["1", "2"]);
     expect(s.docs.find((d) => d.docId === "c")?.issueIds.sort()).toEqual(["1", "2"]);
+  });
+
+  it("조사 중에는 번역·설명이 다 채워진 카드만 보이고, 끝나면 못 채운 카드도 보인다", () => {
+    const pending = { ...card("d", "1", "conscription"), translation: [], annotationReview: { translation: true, notes: true } };
+    const leftover = { ...base.cards[0], annotationReview: { translation: false, notes: true } };
+    let s = reduce(idle, { type: "start", base: { ...base, cards: [leftover, base.cards[1]] } });
+    s = reduce(s, { type: "event", e: { type: "card", card: pending } });
+    // 이전 조사에서 가져온 카드는 더 채워지지 않으므로 숨기지 않는다
+    expect(reviewCards(s).map((c) => c.id)).toEqual(["b:2:p1", "c:2:p1"]);
+    const filled = reduce(s, { type: "event", e: { type: "card_annotations", id: pending.id, sha256: pending.sha256,
+      annotations: { translation: ["번역"], relevance: "설명", limits: "유의점" } } });
+    expect(reviewCards(filled).map((c) => c.id)).toContain("d:1:p1");
+    expect(reviewCards(reduce(s, { type: "stop" })).map((c) => c.id)).toContain("d:1:p1");
+    const done = reduce(s, { type: "event", e: { type: "done", cards: 1, docs: 1, elapsedMs: 5, keptIds: ["d:1:p1"] } });
+    expect(reviewCards(done).map((c) => c.id)).toContain("d:1:p1");
+  });
+
+  it("조사 뒤 다시 채운 항목만 덮어쓰고, 남은 빈칸 표시를 따른다", () => {
+    const pending = { ...card("d", "1", "conscription"), translation: [], relevance: "기존 설명", annotationReview: { translation: true, notes: false } };
+    let s = reduce(reduce(idle, { type: "start" }), { type: "event", e: { type: "card", card: pending } });
+    s = reduce(s, { type: "fill", id: pending.id, sha256: pending.sha256, patch: { translation: ["번역"], annotationReview: undefined } });
+    expect(s.cards[0]).toMatchObject({ translation: ["번역"], relevance: "기존 설명", original: pending.original });
+    expect(s.cards[0].annotationReview).toBeUndefined();
   });
 
   it("처음부터 조사하면 이전 결과를 남기지 않는다", () => {

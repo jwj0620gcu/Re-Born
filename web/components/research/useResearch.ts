@@ -6,6 +6,7 @@ import { collectOriginalChunk, type PartialOriginal } from "@/lib/research/origi
 import type { DocRow, EvidenceCard, IssueSupport, ResearchEvent, ResearchInput, Stage } from "@/lib/research/types";
 import type { ResearchResult } from "@/lib/research/reuse";
 import { authFetch } from "@/lib/access/client";
+import { ANNOTATE_ENDPOINT, annotateRequestFor, type AnnotatePatch } from "@/lib/research/annotateApi";
 
 export type StageStatus = "wait" | "run" | "done";
 
@@ -44,6 +45,7 @@ type Action =
   | { type: "start"; base?: ResearchResult }
   | { type: "stop" }
   | { type: "original"; digest: string; blob: Blob }
+  | { type: "fill"; id: string; sha256: string; patch: AnnotatePatch }
   | { type: "event"; e: Exclude<ResearchEvent, { type: "original" }> }
   | { type: "fail"; code: string; message: string };
 
@@ -59,6 +61,11 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
   }
   if (a.type === "stop") return s.status === "running" ? { ...s, status: "stopped" } : s;
   if (a.type === "fail") return { ...s, status: "error", error: { code: a.code, message: a.message } };
+  if (a.type === "fill") {
+    // 다시 채운 항목만 덮어쓴다. annotationReview는 남은 빈칸(없으면 다 채워짐)으로 바꾼다
+    return { ...s, cards: s.cards.map(card => card.id === a.id && card.sha256 === a.sha256
+      ? { ...card, ...a.patch, annotationReview: a.patch.annotationReview } : card) };
+  }
   if (a.type === "original") return { ...s, originals: { ...s.originals, [a.digest]: a.blob } };
   const e = a.e;
   switch (e.type) {
@@ -102,6 +109,18 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
       return { ...s, cards, originals, status: s.error && cards.length === 0 ? "error" : "done", elapsedMs: e.elapsedMs };
     }
   }
+}
+
+/**
+ * 검토 화면에 보일 카드. 쟁점에 답하지 않는 일반 정황(배경) 카드는 뺀다.
+ * 조사 중에는 번역·설명·형광펜이 다 채워진 카드만 보인다 — 서버는 카드를 먼저 보내고 주석을 나중에 채운다.
+ * 조사가 끝나면(완료·중지·오류) 끝내 못 채운 카드도 "확인 필요"로 보인다 — 찾은 근거를 버리지 않는다.
+ * 이전 조사에서 가져온 카드는 이번 조사에서 더 채워지지 않으므로 그대로 보인다.
+ */
+export function reviewCards(s: Pick<ResearchState, "status" | "cards" | "carriedIds">): EvidenceCard[] {
+  const filling = s.status === "running";
+  return s.cards.filter(card => card.assessment.issue_fit !== "background"
+    && (!filling || !card.annotationReview || s.carriedIds.includes(card.id)));
 }
 
 const HTTP_MESSAGE: Record<number, string> = {
@@ -191,5 +210,26 @@ export function useResearch(
     dispatch({ type: "stop" });
   }, []);
 
-  return { state, start, stop };
+  /**
+   * 조사가 끝난 뒤에도 번역·설명이 빈 카드 한 장을 다시 채운다. issue는 비식별된 쟁점 문장.
+   * 채워진 카드를 돌려준다(하나도 못 채우면 null). 원문 문단은 바뀌지 않는다.
+   */
+  const fill = useCallback(async (card: EvidenceCard, issue: string): Promise<EvidenceCard | null> => {
+    const body = annotateRequestFor(card, issue);
+    if (!body) return null;
+    try {
+      const res = await authFetch(ANNOTATE_ENDPOINT, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      if (!res.ok) return null;
+      const patch = ((await res.json()) as { annotations?: AnnotatePatch }).annotations;
+      if (!patch) return null;
+      dispatch({ type: "fill", id: card.id, sha256: card.sha256, patch });
+      return { ...card, ...patch, annotationReview: patch.annotationReview };
+    } catch {
+      return null;
+    }
+  }, []);
+
+  return { state, start, stop, fill };
 }
