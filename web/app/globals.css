@@ -41,11 +41,94 @@ body {
   animation: researchSpin 1.8s linear infinite;
 }
 
+/* ── 조사 현황 구슬: 기울어진 고리 두 개가 구슬 앞뒤로 감싸 돈다 ── */
+.research-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--orb) * 1.8);
+  height: calc(var(--orb) * 1.5);
+}
+.research-orb-ball { position: relative; display: block; }
+/* 구슬 위에 얹는 음영: 오른쪽 아래는 어둡게, 왼쪽 위는 밝게, 아래 가장자리에 노란 반사광 */
+.research-orb-shade {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 76% 84%, rgb(255 216 96 / 0.4), transparent 34%),
+    radial-gradient(circle at 36% 30%, transparent 52%, rgb(30 58 138 / 0.26) 100%);
+  box-shadow:
+    inset calc(var(--orb) * -0.09) calc(var(--orb) * -0.12) calc(var(--orb) * 0.22) rgb(30 58 138 / 0.34),
+    inset calc(var(--orb) * 0.05) calc(var(--orb) * 0.06) calc(var(--orb) * 0.12) rgb(255 255 255 / 0.6);
+}
+.research-orb-shade::after {
+  content: "";
+  position: absolute;
+  top: 13%;
+  left: 20%;
+  width: 30%;
+  height: 17%;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0));
+  transform: rotate(-32deg);
+}
+.research-orb-ground {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: calc(var(--orb) * 0.78);
+  height: calc(var(--orb) * 0.13);
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, rgb(15 27 61 / 0.22), rgb(15 27 61 / 0));
+  transform: translateX(-50%);
+}
+.research-orbit {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transform: rotate(var(--tilt));
+}
+/* 기울인 고리의 위쪽 반은 구슬 뒤, 아래쪽 반은 구슬 앞 */
+.research-orbit-back { clip-path: inset(0 0 50% 0); opacity: 0.55; }
+.research-orbit-front { clip-path: inset(50% 0 0 0); }
+.research-orbit-blue { --tilt: -18deg; --lean: 72deg; --ring: calc(var(--orb) * 1.5); --arc: 37 99 235; --tip: #bfdbfe; --spin: 2.6s; --lag: 0s; }
+.research-orbit-yellow { --tilt: 24deg; --lean: 66deg; --ring: calc(var(--orb) * 1.72); --arc: 245 190 40; --tip: #fff3c4; --spin: 3.8s; --lag: -1.4s; }
+.research-orbit-plane {
+  width: var(--ring);
+  height: var(--ring);
+  transform: perspective(calc(var(--orb) * 8)) rotateX(var(--lean));
+}
+.research-orbit-arc {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  background: conic-gradient(rgb(var(--arc) / 0) 0.38turn, rgb(var(--arc) / 0.25) 0.6turn, rgb(var(--arc)) 0.94turn, var(--tip) 1turn);
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  animation: researchSpin var(--spin) linear infinite;
+  animation-delay: var(--lag);
+}
+
 @keyframes researchMsg {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
 .research-msg { animation: researchMsg 0.4s ease-out both; }
+/* 조사 중 문구: 천천히 떠올랐다가 다음 문구로 바뀌기 직전에 옅어진다 (길이는 화면에서 문구 간격과 같게 준다) */
+@keyframes researchMsgCycle {
+  0% { opacity: 0; transform: translateY(6px); }
+  16%, 86% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+.research-msg-cycle { animation: researchMsgCycle 3.4s ease-in-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .research-msg-cycle { animation: none; }
+}
 
 @keyframes researchShimmer {
   from { background-position: 200% 0; }
@@ -58,7 +141,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .evidence-in, .research-msg, .research-ring, .research-skeleton { animation: none; }
+  .evidence-in, .research-msg, .research-ring, .research-orbit-arc, .research-skeleton { animation: none; }
 }
 
 /* ── 평평한 버튼의 누름 반응: 색은 부드럽게 바뀌고, 누르는 동안 살짝 작아진다 ── */

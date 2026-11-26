@@ -289,7 +289,7 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
               <rect x="5" y="11" width="14" height="9" rx="2" />
               <path d="M8 11V8a4 4 0 0 1 8 0v3" />
             </svg>
-            모든 파일은 보내기 전에 브라우저에서 개인정보를 마스킹합니다
+            모든 파일은 서버에 보내기 전에 개인정보를 마스킹합니다
           </p>
         </div>
 
