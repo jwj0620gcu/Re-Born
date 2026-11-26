@@ -15,6 +15,10 @@ const MONTHS: Record<string, number> = {};
   ["december", "dec", "desember", "dezember", "des", "dez", "décembre", "decembre"],
 ].forEach((names, i) => names.forEach(name => (MONTHS[name] = i + 1)));
 
+const MONTH_NAME = `(?:${Object.keys(MONTHS).join("|")})\\.?`;
+const CALENDAR_DAY = "\\d{1,2}(?:st|nd|rd|th|\\.)?";
+export const NAMED_CALENDAR_DATE = `(?:(?:${CALENDAR_DAY}\\s+(?:of\\s+)?)?${MONTH_NAME}\\s+\\d{4}|${MONTH_NAME}\\s+${CALENDAR_DAY},?\\s+\\d{4})`;
+
 const WORD = "([A-Za-zÀ-ÿ]+)\\.?";
 const validDay = (y: number, m: number, d: number) => d >= 1 && d <= new Date(y, m, 0).getDate();
 const format = (y: number, m?: number, d?: number) => `${y}.${m ? ` ${m}.` : ""}${m && d ? ` ${d}.` : ""}`;

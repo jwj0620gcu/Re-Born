@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { archivedPublication, documentPublication } from "../publication";
+import { archivedPublication, articlePublisher, documentPublication, labelledPublication, normalizePublicationDate } from "../publication";
 import type { Paragraph } from "../types";
 
 const html = (finalUrl: string, body: string) => documentPublication({
@@ -68,6 +68,36 @@ describe("출처별 발행일 확인", () => {
     expect(html("https://data.unhcr.org/en/documents/details/121254", `
       <table><tr><th>Publish Date:</th><td>24 February 2026 (9 months ago)</td></tr>
       <tr><th>Upload Date:</th><td>2 March 2026 (8 months ago)</td></tr></table>`)).toBe("2026-02-24");
+  });
+
+  it("표지의 발행 위치를 우선해 다른 날짜와 구별한다", () => {
+    expect(pdf("https://coi.euaa.europa.eu/report.pdf", [
+      "Date of completion 20 December 2021 Query Code Q45-2021", "Accessed 4 July 2020",
+    ])).toBe("2021-12-20");
+    expect(pdf("https://digitallibrary.un.org/report.pdf", [
+      "Distr.: General and Other Cruel, Inhuman 15 September 2021", "Date of decision: 21 July 2021",
+    ])).toBe("2021-09-15");
+    expect(pdf("https://www.ecoi.net/en/file/local/1426113/iran.pdf", [
+      "Country Policy and Information Note", "Version 4.0 March 2018", "An organisation was formed in March 2009",
+    ])).toBe("2018-03");
+    expect(pdf("https://example.org/report.pdf", [
+      "Date of completion 20 December 2021", "Date of decision: 21 July 2021",
+    ])).toBeNull();
+  });
+
+  it("여러 언어의 명시 날짜를 같은 정밀도의 ISO 값으로 저장한다", () => {
+    expect(labelledPublication("Published Online\n18 January 2019")).toBe("2019-01-18");
+    expect(normalizePublicationDate("7 juin 2018")).toBe("2018-06-07");
+    expect(normalizePublicationDate("7. Juni 2018")).toBe("2018-06-07");
+    expect(normalizePublicationDate("JAN 2020")).toBe("2020-01");
+    expect(normalizePublicationDate("24 JULY 2023")).toBe("2023-07-24");
+    expect(normalizePublicationDate("31 February 2023")).toBeNull();
+  });
+
+  it("HTML 기사에서 명시한 사이트 이름만 발행처 보완에 쓴다", () => {
+    const head = '<meta property="og:site_name" content="Example Agency">';
+    expect(articlePublisher(`<head>${head}<meta property="og:type" content="article"></head>`)).toBe("Example Agency");
+    expect(articlePublisher(`<head>${head}</head>`)).toBeNull();
   });
 
   it("창고 날짜는 다시 받은 원문의 해시와 일치할 때 사용한다", () => {

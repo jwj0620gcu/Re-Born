@@ -70,7 +70,11 @@ export async function POST(request: Request): Promise<Response> {
   const send = (event: ResearchEvent) => {
     if (event.type === "error") errorSent = true;
     else if (event.type === "card") sentCards.set(event.card.id, event.card);
-    else if (event.type === "card_annotations") {
+    else if (event.type === "doc_meta") {
+      for (const [id, card] of sentCards) {
+        if (card.docId === event.docId && card.sha256 === event.sha256) sentCards.set(id, { ...card, meta: event.meta });
+      }
+    } else if (event.type === "card_annotations") {
       const card = sentCards.get(event.id);
       if (card && card.sha256 === event.sha256) sentCards.set(event.id, { ...card, ...event.annotations });
     } else if (event.type === "done") outcome.done = event;

@@ -3,7 +3,7 @@ import { detectKind, fetchDocument, readCapped, sha256, stripQuery, urlProblem, 
 import { CHALLENGE } from "./extract";
 import { isBlocked } from "./sources";
 import { ecoiOriginalLink, repositoryPage } from "./repositoryPage";
-import { cataloguePublication } from "./publication";
+import { catalogueMetadata } from "./publication";
 import { ecoiRecord, samePublishedAddress } from "./publicMirror";
 import { scopedOfficialCopyFor } from "./officialCopies";
 import { verifiedSource } from "./verifiedSources";
@@ -122,19 +122,38 @@ export function researchCollector(
 ): (url: string, verified: boolean, originalUrl?: string) => Promise<FetchResult> {
   const local = !endpoint && !token;
   const waiting = new Map<string, Promise<FetchResult>>();
-  const requestDocument = (url: string, respectRobots = false) => {
+  const requestDocument = (url: string, respectRobots = false, requestSignal = signal) => {
     const host = new URL(url).hostname.replace(/^www\./, "");
-    const request = Promise.resolve(waiting.get(host)).then(() => signal?.aborted
+    const request = Promise.resolve(waiting.get(host)).then(() => requestSignal?.aborted
       ? { ok: false as const, url, reason: "조사가 중단됐어요" }
-      : endpoint && token ? collectRemote(endpoint, token, url, signal) : fetchDocument(url, { verified: false, respectRobots, signal }));
+      : endpoint && token ? collectRemote(endpoint, token, url, requestSignal) : fetchDocument(url, { verified: false, respectRobots, signal: requestSignal }));
     waiting.set(host, request);
     return request.finally(() => {
       if (waiting.get(host) === request) waiting.delete(host);
     });
   };
+  const withAttachmentLookup = (result: FetchResult): FetchResult => {
+    if (!result.ok || (result.cataloguePublished && result.cataloguePublisher)) return result;
+    const record = ecoiRecord(result.finalUrl);
+    if (result.kind === "html" && record && samePublishedAddress(record, result.finalUrl)) {
+      const metadata = catalogueMetadata(new URL(record), new TextDecoder().decode(result.bytes));
+      return metadata ? { ...result, cataloguePublished: metadata.published ?? undefined, cataloguePublisher: metadata.publisher ?? undefined } : result;
+    }
+    if (result.kind !== "pdf") return result;
+    if (!record || !collectionRoute(record, false).targets.includes(record)) return result;
+    return { ...result, lookupCatalogue: async (documentSignal) => {
+      const lookupSignal = AbortSignal.any([documentSignal, AbortSignal.timeout(6_000)]);
+      const got = await requestDocument(record, true, lookupSignal);
+      if (!got.ok || got.kind !== "html" || !samePublishedAddress(record, got.finalUrl)) return null;
+      const html = new TextDecoder().decode(got.bytes);
+      const linked = repositoryPage(got.finalUrl, html)?.attachment;
+      return linked && samePublishedAddress(linked, result.finalUrl)
+        ? catalogueMetadata(new URL(got.finalUrl), html) : null;
+    } };
+  };
   const archives = new Map<string, Promise<FetchResult>>();
   return async (url, verified, originalUrl) => {
-    if (local && !originalUrl && !verifiedSource(url)) return fetchDocument(url, { verified, signal });
+    if (local && !originalUrl && !verifiedSource(url)) return withAttachmentLookup(await fetchDocument(url, { verified, signal }));
     if (originalUrl && ecoiRecord(url) !== url) return { ok: false, url, reason: "게재본 기록 주소를 확인하지 못했어요" };
     const { target, targets, scopedCopy, registeredSource } = collectionRoute(url, verified);
     if (!targets.length) {
@@ -179,8 +198,10 @@ export function researchCollector(
           const attachment = await requestDocument(page.attachment);
           if (attachment.ok && attachment.kind === "pdf" &&
             (!originalUrl || samePublishedAddress(page.attachment, attachment.finalUrl))) {
-            const published = html ? cataloguePublication(new URL(next.finalUrl), html) : null;
-            return { ...attachment, url, publicCopy: true, ...(published ? { cataloguePublished: published } : {}) };
+            const meta = html && samePublishedAddress(page.attachment, attachment.finalUrl)
+              ? catalogueMetadata(new URL(next.finalUrl), html) : null;
+            return { ...attachment, url, publicCopy: true,
+              cataloguePublished: meta?.published ?? undefined, cataloguePublisher: meta?.publisher ?? undefined };
           }
           if (!page.body) {
             failures.push(attachment.ok ? "첨부 파일이 PDF로 열리지 않았어요" : `첨부 원문: ${attachment.reason}`);
@@ -191,7 +212,9 @@ export function researchCollector(
           failures.push("문서 소개만 있고 인용할 원문이 없어요");
           continue;
         }
-        return { ...next, url, publicCopy: !!originalUrl || registeredSource?.publicCopy || candidate !== target, scopedCopy: isScopedCopy ? scopedCopy : undefined };
+        const meta = html ? catalogueMetadata(new URL(next.finalUrl), html) : null;
+        return withAttachmentLookup({ ...next, url, publicCopy: !!originalUrl || registeredSource?.publicCopy || candidate !== target,
+          cataloguePublisher: meta?.publisher ?? undefined, scopedCopy: isScopedCopy ? scopedCopy : undefined });
       }
       failures.push(candidate === target ? next.reason : `공식 대체본: ${next.reason}`);
     }

@@ -1,3 +1,4 @@
+import { courtDate } from "@/lib/research/courtDate";
 import type { ReactNode } from "react";
 import type { DocRow } from "@/lib/research/types";
 
@@ -23,7 +24,7 @@ function DocumentRow({ row, running, note, evidence, onReview }: { row: DocRow; 
   const pendingDate = running && (row.level.kind === "found" || row.level.kind === "collected");
   const meta = [
     row.publisher ?? source?.hostname,
-    `발행일 ${row.published ?? (pendingDate ? "확인 중" : "미상")}`,
+    `발행일 ${row.published?.trim() ? courtDate(row.published) : pendingDate ? "확인 중" : "미상"}`,
     ...(row.coverage ? [`다루는 시기 ${row.coverage}`] : []),
   ].filter(Boolean).join(" · ");
   return (

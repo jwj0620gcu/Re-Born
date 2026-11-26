@@ -1,5 +1,6 @@
 "use client";
 
+import { courtDate } from "@/lib/research/courtDate";
 import { useEffect, useId, useRef, useState } from "react";
 import { PRIMARY_SM_BTN } from "@/components/ui/outlineButton";
 import { downloadBlob } from "@/lib/zip";
@@ -185,7 +186,7 @@ export default function SubmissionPackage({ items, originals, running, numbering
                   {/* 빠진 값은 빨간색으로 적어 한눈에 보이게 한다 */}
                   {meta.publisher?.trim() || <span className="font-bold text-red-600">발행기관 미상</span>}
                   {" · "}
-                  {meta.published?.trim() || <span className="font-bold text-red-600">발행일 미상</span>}
+                  {meta.published?.trim() ? courtDate(meta.published) : <span className="font-bold text-red-600">발행일 미상</span>}
                   {" · "}
                   {exhibit.kind === "html" ? "웹페이지 · PDF로 변환" : "PDF"}
                 </span>

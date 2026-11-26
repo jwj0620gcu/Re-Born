@@ -78,6 +78,9 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
     }
     case "card":
       return s.cards.some((c) => c.id === e.card.id) ? s : { ...s, cards: [...s.cards, e.card] };
+    case "doc_meta":
+      return { ...s, cards: s.cards.map(card => card.docId === e.docId && card.sha256 === e.sha256
+        ? { ...card, meta: e.meta } : card) };
     case "card_annotations":
       return { ...s, cards: s.cards.map(card => card.id === e.id && card.sha256 === e.sha256
         ? { ...card, purpose: undefined, annotationReview: undefined, ...e.annotations } : card) };
