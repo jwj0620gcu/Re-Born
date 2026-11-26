@@ -149,6 +149,25 @@ export async function storedParagraphs(cfg: StoreConfig, sha256: string, signal:
   return Number.isFinite(count) ? count : 0;
 }
 
+/** A date for the exact original bytes, independent of corpus candidate search. */
+export async function corpusPublication(
+  cfg: StoreConfig,
+  sha256: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  if (!/^[a-f0-9]{64}$/.test(sha256)) return null;
+  const query = new URLSearchParams({ sha256: `eq.${sha256}`, select: "published", limit: "1" });
+  const response = await fetch(`${cfg.url}/rest/v1/coi_documents?${query}`, {
+    headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}` },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(1_500)]),
+  });
+  if (!response.ok) return null;
+  const rows: unknown = await response.json();
+  const row: unknown = Array.isArray(rows) ? rows[0] : null;
+  if (!row || typeof row !== "object" || !("published" in row)) return null;
+  return typeof row.published === "string" && row.published.trim() ? row.published : null;
+}
+
 interface Match {
   final_url: string;
   title: string | null;

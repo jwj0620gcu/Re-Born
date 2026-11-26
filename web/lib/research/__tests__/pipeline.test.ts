@@ -181,6 +181,21 @@ describe("파이프라인 통합 (모의 LLM·웹, 실제 PDF 추출)", () => {
     expect(unknown.every((card) => card.meta.published === null)).toBe(true);
   });
 
+  it("웹 원문의 해시로 날짜를 찾고, 조회가 느릴 때도 근거 카드를 반환한다", async () => {
+    const run = async (publicationForOriginal: (sha256: string, signal: AbortSignal) => Promise<string | null>) =>
+      runResearch(cfg, input, () => undefined, {
+        ...DEFAULT_OPTIONS, maxDocs: 1, now: NOW, deadline: Date.now() + 90_000, publicationForOriginal,
+      }, makeDeps([]));
+    const lookup = vi.fn(async () => "2020-04-01");
+    const dated = await run(lookup);
+    const slow = await run(() => new Promise(() => undefined));
+    expect(lookup).toHaveBeenCalledWith(sha256(PDF), expect.any(AbortSignal));
+    expect(dated).toHaveLength(2);
+    expect(dated.map((card) => [card.id, card.pct])).toEqual(slow.map((card) => [card.id, card.pct]));
+    expect(dated.every((card) => card.meta.published === "2020-04-01")).toBe(true);
+    expect(slow.every((card) => card.meta.published === null)).toBe(true);
+  });
+
   it("후보가 없으면 빈 결과로 끝내고 오류 이벤트를 낸다", async () => {
     const events: ResearchEvent[] = [];
     const deps = makeDeps([]);

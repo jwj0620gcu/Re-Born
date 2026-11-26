@@ -475,11 +475,13 @@ export function htmlPublished(html: string, title?: string | null): string | nul
     const tag = head.match(new RegExp(`<meta[^>]+(?:property|name|itemprop)=["']${name}["'][^>]*>`, "i"))?.[0];
     return tag?.match(/content=["']([^"']+)["']/i)?.[1] ?? null;
   };
+  const publishedTime = head.match(/<time\b[^>]*\bitemprop=["']datePublished["'][^>]*>/i)?.[0];
   const candidates = [
     head.match(/"datePublished"\s*:\s*"([^"]+)"/)?.[1] ?? null,
     metaContent("article:published_time"),
     metaContent("citation_publication_date"),
     metaContent("datePublished"),
+    publishedTime?.match(/\bdatetime=["']([^"']+)["']/i)?.[1],
   ];
   for (const raw of candidates) {
     if (!raw) continue;

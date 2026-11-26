@@ -18,11 +18,12 @@ function unreadNote(running: boolean): string {
   return running ? "읽을 차례를 기다리는 중" : "링크에서 원문을 직접 확인할 수 있어요";
 }
 
-function DocumentRow({ row, note, evidence, onReview }: { row: DocRow; note?: string; evidence?: number; onReview?: () => void }) {
+function DocumentRow({ row, running, note, evidence, onReview }: { row: DocRow; running: boolean; note?: string; evidence?: number; onReview?: () => void }) {
   const source = sourceUrl(row.url);
+  const pendingDate = running && (row.level.kind === "found" || row.level.kind === "collected");
   const meta = [
     row.publisher ?? source?.hostname,
-    `발행일 ${row.published ?? "미상"}`,
+    `발행일 ${row.published ?? (pendingDate ? "확인 중" : "미상")}`,
     ...(row.coverage ? [`다루는 시기 ${row.coverage}`] : []),
   ].filter(Boolean).join(" · ");
   return (
@@ -85,13 +86,13 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
               ) : (
                 <ul className="mt-2 divide-y divide-gray-100">
                   {withEvidence.map(row => (
-                    <DocumentRow key={row.key ?? row.url} row={row} evidence={count(row)} onReview={() => onReviewSource(row, issue.id)} />
+                    <DocumentRow key={row.key ?? row.url} row={row} running={running} evidence={count(row)} onReview={() => onReviewSource(row, issue.id)} />
                   ))}
                 </ul>
               )}
               {unread.length > 0 && (
                 <Folded label={`${running ? "아직 읽지 않은 문서" : "함께 찾은 문서"} ${unread.length}건`}>
-                  {unread.map(row => <DocumentRow key={row.key ?? row.url} row={row} note={unreadNote(running)} />)}
+                  {unread.map(row => <DocumentRow key={row.key ?? row.url} row={row} running={running} note={unreadNote(running)} />)}
                 </Folded>
               )}
             </section>

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CORPUS_DIMS, MAX_CORPUS_CANDIDATES, archivable, archiveDocument, archiveParagraphs, corpusCandidates, corpusConfig, dropOverlaps, pickParagraphs, reduceVector, storedParagraphs, vectorText,
+  CORPUS_DIMS, MAX_CORPUS_CANDIDATES, archivable, archiveDocument, archiveParagraphs, corpusCandidates, corpusConfig, corpusPublication, dropOverlaps, pickParagraphs, reduceVector, storedParagraphs, vectorText,
 } from "../corpus";
 import type { CollectedDoc } from "../types";
 
@@ -97,6 +97,21 @@ describe("창고에 넣기", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     expect(await archiveDocument({ ...doc, finalUrl }, vectors, ranked, "Afghanistan", cfg)).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("원문 해시로 발행일 조회", () => {
+  it("문서 검색이 꺼져 있어도 같은 바이트의 발행일만 조회한다", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(new URL(url).searchParams.get("sha256")).toBe(`eq.${doc.sha256}`);
+      expect(new URL(url).searchParams.get("select")).toBe("published");
+      return Response.json([{ published: "2025-06" }]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const signal = new AbortController().signal;
+    expect(await corpusPublication({ ...cfg, search: false }, doc.sha256, signal)).toBe("2025-06");
+    expect(await corpusPublication(cfg, "invalid-hash", signal)).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

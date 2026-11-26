@@ -44,6 +44,14 @@ describe("출처별 발행일 확인", () => {
     expect(html("https://reports.example/article", '<meta property="article:published_time" content="2025-06-10">')).toBe("2025-06-10");
   });
 
+  it("시맨틱 게시일을 읽고 수정일이나 표시용 날짜는 쓰지 않는다", () => {
+    const url = "https://reports.example/article";
+    const time = '<time datetime="2025-06-10" itemprop="datePublished">June 10, 2025</time>';
+    expect(html(url, time)).toBe("2025-06-10");
+    expect(html(url, time.replace("datePublished", "dateModified"))).toBeNull();
+    expect(html(url, time.replace('itemprop="datePublished"', ""))).toBeNull();
+  });
+
   it("게재본의 등록일과 발행일을 구별한다", () => {
     expect(html("https://www.ecoi.net/en/document/2130459.html", `
       <div class="document-metadata" data-ecoi-id="2130459"><dl>

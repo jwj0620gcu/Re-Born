@@ -73,6 +73,7 @@ export interface PipelineOptions {
   preserveOriginal?: (digest: string, bytes: Uint8Array, signal: AbortSignal) => Promise<void>;
   /** 문서 창고에서 쟁점과 가까운 문서를 수집 후보로 더한다 (없으면 웹 검색 후보만 쓴다) */
   corpusCandidates?: (issueVectors: ReadonlyMap<string, readonly number[]>, countryEn: string, targetYears: readonly number[]) => Promise<Candidate[]>;
+  publicationForOriginal?: (sha256: string, signal: AbortSignal) => Promise<string | null>;
   /** 근거 카드가 나온 문서를 창고에 넣는다. 기다리지 않는다 — 조사 속도에 영향을 주지 않게 */
   archiveDocument?: (doc: CollectedDoc, vectors: DocVectors, ranked: ReadonlyMap<string, readonly { paraId: number }[]>, countryEn: string) => void;
 }
@@ -342,8 +343,14 @@ async function runInner(
       return fail("access", "원 발행기관 문서의 IRB 번호를 확인하지 못했어요");
     }
 
-    const published = scopedCopy?.published ?? documentPublication({ ...got, paragraphs, title: c.title }) ??
+    let published = scopedCopy?.published ?? documentPublication({ ...got, paragraphs, title: c.title }) ??
       got.cataloguePublished ?? archivedPublication(c.storedPublication, got.sha256);
+    if (!published && opts.publicationForOriginal) {
+      // Keep collecting and judging. A delayed metadata lookup never holds up a document.
+      void opts.publicationForOriginal(got.sha256, documentCfg.signal ?? stopSignal).then((date) => {
+        if (date && !token.abandoned) published = archivedPublication({ sha256: got.sha256, published: date }, got.sha256);
+      }).catch(() => undefined);
+    }
     const doc: CollectedDoc = {
       docId: scopedCopy?.id ?? docIdFor(got.finalUrl),
       url: c.url,
