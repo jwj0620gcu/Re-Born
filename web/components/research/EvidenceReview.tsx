@@ -149,9 +149,9 @@ export default function EvidenceReview({
     <section aria-labelledby="evidence-review-title" className={`min-w-0 ${layout?.section ?? ""}`}>
       {/* 윗부분(제목·쟁점 탭·보기 도구)과 아랫부분(근거 카드)을 나눠 둔다 — 조사 화면이 둘을 다른 줄에 놓을 수 있게(layout) */}
       <div className={`min-w-0 ${layout?.head ?? ""}`}>
-      {/* ① 제목 + 주요 행동(내보내기) */}
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-3">
-        <h2 id="evidence-review-title" className="text-lg font-bold tracking-tight text-gray-900 sm:text-xl">COI 검토</h2>
+      {/* ① 주요 행동(모두 채택·내보내기). "COI 검토" 제목은 화면에 두지 않고 화면 낭독용 이름으로만 남긴다 */}
+      <header className={`flex flex-wrap items-center justify-end gap-x-4 gap-y-2 ${cards.length > 0 ? "pb-3" : ""}`}>
+        <h2 id="evidence-review-title" className="sr-only">COI 검토</h2>
         {cards.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {/* 쟁점 단위 전체 선택 (QA #2) — 한 쟁점을 보고 있을 때만, 지금 범위에 보이는 근거 전체. 채택 행동끼리 내보내기 옆에 둔다 */}
