@@ -164,6 +164,38 @@ describe("파이프라인 통합 (모의 LLM·웹, 실제 PDF 추출)", () => {
     expect(last.type === "doc" && last.row.level.kind).toBe("read");
   });
 
+  it("저장된 발행일을 표시해도 같은 원문과 쟁점의 근거 카드가 나온다", async () => {
+    const candidate = {
+      url: "https://reports.example/sampleland-2019.pdf", title: "Sample Country Report 2019",
+      query: "q", issueIds: ["1"], seriesId: null, targetCovers: null, verified: true, priority: 0,
+    };
+    const run = async (storedPublication?: { sha256: string; published: string }) => runResearch(cfg, input, () => undefined, {
+      ...DEFAULT_OPTIONS, maxDocs: 1, now: NOW, deadline: Date.now() + 90_000,
+      corpusCandidates: async () => [{ ...candidate, storedPublication }],
+    }, makeDeps([]));
+    const unknown = await run();
+    const dated = await run({ sha256: sha256(PDF), published: "2020-04-01" });
+    expect(dated.map((card) => [card.id, card.pct])).toEqual(unknown.map((card) => [card.id, card.pct]));
+    expect(dated).toHaveLength(2);
+    expect(dated.every((card) => card.meta.published === "2020-04-01")).toBe(true);
+    expect(unknown.every((card) => card.meta.published === null)).toBe(true);
+  });
+
+  it("웹 원문의 해시로 날짜를 찾고, 조회가 느릴 때도 근거 카드를 반환한다", async () => {
+    const run = async (publicationForOriginal: (sha256: string, signal: AbortSignal) => Promise<string | null>) =>
+      runResearch(cfg, input, () => undefined, {
+        ...DEFAULT_OPTIONS, maxDocs: 1, now: NOW, deadline: Date.now() + 90_000, publicationForOriginal,
+      }, makeDeps([]));
+    const lookup = vi.fn(async () => "2020-04-01");
+    const dated = await run(lookup);
+    const slow = await run(() => new Promise(() => undefined));
+    expect(lookup).toHaveBeenCalledWith(sha256(PDF), expect.any(AbortSignal));
+    expect(dated).toHaveLength(2);
+    expect(dated.map((card) => [card.id, card.pct])).toEqual(slow.map((card) => [card.id, card.pct]));
+    expect(dated.every((card) => card.meta.published === "2020-04-01")).toBe(true);
+    expect(slow.every((card) => card.meta.published === null)).toBe(true);
+  });
+
   it("후보가 없으면 빈 결과로 끝내고 오류 이벤트를 낸다", async () => {
     const events: ResearchEvent[] = [];
     const deps = makeDeps([]);

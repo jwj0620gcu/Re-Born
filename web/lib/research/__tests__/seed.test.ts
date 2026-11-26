@@ -186,6 +186,17 @@ describe("문서 하나 채우기", () => {
     expect(doc.seriesId).toBe("uk_cpin");
   });
 
+  it("확인한 원문 발행일을 새 창고 문서에 함께 저장한다", async () => {
+    const url = "https://www.irb-cisr.gc.ca/en/country-information/rir/Pages/index.aspx?doc=123";
+    const bytes = new TextEncoder().encode(`<html><body><div id="test_pnlSingleDocument">
+      <div>14 February 2025</div><br/><div><strong>IRN201001.E</strong></div>
+      <p>${sentence(1)}</p></div></body></html>`);
+    const d = deps({ fetchDocument: async () => ({ ...fetched, url, finalUrl: url, bytes }) });
+    const result = await seedDocument({ url, title: "Returnees", seriesId: "irb_rir" }, llm, store, opts, d);
+    expect(result).toMatchObject({ ok: true, added: 1 });
+    expect(vi.mocked(d.archive).mock.calls[0][0].meta.published).toBe("2025-02-14");
+  });
+
   it("이미 다 들어 있으면 임베딩하지 않는다", async () => {
     const d = deps({ stored: vi.fn(async () => 2) });
     expect(await seedDocument(item, llm, store, opts, d)).toMatchObject({ ok: true, added: 0, skipped: true });
