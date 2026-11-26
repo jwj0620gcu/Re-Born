@@ -302,8 +302,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   return (
     <StepShell current="confirm" hideProgress title={null} maxWidth={1260}>
       {/*
-        넓은 화면은 2열 × 3줄 격자: 1줄 = [제목] [COI 검토·쟁점 탭], 2줄 = 알림(양쪽), 3줄 = [조사 현황] [보기 도구·카드].
-        같은 줄에 두어 오른쪽 보기 도구가 왼쪽 조사 현황 카드와 같은 높이에서 시작한다. COI 검토·탭은 로고 높이까지 끌어올린다.
+        넓은 화면은 2열 × 3줄 격자: 1줄 = [제목] [COI 검토·쟁점 탭·보기 도구], 2줄 = 알림(양쪽), 3줄 = [조사 현황] [근거 카드].
+        같은 줄에 두어 오른쪽 근거 카드가 왼쪽 조사 현황 카드와 같은 높이에서 시작한다. 1줄 오른쪽은 로고 높이까지 끌어올린다.
       */}
       <section aria-labelledby="workspace-title"
         className="grid items-start gap-x-5 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
