@@ -49,15 +49,16 @@ export const vectorText = (vector: readonly number[]) => `[${vector.map((v) => v
 
 const reducible = (model: string) => /^text-embedding-3-/.test(model);
 
-/** 발견 전용 출처(수집·보관 범위가 따로 정해진 곳)의 문서는 창고에 넣지 않는다 */
-export function archivable(finalUrl: string): boolean {
+/** 문서 창고와 번역 기록에 적용되는 출처별 저장 조건을 확인한다. */
+export function archivable(finalUrl: string, target: "corpus" | "translation" = "corpus"): boolean {
   let host: string;
   try {
     host = new URL(finalUrl).hostname;
   } catch {
     return false;
   }
-  return !policy.discoveryOnly.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  const exclusions = target === "translation" ? policy.discoveryOnly : policy.corpusStorageExclusions;
+  return !exclusions.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
 /** 쟁점별 순위에서 상위 문단만 고른다 */

@@ -79,7 +79,7 @@ export interface TranslationRow {
 export function translationRows(cards: readonly EvidenceCard[]): TranslationRow[] {
   const rows = new Map<string, TranslationRow>();
   for (const card of cards) {
-    if (card.translation.length !== card.original.length || !archivable(card.finalUrl)) continue;
+    if (card.translation.length !== card.original.length || !archivable(card.finalUrl, "translation")) continue;
     card.original.forEach((paragraph, i) => {
       const translation = card.translation[i]?.trim();
       const key = `${card.sha256}:${paragraph.paraId}`;

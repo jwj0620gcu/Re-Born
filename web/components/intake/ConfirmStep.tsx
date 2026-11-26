@@ -9,6 +9,8 @@ import type { InterviewFacts } from "@/lib/interviewApi";
 import { displayAnswer, isUnknownAnswer } from "@/lib/interviewCheck";
 import { buildCaseConditions, canStartResearch, normalizePeriod, usableAnswers } from "@/lib/caseConditions";
 import { PRIMARY_SM_BTN, QUIET_BTN } from "@/components/ui/outlineButton";
+import { countryFlagCode } from "@/lib/countryFlags";
+import "flag-icons/css/flag-icons.min.css";
 
 interface ConfirmStepProps {
   extracted: Extracted | null;
@@ -157,7 +159,7 @@ export default function ConfirmStep({ extracted, qa, facts, masks, onBack }: Con
             />
           ) : (
             <>
-              <Values items={originItems} empty={UNKNOWN_LABEL} />
+              <Values items={originItems} empty={UNKNOWN_LABEL} flagged={country?.trim()} />
               {!canStartResearch(conditions) && (
                 <p className="mt-1.5 text-[0.82rem] text-gray-500">국가를 알아야 관련 COI를 찾을 수 있어요. ‘고치기’를 눌러 적어 주세요.</p>
               )}
@@ -380,13 +382,30 @@ function Section({
   );
 }
 
-function Values({ items, empty }: { items: string[]; empty?: string }) {
+/** flagged: 이 값과 같은 항목(출신 국가)은 나라별로 국기를 앞에 붙인다. 국기를 못 찾는 이름은 글자만 보여 준다 */
+function Values({ items, empty, flagged }: { items: string[]; empty?: string; flagged?: string }) {
   if (items.length === 0) return <p className="text-[0.92rem] text-gray-400">{empty}</p>;
   return (
     <ul className="flex flex-col gap-1">
       {items.map((v, i) => (
         <li key={i} className="text-[0.95rem] font-medium leading-relaxed text-[#191f28] [word-break:keep-all]">
-          {displayAnswer(v)}
+          {flagged && v === flagged ? (
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {displayAnswer(v)
+                .split(/\s*·\s*/)
+                .map((name, j) => {
+                  const code = countryFlagCode(name);
+                  return (
+                    <span key={j} className="inline-flex items-center gap-2">
+                      {code && <span aria-hidden="true" className={`fi fi-${code} flex-none rounded-sm text-[1.1rem] ring-1 ring-gray-200`} />}
+                      {name}
+                    </span>
+                  );
+                })}
+            </span>
+          ) : (
+            displayAnswer(v)
+          )}
         </li>
       ))}
     </ul>

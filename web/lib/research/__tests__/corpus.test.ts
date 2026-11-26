@@ -5,6 +5,10 @@ import {
 import type { CollectedDoc } from "../types";
 
 const cfg = { url: "https://example.test", key: "secret", model: "text-embedding-3-large", search: true };
+const repostedUrls = [
+  "https://www.ecoi.net/en/file/local/123456/afghanistan-guidance.pdf",
+  "https://www.refworld.org/policy/countrypos/unhcr/2025/en/150460",
+];
 const long = (seed: number) => Array.from({ length: 3072 }, (_, i) => Math.sin(seed + i));
 
 const doc: CollectedDoc = {
@@ -47,9 +51,9 @@ describe("벡터 줄이기", () => {
 });
 
 describe("창고에 넣을 대상", () => {
-  it("발견 전용 출처는 넣지 않는다", () => {
+  it("창고 저장 제외 출처는 넣지 않는다", () => {
     expect(archivable("https://www.gov.uk/x")).toBe(true);
-    expect(archivable("https://www.ecoi.net/en/document/1.html")).toBe(false);
+    expect(archivable("https://reliefweb.int/report/x")).toBe(false);
     expect(archivable("https://www.amnesty.org/en/documents/x")).toBe(false);
     expect(archivable("not a url")).toBe(false);
   });
@@ -77,13 +81,23 @@ describe("창고에 넣기", () => {
     expect(body.paragraphs[0].embedding.split(",")).toHaveLength(CORPUS_DIMS);
   });
 
-  it("설정이 없거나, 줄일 수 없는 모델이거나, 발견 전용 출처면 보내지 않는다", async () => {
+  it("설정이 없거나, 줄일 수 없는 모델이거나, 저장 제외 출처면 보내지 않는다", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     expect(await archiveDocument(doc, vectors, ranked, "Ghana", null)).toBe(0);
     expect(await archiveDocument(doc, vectors, ranked, "Ghana", { ...cfg, model: "other-model" })).toBe(0);
-    expect(await archiveDocument({ ...doc, finalUrl: "https://www.ecoi.net/en/document/1.html" }, vectors, ranked, "Ghana", cfg)).toBe(0);
+    expect(await archiveDocument({ ...doc, finalUrl: "https://www.amnesty.org/en/documents/x" }, vectors, ranked, "Ghana", cfg)).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(repostedUrls)("게재본 %s의 문단을 저장한다", async (finalUrl) => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(JSON.parse(init.body as string).doc.final_url).toBe(finalUrl);
+      return new Response("2", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await archiveDocument({ ...doc, finalUrl }, vectors, ranked, "Afghanistan", cfg)).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -105,6 +119,13 @@ describe("창고에서 후보 찾기", () => {
     expect(found.map((c) => c.url)).toEqual([1, 2, 4, 5, 3].map((n) => `https://www.gov.uk/doc${n}`));
     expect(found[0]).toMatchObject({ verified: true, query: "문서 창고" });
     expect(found[0].issueIds.sort()).toEqual(["1", "2"]);
+  });
+
+  it("창고에서 찾은 ecoi.net과 Refworld 게재본을 후보로 올린다", async () => {
+    const answers = repostedUrls.map((final_url, i) => ({ ...row(i, 0.9 - i * 0.1), final_url }));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(answers)));
+    const found = await corpusCandidates(issueVectors, "Afghanistan", cfg);
+    expect(found.map((candidate) => candidate.url)).toEqual(repostedUrls);
   });
 
   it("창고 몫을 넘기지 않는다", async () => {
