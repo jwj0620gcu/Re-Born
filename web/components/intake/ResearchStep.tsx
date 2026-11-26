@@ -5,7 +5,7 @@ import StepShell, { StepNavContext } from "./StepShell";
 import ResearchOrb from "@/components/research/ResearchOrb";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
-import { DEFAULT_EXHIBIT_NUMBERING } from "@/components/research/evidencePackage";
+import { DEFAULT_EXHIBIT_NUMBERING, type ExhibitNumbering } from "@/components/research/evidencePackage";
 import SubmissionPackage from "@/components/research/SubmissionPackage";
 import { withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import { useResearch } from "@/components/research/useResearch";
@@ -16,7 +16,8 @@ import { countryFlagCode } from "@/lib/countryFlags";
 import "flag-icons/css/flag-icons.min.css";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { MAX_ISSUES } from "@/lib/research/researchApi";
-import type { DocRow } from "@/lib/research/types";
+import type { DocRow, ResearchInput } from "@/lib/research/types";
+import { planReuse, type ResearchResult } from "@/lib/research/reuse";
 import { createCase, downloadOriginal, saveReview, saveRun, uploadOriginal, type StoredRun } from "@/lib/caseStore/store";
 import { useCaseOrg } from "@/lib/caseStore/useCaseOrg";
 
@@ -24,20 +25,37 @@ type PendingAction = "restart" | "back" | "home";
 
 const LEAVE_TEXT: Record<PendingAction, { warn: string; go: string }> = {
   restart: { warn: "새로 조사하면 현재 채택한 근거가 초기화됩니다.", go: "새로 조사" },
-  back: { warn: "쟁점 확정으로 돌아가면 현재 조사가 종료됩니다.", go: "쟁점 확정으로 이동" },
+  // 쟁점 확정으로 돌아가도 끝난 결과는 남으므로(다시 시작하면 그대로 보여 준다) 진행 중일 때만 묻는다
+  back: { warn: "쟁점 확정으로 돌아가면 진행 중인 조사가 중지됩니다.", go: "쟁점 확정으로 이동" },
   home: { warn: "처음으로 돌아가면 현재 조사가 종료됩니다.", go: "처음으로 이동" },
 };
 type ReviewSource = { docId: string; title: string; issueId: string };
 
 type SaveState = "idle" | "saving" | "saved" | "failed";
 
-export default function ResearchStep({ issues: rawIssues, exportIssues: rawExportIssues, conditions, onBack, resume }: {
+/** 끝난 조사의 결과와 검토 상태 — 쟁점 확정으로 돌아갔다가 다시 시작할 때 이어 쓴다 */
+export interface ResearchSnapshot {
+  input: ResearchInput;
+  result: ResearchResult;
+  /** 채택한 근거의 정체성(evidenceIdentity) */
+  adopted: string[];
+  corrections: Record<string, SubmissionCorrection>;
+  numbering: ExhibitNumbering;
+  caseId: string | null;
+  runId: string | null;
+}
+
+export default function ResearchStep({ issues: rawIssues, exportIssues: rawExportIssues, conditions, onBack, resume, previous, onSnapshot }: {
   issues: string[];
   exportIssues: string[];
   conditions: { country: string | null; region: string | null; period: string | null };
   onBack: () => void;
   /** 저장해 둔 조사 결과를 다시 여는 경우 — 새로 조사하지 않고 이 결과로 시작한다 */
   resume?: StoredRun;
+  /** 이 사건에서 바로 전에 끝낸 조사 — 고친 게 없으면 그대로 보여 주고, 바뀐 쟁점만 다시 조사한다 */
+  previous?: ResearchSnapshot | null;
+  /** 조사가 끝났거나 채택·보완값이 바뀔 때마다 지금 결과를 알린다 (다음에 previous로 돌려받는다) */
+  onSnapshot?: (snapshot: ResearchSnapshot) => void;
 }) {
   const issues = useMemo(() => researchIssues(rawIssues), [rawIssues]);
   const exportIssues = useMemo(() => researchIssues(rawExportIssues), [rawExportIssues]);
@@ -48,9 +66,24 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
       country: conditions.country, region: conditions.region, period: conditions.period,
     };
   }, [exportIssues, conditions.country, conditions.region, conditions.period]);
-  const { state, start, stop } = useResearch(input, resume);
+  // 이전 조사를 얼마나 이어 쓸지 — 화면을 처음 열 때 한 번만 정한다 (다시 열어 둔 결과(resume)가 있으면 그것이 먼저)
+  const [reuse] = useState(() => (!resume && input && previous ? planReuse(previous, input) : null));
+  const reused = reuse && previous ? { ...reuse, previous } : null;
+  const { state, start, stop } = useResearch(
+    input,
+    resume ?? (reuse && !reuse.request ? { status: "done", error: null, ...reuse.carried } : undefined),
+  );
+  /** 상태 줄 아래 안내: 이전 결과를 이어 썼는지 ("다시 조사하기"를 누르면 사라진다) */
+  const [reuseNote, setReuseNote] = useState<"all" | "partial" | null>(reuse ? (reuse.request ? "partial" : "all") : null);
   const [source, setSource] = useState<ReviewSource | null>(null);
   const [adopted, setAdopted] = useState<Set<string>>(() => {
+    if (reused) {
+      // 그대로인 쟁점에서 채택했던 근거는 계속 채택해 둔다 (쟁점 번호가 바뀌었으면 새 번호로)
+      return new Set(reused.previous.adopted.flatMap((key) => {
+        const to = reused.identityMap.get(key);
+        return to ? [to] : [];
+      }));
+    }
     const ids = new Set(resume?.adoptedCardIds);
     return new Set(resume?.cards.filter(card => ids.has(card.id)).map(evidenceIdentity));
   });
@@ -58,16 +91,17 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   // 첫 화면으로: 다시 연 결과는 목록으로 돌아가고, 새 조사는 업로드 단계로 간다(입력해 둔 내용은 남는다)
   const nav = useContext(StepNavContext);
   const goHome = resume ? onBack : nav ? () => nav.go("upload") : null;
-  const [numberingInput, setNumbering] = useState(resume?.review.numbering ?? DEFAULT_EXHIBIT_NUMBERING);
-  const [corrections, setCorrections] = useState<Record<string, SubmissionCorrection>>(resume?.review.corrections ?? {});
+  const [numberingInput, setNumbering] = useState(resume?.review.numbering ?? reused?.previous.numbering ?? DEFAULT_EXHIBIT_NUMBERING);
+  const [corrections, setCorrections] = useState<Record<string, SubmissionCorrection>>(resume?.review.corrections ?? reused?.previous.corrections ?? {});
   // ── 저장: 기관 구성원으로 들어온 경우에만. 조사가 끝나면 새 실행으로 저장하고, 채택·보완값이 바뀌면 덮어쓴다 ──
   const org = useCaseOrg();
-  const caseIdRef = useRef<string | null>(resume?.caseId ?? null);
-  const runIdRef = useRef<string | null>(resume?.runId ?? null);
+  const caseIdRef = useRef<string | null>(resume?.caseId ?? reused?.previous.caseId ?? null);
+  // 이전 결과를 쟁점 번호까지 그대로 이어 쓰면 같은 실행에 이어 저장한다. 번호가 바뀌었거나 일부를 새로 조사하면 새 실행으로 저장한다
+  const runIdRef = useRef<string | null>(resume?.runId ?? (reused?.sameIds ? reused.previous.runId : null));
   /** 방금 끝난 조사가 아직 저장 전인가 (다시 연 결과는 이미 저장돼 있다) */
-  const unsavedRunRef = useRef(false);
+  const unsavedRunRef = useRef(!!reused && !reused.request && !reused.sameIds);
   const uploadedRef = useRef<Set<string>>(new Set());
-  const [saveState, setSaveState] = useState<SaveState>(resume ? "saved" : "idle");
+  const [saveState, setSaveState] = useState<SaveState>(resume || runIdRef.current ? "saved" : "idle");
   /** 보관소에서 다시 받은 원문 (다시 연 결과의 제출 서류용) */
   const [storedOriginals, setStoredOriginals] = useState<Record<string, Blob>>({});
   const progressRef = useRef<HTMLElement>(null);
@@ -78,9 +112,11 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
 
   useEffect(() => {
     if (!input || state.status !== "idle") return;
-    const scheduled = setTimeout(() => { void start(); }, 0);
+    // 이전 결과가 일부 있으면 바뀐 쟁점만 조사한다
+    const partial = reuse?.request ? { request: reuse.request, base: reuse.carried } : undefined;
+    const scheduled = setTimeout(() => { void start(partial); }, 0);
     return () => clearTimeout(scheduled);
-  }, [input, state.status, start]);
+  }, [input, state.status, start, reuse]);
 
   const running = state.status === "running" || state.status === "idle";
   // 쟁점에 답하지 않는 일반 정황(배경) 카드는 검토 대상에서 뺀다 — 문서 목록·카드 수·채택 모두 이 목록을 따른다
@@ -166,6 +202,20 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [org, running, adoptedIds, state.originals]);
 
+  // 오류 없이 끝난 조사만 다음에 이어 쓸 수 있게 알린다 (채택·보완값·저장 id가 바뀔 때도)
+  useEffect(() => {
+    if (!onSnapshot || !input || state.status !== "done" || state.error) return;
+    onSnapshot({
+      input,
+      result: { docs: state.docs, cards: state.cards, support: state.support, plans: state.plans, originals, elapsedMs: state.elapsedMs },
+      adopted: [...adopted],
+      corrections,
+      numbering: numberingInput,
+      caseId: caseIdRef.current,
+      runId: runIdRef.current,
+    });
+  }, [onSnapshot, input, state, originals, adopted, corrections, numberingInput, saveState]);
+
   const evidenceByDocument = useMemo(() => {
     const result = new Map<string, Map<string, number>>();
     for (const card of cards) {
@@ -197,6 +247,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
 
   function restart() {
     setPending(null);
+    setReuseNote(null);
     setSource(null);
     setAdopted(new Set());
     setNumbering(DEFAULT_EXHIBIT_NUMBERING);
@@ -214,7 +265,9 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   }
 
   function askToLeave(action: PendingAction) {
-    if (adoptedCards.length || (action !== "restart" && running)) setPending(action);
+    // 쟁점 확정으로 돌아가면 결과·채택이 남는다(다시 시작하면 그대로 보여 준다) — 그때는 진행 중일 때만 묻는다
+    const keepsResult = action === "back" && !resume;
+    if (keepsResult ? running : adoptedCards.length || (action !== "restart" && running)) setPending(action);
     else leave(action);
   }
 
@@ -225,6 +278,20 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
+      return next;
+    });
+  }
+
+  /** 여러 근거를 한 번에 채택하거나 해제한다 (쟁점 단위 전체 선택) */
+  function adoptMany(ids: string[], on: boolean) {
+    setAdopted(current => {
+      const next = new Set(current);
+      for (const id of ids) {
+        const key = identities.get(id);
+        if (!key) continue;
+        if (on) next.add(key);
+        else next.delete(key);
+      }
       return next;
     });
   }
@@ -241,7 +308,13 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
 
   return (
     <StepShell current="confirm" hideProgress title={null} maxWidth={1260} onLogo={goHome ? () => askToLeave(resume ? "back" : "home") : undefined}>
-      <section aria-labelledby="workspace-title">
+      {/*
+        넓은 화면은 2열 × 3줄 격자: 1줄 = [제목] [COI 검토·쟁점 탭·보기 도구], 2줄 = 알림(양쪽), 3줄 = [조사 현황] [근거 카드].
+        같은 줄에 두어 오른쪽 근거 카드가 왼쪽 조사 현황 카드와 같은 높이에서 시작한다. 1줄 오른쪽은 로고 높이까지 끌어올린다.
+      */}
+      <section aria-labelledby="workspace-title"
+        className="grid items-start gap-x-5 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
         <button type="button" onClick={() => askToLeave("back")} className="mb-4 rounded-md py-2 text-sm font-bold text-gray-700 hover:text-secondary-700 focus-visible:outline-2 focus-visible:outline-secondary-700">
           <span aria-hidden="true" className="mr-2">←</span>{resume ? "처음으로" : "쟁점 확정으로"}
         </button>
@@ -260,7 +333,9 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             })}
           </div>
         </header>
+        </div>
 
+        <div className="min-w-0 lg:col-span-2 lg:row-start-2">
         {state.error && (
           <div role="alert" className="mt-4 rounded-xl border border-primary-lighter bg-primary-lightest px-4 py-3 text-sm leading-relaxed text-primary-deep break-keep">{state.error.message}</div>
         )}
@@ -269,21 +344,27 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
         )}
         {pending && (
           <section aria-label="조사 종료 확인" className="mt-4 rounded-xl border border-primary-lighter bg-primary-lightest px-4 py-3 text-sm leading-relaxed text-primary-deep">
-            <p className="break-keep">{resume && pending === "back" ? LEAVE_TEXT.home.warn : LEAVE_TEXT[pending].warn}{adoptedCards.length > 0 ? " 채택한 근거는 먼저 내보낼 수 있습니다." : ""}</p>
+            <p className="break-keep">{resume && pending === "back" ? LEAVE_TEXT.home.warn : LEAVE_TEXT[pending].warn}{adoptedCards.length > 0 && (pending !== "back" || resume) ? " 채택한 근거는 먼저 내보낼 수 있습니다." : ""}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" onClick={() => setPending(null)} className="rounded-md border border-gray-300 bg-white px-3 py-1.5 font-bold text-gray-800">계속 검토</button>
               <button type="button" onClick={() => leave(pending)} className="rounded-md bg-gray-900 px-3 py-1.5 font-bold text-white">{resume && pending === "back" ? LEAVE_TEXT.home.go : LEAVE_TEXT[pending].go}</button>
             </div>
           </section>
         )}
+        </div>
 
-        <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
           <aside ref={progressRef} tabIndex={-1} aria-label="조사 현황"
-            className="min-w-0 rounded-3xl border border-secondary-100 bg-white/90 shadow-[0_14px_40px_-24px_rgb(15_27_61/0.35)] lg:sticky lg:top-5 lg:max-h-[calc(100dvh-2.5rem)] lg:overflow-y-auto">
+            className="mt-5 min-w-0 lg:col-start-1 lg:row-start-3 rounded-3xl border border-secondary-100 bg-white/90 shadow-[0_14px_40px_-24px_rgb(15_27_61/0.35)] lg:sticky lg:top-5 lg:max-h-[calc(100dvh-2.5rem)] lg:overflow-y-auto">
             <div className="flex flex-col items-center gap-4 px-4 py-6 text-center">
               <ResearchOrb size={72} running={running} />
               <div role="status">
                 <p key={running ? waiting.key : status} className={`${running ? "research-msg-cycle" : "research-msg"} break-keep text-base font-bold leading-relaxed text-gray-900`}>{status}</p>
+                {reuseNote && (
+                  <p className="mt-1 break-keep text-xs leading-relaxed text-secondary-700">
+                    {reuseNote === "all" ? "고친 내용이 없어 이전 조사 결과를 그대로 보여 드려요"
+                      : running ? "바뀐 쟁점만 새로 조사하고 있어요" : "바뀐 쟁점만 새로 조사했어요"}
+                  </p>
+                )}
                 {org && saveState !== "idle" && (
                   <p className={`mt-1 break-keep text-xs leading-relaxed ${saveState === "failed" ? "font-bold text-primary-deep" : "text-gray-500"}`}>
                     {saveState === "saving" ? "저장하는 중…" : saveState === "failed" ? "저장하지 못했어요. 연결을 확인해 주세요." : `${org.name}에 저장됨`}
@@ -329,14 +410,17 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             )}
           </aside>
 
-          <div ref={reviewRef} tabIndex={-1} className="min-w-0 scroll-mt-5 rounded-2xl">
             <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={cards} issues={reviewedIssues}
               running={running} source={source} adopted={adoptedIds} adoptedCount={adoptedCards.length}
-              onClearSource={() => setSource(null)} onToggle={toggle}
-              onExport={() => { setExportOpenedAt(new Date()); exportDialog.current?.showModal(); }} />
-
-          </div>
-        </div>
+              onClearSource={() => setSource(null)} onToggle={toggle} onAdoptMany={adoptMany}
+              onExport={() => { setExportOpenedAt(new Date()); exportDialog.current?.showModal(); }}
+              bodyRef={reviewRef}
+              layout={{
+                // 넓은 화면: 섹션 상자를 없애(contents) 윗부분·아랫부분을 바깥 격자에 직접 놓는다
+                section: "mt-5 lg:mt-0 lg:contents",
+                head: "lg:col-start-2 lg:row-start-1 lg:-mt-16",
+                body: "lg:col-start-2 lg:row-start-3 lg:mt-5",
+              }} />
       </section>
 
       <dialog ref={exportDialog} aria-labelledby="export-title"

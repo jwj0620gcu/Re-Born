@@ -67,9 +67,11 @@ function ScoreRing({ pct, label }: { pct: number; label: string }) {
   );
 }
 
-export default function EvidenceCard({ card, issueText, adopted, running, onToggle }: {
+export default function EvidenceCard({ card, issueText, showIssue = true, adopted, running, onToggle }: {
   card: Card;
   issueText?: string;
+  /** 카드 위 "쟁점 N 문장" 줄. 화면 위에 같은 쟁점 문장이 이미 있으면 끈다 */
+  showIssue?: boolean;
   adopted: boolean;
   running?: boolean;
   onToggle: () => void;
@@ -87,11 +89,16 @@ export default function EvidenceCard({ card, issueText, adopted, running, onTogg
       <header className="border-b border-gray-200 px-4 pb-4 pt-5 sm:px-6">
         <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
-        <p className="flex items-baseline gap-2.5 text-base font-bold leading-relaxed text-black">
-          <span className="shrink-0 text-sm text-secondary-800">쟁점 {card.issueId}</span>
-          <span className="min-w-0 break-keep [overflow-wrap:anywhere]">{issueText}</span>
+        {showIssue && (
+        <p className="mb-2 break-keep text-base font-bold leading-relaxed text-black [overflow-wrap:anywhere]">
+          {/* 쟁점 줄에 형광펜 — 글자 아래쪽 절반에 노란 띠, 줄이 바뀌어도 줄마다 이어진다 */}
+          <span className="box-decoration-clone rounded-sm bg-[linear-gradient(transparent_45%,rgb(255_216_96/0.75)_45%,rgb(255_216_96/0.75)_92%,transparent_92%)] px-1">
+            <span className="mr-2.5 text-sm text-secondary-800">쟁점 {card.issueId}</span>
+            {issueText}
+          </span>
         </p>
-        <h3 className="mt-2 break-keep text-xl font-bold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{m.title ?? "제목 미확인"}</h3>
+        )}
+        <h3 className="break-keep text-xl font-bold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{m.title ?? "제목 미확인"}</h3>
         <p className="mt-2 break-keep text-sm leading-relaxed text-gray-700 [overflow-wrap:anywhere]">
           <strong>{m.publisher ?? "발행기관 미확인"}</strong>
           <span> · 발행일 {m.published ?? "미상"}</span>
@@ -101,6 +108,22 @@ export default function EvidenceCard({ card, issueText, adopted, running, onTogg
         </div>
         <ScoreRing pct={card.pct} label={tone.label} />
         </div>
+        {/* 판단 이유 — 채택을 정할 때 보는 내용이라 접지 않고 타당성 바로 아래에 둔다 (QA #8) */}
+        <dl className="mt-4 grid gap-2.5 break-keep text-sm leading-relaxed text-gray-800 [overflow-wrap:anywhere] @min-[46rem]:grid-cols-2">
+          <div className="rounded-xl bg-secondary-50/65 px-4 py-3">
+            <dt className="flex items-center gap-2 text-xs font-bold text-secondary-800">
+              <span aria-hidden="true">🔎</span>자료가 보여주는 점
+              {card.annotationReview?.notes && <span className="font-medium text-gray-600">확인 필요</span>}
+            </dt>
+            <dd className="mt-1">{card.relevance || "쟁점 설명 확인이 필요해요."}</dd>
+          </div>
+          <div className="rounded-xl bg-amber-50/70 px-4 py-3">
+            <dt className="flex items-center gap-2 text-xs font-bold text-amber-900">
+              <span aria-hidden="true">⚠️</span>인용할 때 유의할 점
+            </dt>
+            <dd className="mt-1">{card.limits || "인용할 때의 유의점을 원문에서 확인해 주세요."}</dd>
+          </div>
+        </dl>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <a href={primaryLink} target="_blank" rel="noopener noreferrer"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-sm font-bold text-secondary-800 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700">
@@ -148,29 +171,6 @@ export default function EvidenceCard({ card, issueText, adopted, running, onTogg
             );
           })}
         </ol>
-
-        <details className="group/notes mt-5 border-t border-gray-200">
-          <summary className="group/toggle flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-md py-2 text-sm font-bold text-gray-900 outline-none hover:text-secondary-800 focus-visible:underline focus-visible:underline-offset-4 [&::-webkit-details-marker]:hidden">
-            <span>근거 정리 {card.annotationReview?.notes && <span className="ml-2 text-xs font-medium text-gray-600">확인 필요</span>}</span>
-            <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-gray-100 text-gray-600 group-focus-visible/toggle:ring-2 group-focus-visible/toggle:ring-secondary-700">
-              <span className="size-2 -translate-y-0.5 rotate-45 border-b-[1.5px] border-r-[1.5px] border-current group-open/notes:translate-y-0.5 group-open/notes:-rotate-135" />
-            </span>
-          </summary>
-          <dl className="mt-1 grid gap-3 break-keep text-sm leading-relaxed text-gray-800 [overflow-wrap:anywhere] @min-[46rem]:grid-cols-2">
-            <div className="rounded-xl bg-secondary-50/65 p-4">
-              <dt className="flex items-start gap-2 font-bold text-secondary-800">
-                <span aria-hidden="true">🔎</span>자료가 보여주는 점
-              </dt>
-              <dd className="mt-1.5">{card.relevance || "쟁점 설명 확인이 필요해요."}</dd>
-            </div>
-            <div className="rounded-xl bg-amber-50/70 p-4">
-              <dt className="flex items-start gap-2 font-bold text-amber-900">
-                <span aria-hidden="true">⚠️</span>인용할 때 유의할 점
-              </dt>
-              <dd className="mt-1.5">{card.limits || "인용할 때의 유의점을 원문에서 확인해 주세요."}</dd>
-            </div>
-          </dl>
-        </details>
       </section>
 
     </article>

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import StepShell, { PrimaryButton } from "./StepShell";
-import ResearchStep from "./ResearchStep";
+import ResearchStep, { type ResearchSnapshot } from "./ResearchStep";
 import type { QA } from "./InterviewStep";
 import { maskOutbound, type Extracted, type Mask } from "@/lib/deid";
 import type { InterviewFacts } from "@/lib/interviewApi";
@@ -76,6 +76,8 @@ function buildPlan(extracted: Extracted | null, qa: QA[], facts: InterviewFacts)
  */
 export default function ConfirmStep({ extracted, qa, facts, masks, onBack }: ConfirmStepProps) {
   const [started, setStarted] = useState(false);
+  /** 바로 전에 끝낸 조사 — 고친 게 없이 다시 시작하면 그대로 보여 주고, 바뀐 쟁점만 다시 조사한다 */
+  const [lastRun, setLastRun] = useState<ResearchSnapshot | null>(null);
   const [ov, setOv] = useState<Overrides>({});
   const [editing, setEditing] = useState<EditKey | null>(null);
   const plan = useMemo(() => buildPlan(extracted, qa, facts), [extracted, qa, facts]);
@@ -99,7 +101,10 @@ export default function ConfirmStep({ extracted, qa, facts, masks, onBack }: Con
   }, [country, region, period, masks]);
 
   if (started) {
-    return <ResearchStep issues={issues} exportIssues={exportIssues} conditions={conditions} onBack={() => setStarted(false)} />;
+    return (
+      <ResearchStep issues={issues} exportIssues={exportIssues} conditions={conditions} onBack={() => setStarted(false)}
+        previous={lastRun} onSnapshot={setLastRun} />
+    );
   }
 
   // 한 번에 한 항목만 고친다 — 고치는 중에는 다른 '고치기'와 조사 시작을 막는다

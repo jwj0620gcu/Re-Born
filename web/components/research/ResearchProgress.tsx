@@ -75,12 +75,24 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
           // 근거가 나온 문서만 보여 준다. 읽었지만 근거가 없던 문서는 숨기고, 읽지 않은 문서는 링크만 남겨 접어 둔다
           const withEvidence = matches.filter(row => count(row) > 0);
           const unread = matches.filter(row => row.level.kind !== "read" && count(row) === 0);
+          const evidenceTotal = withEvidence.reduce((sum, row) => sum + count(row), 0);
+          // 쟁점마다 접어 두고(토글), 제목 줄에 문서·근거 수만 보여 준다 — 펼치면 문서 목록
           return (
-            <section key={issue.id} aria-labelledby={`document-issue-${issue.id}`} className="px-4 py-3 sm:px-6">
-              <h3 id={`document-issue-${issue.id}`} className="flex items-start gap-2.5 text-base font-bold leading-snug text-black">
-                <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary-50 px-2 py-0.5 text-xs leading-5 text-secondary-800">쟁점 {issue.id}</span>
-                <span className="min-w-0 break-keep [overflow-wrap:anywhere]">{issue.text}</span>
-              </h3>
+            <details key={issue.id} className="group">
+              <summary className="flex cursor-pointer list-none items-start gap-2.5 px-4 py-3 hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-secondary-700 sm:px-6 [&::-webkit-details-marker]:hidden">
+                {/* "쟁점 N"과 쟁점 문장은 같은 글씨 크기(14px). 긴 문장은 줄을 바꾼다 */}
+                <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary-50 px-2 py-0.5 text-sm font-bold leading-5 text-secondary-800">쟁점 {issue.id}</span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="break-keep text-sm font-bold leading-5 text-black [overflow-wrap:anywhere] pt-0.5">{issue.text}</h3>
+                  <span className="mt-0.5 block text-xs text-gray-500">
+                    {withEvidence.length > 0 ? `문서 ${withEvidence.length}건 · 근거 ${evidenceTotal}개` : running ? "찾는 중" : "근거가 나온 문서 없음"}
+                  </span>
+                </div>
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="mt-1 size-4 shrink-0 text-gray-400 transition-transform group-open:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </summary>
+              <div className="px-4 pb-3 sm:px-6">
               {withEvidence.length === 0 ? (
                 <p className="mt-2 text-sm text-gray-600">{running ? "근거를 찾으면 여기에 표시됩니다." : matches.length ? "이 쟁점에서 근거가 나온 문서가 없습니다." : "이 쟁점에서 찾은 문서가 없습니다."}</p>
               ) : (
@@ -95,7 +107,8 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
                   {unread.map(row => <DocumentRow key={row.key ?? row.url} row={row} running={running} note={unreadNote(running)} />)}
                 </Folded>
               )}
-            </section>
+              </div>
+            </details>
           );
         })}
       </div>
