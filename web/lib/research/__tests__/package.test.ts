@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, checkExhibitNumbering, numberExhibits } from "@/components/research/evidencePackage";
+import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, checkExhibitNumbering, defaultPackageName, numberExhibits, packageFilename } from "@/components/research/evidencePackage";
 import { buildSubmissionCitationReview, buildSubmissionDraft } from "@/components/research/submissionDraft";
 import { checkSubmissionMetadata, withSubmissionCorrection } from "../submissionMetadata";
 import type { EvidenceCard } from "../types";
@@ -304,5 +304,22 @@ describe("제출 서류 ZIP의 PDF 사본", () => {
     expect(await text(failed.blob)).toContain("PDF 사본: 만들지 못함");
     expect(await text(failed.blob)).not.toContain("_PDF사본.pdf");
     expect(await text(partial.blob)).toContain("인용 문단 2개를 사본에서 찾지 못함");
+  });
+});
+
+describe("제출 서류 파일 이름", () => {
+  it("국가와 내보낸 시각을 넣어 같은 날 두 번 받아도 이름이 다르다", () => {
+    const first = defaultPackageName("이란", new Date(2026, 10, 26, 15, 7, 4));
+    expect(first).toBe("COI_제출서류_이란_20261126_150704");
+    expect(defaultPackageName("이란", new Date(2026, 10, 26, 15, 9, 30))).not.toBe(first);
+    expect(defaultPackageName("이란 · 이라크", new Date(2026, 10, 26, 15, 7, 4))).toBe("COI_제출서류_이란-이라크_20261126_150704");
+    expect(defaultPackageName(null, new Date(2026, 10, 26, 15, 7, 4))).toBe("COI_제출서류_20261126_150704");
+  });
+
+  it("고친 이름은 쓸 수 없는 문자를 바꾸고 .zip을 한 번만 붙인다", () => {
+    expect(packageFilename("  1차 제출.zip ", "기본")).toBe("1차 제출.zip");
+    expect(packageFilename("a/b:c", "기본")).toBe("a_b_c.zip");
+    expect(packageFilename("   ", "기본")).toBe("기본.zip");
+    expect(packageFilename("..", "기본")).toBe("기본.zip");
   });
 });
