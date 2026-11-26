@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import StepShell from "./StepShell";
-import PersonaOrb from "@/components/interview/PersonaOrb";
+import ResearchOrb from "@/components/research/ResearchOrb";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
 import { DEFAULT_EXHIBIT_NUMBERING } from "@/components/research/evidencePackage";
@@ -274,10 +274,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           <aside ref={progressRef} tabIndex={-1} aria-label="조사 현황"
             className="min-w-0 rounded-3xl border border-secondary-100 bg-white/90 shadow-[0_14px_40px_-24px_rgb(15_27_61/0.35)] lg:sticky lg:top-5 lg:max-h-[calc(100dvh-2.5rem)] lg:overflow-y-auto">
             <div className="flex flex-col items-center gap-4 px-4 py-6 text-center">
-              <div aria-hidden="true" className="relative grid size-24 place-items-center">
-                {running && <span className="research-ring absolute inset-0 rounded-full" />}
-                <PersonaOrb size={72} still />
-              </div>
+              <ResearchOrb size={72} running={running} />
               <div role="status">
                 <p className="break-keep text-base font-bold leading-relaxed text-gray-900">{status}</p>
                 {(!running || state.docs.length > 0 || cards.length > 0) && (
