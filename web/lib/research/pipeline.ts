@@ -8,12 +8,13 @@
 import { chooseForCollection, discover as discoverDefault, planQueries, type Candidate } from "./discover";
 import { hasCollectorRoute, researchCollector } from "./collector";
 import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
-import { PdfTooLongError, extractParagraphs, htmlPublished, looksLikeErrorPage } from "./extract";
+import { PdfTooLongError, extractParagraphs, looksLikeErrorPage } from "./extract";
 import { handbookCopyForTitle, paragraphsInOfficialCopy } from "./officialCopies";
 import { matchesIrbOriginal } from "./irbOriginal";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
 import { ecoiRecord, publishedMirrorQuery, searchPublicMirrors } from "./publicMirror";
+import { archivedPublication, documentPublication } from "./publication";
 import { issueSupport } from "./score";
 import {
   asksProtectionAfterReporting,
@@ -278,7 +279,10 @@ async function runInner(
   const corpusUrls = new Set(fromCorpus.map((c) => canonUrl(c.url)));
   const fromSearch = candidates.filter((c) => !corpusUrls.has(canonUrl(c.url)));
   const chosen = [
-    ...fromCorpus.map((c) => candidates.find((found) => canonUrl(found.url) === canonUrl(c.url)) ?? c),
+    ...fromCorpus.map((c) => {
+      const found = candidates.find((candidate) => canonUrl(candidate.url) === canonUrl(c.url));
+      return found ? { ...found, storedPublication: c.storedPublication } : c;
+    }),
     ...chooseForCollection(fromSearch, { ...priorityCtx, max: opts.maxDocs - fromCorpus.length, perIssueMin: opts.perIssueMin }),
   ];
   // 수집 실패 시 대신 시도할 예비 후보 (우선순위 순). chooseForCollection은 복사본을 돌려주므로 URL로 비교한다
@@ -338,6 +342,8 @@ async function runInner(
       return fail("access", "원 발행기관 문서의 IRB 번호를 확인하지 못했어요");
     }
 
+    const published = scopedCopy?.published ?? documentPublication({ ...got, paragraphs, title: c.title }) ??
+      got.cataloguePublished ?? archivedPublication(c.storedPublication, got.sha256);
     const doc: CollectedDoc = {
       docId: scopedCopy?.id ?? docIdFor(got.finalUrl),
       url: c.url,
@@ -350,17 +356,16 @@ async function runInner(
       publicCopy: got.publicCopy,
       pages,
       paragraphs,
-      // 웹페이지는 문서 머리에 적힌 발행일을 먼저 읽어 둔다 — 본문 문단에 날짜가 없어도 미상으로 남지 않게
       meta: {
         publisher: scopedCopy?.publisher ?? publisherForUrl(got.finalUrl) ?? (got.publicCopy ? publisherForUrl(c.url) : null),
         title: scopedCopy?.title ?? (c.title || null), coverage: null,
-        published: scopedCopy?.published ?? (got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes), c.title) : null),
+        published,
       },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
     if (token.abandoned) return false;
     collected += 1;
-    pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "collected" } });
+    pushRow({ url: c.url, title: c.title, published, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "collected" } });
 
     // ⑧ 의미검색 — 이 문서를 찾은 쟁점뿐 아니라 모든 쟁점에 대해 순위를 매긴다(다른 쟁점 근거도 놓치지 않게)
     let ranked;
@@ -380,7 +385,7 @@ async function runInner(
     const byId = new Map(paragraphs.map((p) => [p.paraId, p.text]));
     let title = doc.meta.title;
     let publisher = doc.meta.publisher;
-    let published = doc.meta.published;
+    let coverage = doc.meta.coverage;
     let selectionFailure = "문단 선별 실패";
     const annotationBatches: { cards: EvidenceCard[]; start: number; issues: readonly IssueQuery[] }[] = [];
     const annotate = async ({ cards, start, issues: batchIssues }: (typeof annotationBatches)[number]) => {
@@ -417,12 +422,14 @@ async function runInner(
       if (token.abandoned) return;
       const shownText = shown.map((id) => byId.get(id) ?? "").join("\n");
       const verified = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: doc.meta.title ?? c.title });
-      const meta = scopedCopy
-        ? { ...verified, title: doc.meta.title, publisher: doc.meta.publisher, published: doc.meta.published }
-        : { ...verified, published: verified.published ?? doc.meta.published };
+      const meta = {
+        ...verified,
+        ...(scopedCopy ? { title: doc.meta.title, publisher: doc.meta.publisher } : {}),
+        published,
+      };
       title = meta.title ?? title;
       publisher = meta.publisher ?? publisher;
-      published = meta.published ?? published;
+      coverage = meta.coverage ?? coverage;
       const { cards, rejected } = buildCards({ ...doc, meta }, shown, judgement, batchIssues.map((i) => i.issueId), {
         period: input.period,
         regionEn: plan.regionEn,
@@ -493,10 +500,10 @@ async function runInner(
     if (token.abandoned) return false;
     if (viewed.size === 0) return fail("select", selectionFailure);
     const pct = Math.round((viewed.size * 100) / paragraphs.length);
-    pushRow({ url: c.url, title: title ?? c.title, publisher, published, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
+    pushRow({ url: c.url, title: title ?? c.title, publisher, published, coverage, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
     // 근거가 나온 문서만 창고에 쌓는다 (확인된 발행 정보로)
     if (opts.archiveDocument && docCards > 0 && docVectors) {
-      opts.archiveDocument({ ...doc, meta: { ...doc.meta, title, publisher, published } }, docVectors, ranked, plan.countryEn);
+      opts.archiveDocument({ ...doc, meta: { ...doc.meta, title, publisher, published, coverage } }, docVectors, ranked, plan.countryEn);
     }
     return true;
   }

@@ -164,6 +164,23 @@ describe("파이프라인 통합 (모의 LLM·웹, 실제 PDF 추출)", () => {
     expect(last.type === "doc" && last.row.level.kind).toBe("read");
   });
 
+  it("저장된 발행일을 표시해도 같은 원문과 쟁점의 근거 카드가 나온다", async () => {
+    const candidate = {
+      url: "https://reports.example/sampleland-2019.pdf", title: "Sample Country Report 2019",
+      query: "q", issueIds: ["1"], seriesId: null, targetCovers: null, verified: true, priority: 0,
+    };
+    const run = async (storedPublication?: { sha256: string; published: string }) => runResearch(cfg, input, () => undefined, {
+      ...DEFAULT_OPTIONS, maxDocs: 1, now: NOW, deadline: Date.now() + 90_000,
+      corpusCandidates: async () => [{ ...candidate, storedPublication }],
+    }, makeDeps([]));
+    const unknown = await run();
+    const dated = await run({ sha256: sha256(PDF), published: "2020-04-01" });
+    expect(dated.map((card) => [card.id, card.pct])).toEqual(unknown.map((card) => [card.id, card.pct]));
+    expect(dated).toHaveLength(2);
+    expect(dated.every((card) => card.meta.published === "2020-04-01")).toBe(true);
+    expect(unknown.every((card) => card.meta.published === null)).toBe(true);
+  });
+
   it("후보가 없으면 빈 결과로 끝내고 오류 이벤트를 낸다", async () => {
     const events: ResearchEvent[] = [];
     const deps = makeDeps([]);

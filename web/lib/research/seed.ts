@@ -11,6 +11,7 @@ import { archiveParagraphs, storedParagraphs, type StoreConfig } from "./corpus"
 import { extractParagraphs, looksLikeErrorPage, PdfTooLongError } from "./extract";
 import { docIdFor, readCapped, type FetchResult } from "./fetchDoc";
 import type { LlmConfig } from "./openai";
+import { documentPublication } from "./publication";
 import { rankableParagraphs } from "./select";
 import { publisherForUrl, seriesForUrl } from "./sources";
 import type { CollectedDoc } from "./types";
@@ -278,8 +279,13 @@ export async function seedDocument(
     collectionMethod: got.collectionMethod,
     pages,
     paragraphs,
-    // 발행일·다루는 시기는 문서에서 확인하지 않았으므로 미상으로 둔다
-    meta: { publisher: publisherForUrl(got.finalUrl), title: item.title, published: null, coverage: null },
+    meta: {
+      publisher: publisherForUrl(got.finalUrl), title: item.title, coverage: null,
+      published: documentPublication({
+        ...got, paragraphs, title: item.title,
+        officialAttachmentTitle: item.seriesId === "uk_cpin" && got.finalUrl === next ? item.title : undefined,
+      }) ?? got.cataloguePublished ?? null,
+    },
     seriesId: seriesForUrl(got.finalUrl)?.id ?? item.seriesId,
   };
   const searchable = rankableParagraphs(doc);

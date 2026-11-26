@@ -128,6 +128,21 @@ describe("창고에서 후보 찾기", () => {
     expect(found.map((candidate) => candidate.url)).toEqual(repostedUrls);
   });
 
+  it("발행일 유무는 같은 검색 응답의 상위 10건과 순서를 바꾸지 않는다", async () => {
+    const rows = Array.from({ length: 15 }, (_, i) => ({ ...row(i, 0.9 - i * 0.01), sha256: String(i) }));
+    const search = async (includeDates: boolean) => {
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json(rows.map((item, i) => ({
+        ...item, published: includeDates && i % 2 === 1 ? "2025-09" : null,
+      })))));
+      return corpusCandidates(issueVectors, "Ghana", cfg);
+    };
+    const base = await search(false);
+    const dated = await search(true);
+    expect(dated.map((c) => c.url)).toEqual(base.map((c) => c.url));
+    expect(dated).toHaveLength(10);
+    expect(dated[1].storedPublication).toEqual({ sha256: "1", published: "2025-09" });
+  });
+
   it("창고 몫을 넘기지 않는다", async () => {
     const many = Array.from({ length: 20 }, (_, n) => row(n, 0.9 - n / 100));
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(many), { status: 200 })));

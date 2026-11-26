@@ -154,15 +154,21 @@ interface Match {
   title: string | null;
   series_id: string | null;
   score: number;
+  storedPublication?: Candidate["storedPublication"];
 }
 
 function parseMatches(v: unknown): Match[] {
   if (!Array.isArray(v)) return [];
   return v.flatMap((row) => {
+    if (typeof row !== "object" || row === null) return [];
     const r = row as Record<string, unknown>;
-    return typeof r.final_url === "string" && typeof r.score === "number"
-      ? [{ final_url: r.final_url, title: typeof r.title === "string" ? r.title : null, series_id: typeof r.series_id === "string" ? r.series_id : null, score: r.score }]
-      : [];
+    if (typeof r.final_url !== "string" || typeof r.score !== "number") return [];
+    const storedPublication = typeof r.sha256 === "string" && typeof r.published === "string"
+      ? { sha256: r.sha256, published: r.published } : undefined;
+    return [{
+      final_url: r.final_url, title: typeof r.title === "string" ? r.title : null,
+      series_id: typeof r.series_id === "string" ? r.series_id : null, score: r.score, storedPublication,
+    }];
   });
 }
 
@@ -227,7 +233,7 @@ export async function corpusCandidates(
       } else {
         byUrl.set(row.final_url, {
           url: row.final_url, title: row.title ?? row.final_url, query: "문서 창고", issueIds: [issueId],
-          seriesId: row.series_id, targetCovers: null, verified: true, priority: 0, score: row.score,
+          seriesId: row.series_id, targetCovers: null, verified: true, priority: 0, score: row.score, storedPublication: row.storedPublication,
         });
       }
     }
@@ -245,5 +251,6 @@ export async function corpusCandidates(
   return picked.map((candidate) => ({
     url: candidate.url, title: candidate.title, query: candidate.query, issueIds: candidate.issueIds,
     seriesId: candidate.seriesId, targetCovers: candidate.targetCovers, verified: candidate.verified, priority: candidate.priority,
+    ...(candidate.storedPublication ? { storedPublication: candidate.storedPublication } : {}),
   }));
 }

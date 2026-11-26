@@ -20,7 +20,11 @@ function unreadNote(running: boolean): string {
 
 function DocumentRow({ row, note, evidence, onReview }: { row: DocRow; note?: string; evidence?: number; onReview?: () => void }) {
   const source = sourceUrl(row.url);
-  const meta = [row.publisher ?? source?.hostname, row.published].filter(Boolean).join(" · ");
+  const meta = [
+    row.publisher ?? source?.hostname,
+    `발행일 ${row.published ?? "미상"}`,
+    ...(row.coverage ? [`다루는 시기 ${row.coverage}`] : []),
+  ].filter(Boolean).join(" · ");
   return (
     <li className="research-msg space-y-1 py-3">
       <div className="min-w-0">
