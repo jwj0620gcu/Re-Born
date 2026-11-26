@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ASSESS, invalidAssessmentKeys, issueSupport, readingPoints, validity } from "../score";
+import { ASSESS, cardsForReview, invalidAssessmentKeys, issueSupport, readingPoints, validity } from "../score";
 import type { Assessment } from "../types";
 
 const BEST: Assessment = {
@@ -75,5 +75,34 @@ describe("쟁점별 뒷받침 %", () => {
     const many = issueSupport("1", [1, 2, 3].map(() => ({ issueId: "1", pct: 90, stance: "supports" as const, publisherKey: "A" })));
     expect(many.supportPct).toBe(one.supportPct);
     expect(one.supportPct).toBe(54);
+  });
+});
+
+describe("검토 목록 줄이기", () => {
+  const card = (issueId: string, pct: number, issue_fit: Assessment["issue_fit"] = "partial") =>
+    ({ issueId, pct, assessment: { ...BEST, issue_fit } });
+  const many = (issueId: string, count: number, pct: number) => Array.from({ length: count }, () => card(issueId, pct));
+
+  it("근거가 25개 이상인 쟁점에서만 타당성 60% 미만 카드를 뺀다", () => {
+    const cards = [...many("1", 10, 80), ...many("1", 14, 59), card("1", 60), ...many("2", 24, 20)];
+    const shown = cardsForReview(cards);
+    expect(shown.filter(c => c.issueId === "1")).toHaveLength(11);
+    expect(shown.filter(c => c.issueId === "2")).toHaveLength(24);
+  });
+
+  it("배경 카드는 개수에 세지 않고 항상 뺀다", () => {
+    const cards = [...many("1", 23, 20), card("1", 80), card("1", 90, "background")];
+    expect(cardsForReview(cards)).toHaveLength(24);
+  });
+
+  it("채택한 근거는 타당성이 낮아도 남긴다", () => {
+    const adopted = card("1", 10);
+    const strong = card("1", 80);
+    const shown = cardsForReview([...many("1", 25, 30), strong, adopted], c => c === adopted);
+    expect(shown).toEqual([strong, adopted]);
+  });
+
+  it("60% 이상인 근거가 하나도 없는 쟁점은 줄이지 않는다", () => {
+    expect(cardsForReview(many("1", 40, 30))).toHaveLength(40);
   });
 });
