@@ -457,12 +457,12 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
           )
         ) : (
           // 인터뷰를 다 하지 않고 넘어간다 — 지금까지 답한 내용만으로 확정 화면을 만든다(거기서 직접 고칠 수 있다).
-          // "다음 단계"와 같은 자리·같은 폭, 보조 버튼 모양
+          // "다음 단계"와 같은 자리·같은 폭, 보조 버튼 모양 + "이전 단계"와 같은 카드 그림자(.step-raised)
           <button
             type="button"
             onClick={() => onFinish(qa, facts)}
             title="남은 질문을 건너뛰고 지금까지 답한 내용으로 정리해요"
-            className={`${STEP_BTN} w-[152px] flex-none`}
+            className={`${STEP_BTN} step-raised w-[152px] flex-none`}
           >
             건너뛰기
             <span aria-hidden="true">→</span>
