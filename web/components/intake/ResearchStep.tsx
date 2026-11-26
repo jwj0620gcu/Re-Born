@@ -16,6 +16,7 @@ import { countryFlagCode } from "@/lib/countryFlags";
 import "flag-icons/css/flag-icons.min.css";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { MAX_ISSUES } from "@/lib/research/researchApi";
+import { cardsForReview } from "@/lib/research/score";
 import type { DocRow, EvidenceCard, ResearchInput } from "@/lib/research/types";
 import { planReuse, type ResearchResult } from "@/lib/research/reuse";
 import { createCase, downloadOriginal, saveCard, saveReview, saveRun, uploadOriginal, type StoredRun } from "@/lib/caseStore/store";
@@ -119,8 +120,12 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   }, [input, state.status, start, reuse]);
 
   const running = state.status === "running" || state.status === "idle";
-  // 배경 카드와, 조사 중 아직 번역·설명이 덜 채워진 카드는 검토 대상에서 뺀다 — 문서 목록·카드 수·채택 모두 이 목록을 따른다
-  const cards = useMemo(() => reviewCards(state), [state]);
+  // 검토 대상에서 빼는 카드: 일반 정황(배경), 조사 중 아직 번역·설명이 덜 채워진 것,
+  // 근거가 25개 이상인 쟁점의 타당성 60% 미만(채택한 근거는 남긴다) — 문서 목록·카드 수·채택 모두 이 목록을 따른다
+  const cards = useMemo(
+    () => cardsForReview(reviewCards(state), card => adopted.has(evidenceIdentity(card))),
+    [state, adopted],
+  );
   const identities = useMemo(() => new Map(cards.map(card => [card.id, evidenceIdentity(card)])), [cards]);
   const adoptedIds = useMemo(
     () => new Set([...identities].flatMap(([id, key]) => adopted.has(key) ? [id] : [])),

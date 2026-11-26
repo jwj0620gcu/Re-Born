@@ -169,3 +169,28 @@ export function orderForReview(cards: readonly EvidenceCard[]): EvidenceCard[] {
   const leading = new Set(first.values());
   return [...leading, ...byFit.filter(card => !leading.has(card))];
 }
+
+/** 쟁점 하나의 근거가 이 수 이상이면 타당성이 낮은 카드를 검토 목록에서 뺀다 */
+export const CROWDED_ISSUE_CARDS = 25;
+/** 근거가 많은 쟁점에서 검토 목록에 남기는 최소 타당성 % */
+export const CROWDED_MIN_PCT = 60;
+
+/**
+ * 검토 화면에 올릴 카드. 일반 정황(배경) 카드는 항상 빼고, 근거가 많은 쟁점에서는 타당성이 낮은 카드도 뺀다.
+ * 조사 결과는 그대로 두고 화면 목록만 줄인다. keep이 참인 카드(채택한 근거)는 빼지 않는다.
+ */
+export function cardsForReview<T extends Pick<EvidenceCard, "issueId" | "pct" | "assessment">>(
+  cards: readonly T[],
+  keep: (card: T) => boolean = () => false,
+): T[] {
+  const shown = cards.filter(card => card.assessment.issue_fit !== "background");
+  const total = new Map<string, number>();
+  const strong = new Map<string, number>();
+  for (const card of shown) {
+    total.set(card.issueId, (total.get(card.issueId) ?? 0) + 1);
+    if (card.pct >= CROWDED_MIN_PCT) strong.set(card.issueId, (strong.get(card.issueId) ?? 0) + 1);
+  }
+  // 남길 카드가 하나도 없는 쟁점은 줄이지 않는다 — 빈 화면보다 낮은 근거라도 보여 준다
+  const crowded = (issueId: string) => (total.get(issueId) ?? 0) >= CROWDED_ISSUE_CARDS && (strong.get(issueId) ?? 0) > 0;
+  return shown.filter(card => !crowded(card.issueId) || card.pct >= CROWDED_MIN_PCT || keep(card));
+}
