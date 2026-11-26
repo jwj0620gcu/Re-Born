@@ -102,6 +102,8 @@ export const SERIES: SourceSeries[] = [
     name: "Freedom House Freedom in the World",
     publisher: "Freedom House",
     domains: ["freedomhouse.org"],
+    // 같은 사이트의 다른 글(성명·특별 보고서)에 연례 보고서 판 규칙을 붙이지 않는다
+    pathPattern: /\/freedom-world(?:\/|$)/i,
     tier: "ngo_major",
     rule: "covers_prev",
     template: 'Freedom House "Freedom in the World {edition}" {country}',
@@ -112,6 +114,7 @@ export const SERIES: SourceSeries[] = [
     name: "HRW World Report",
     publisher: "Human Rights Watch",
     domains: ["hrw.org"],
+    pathPattern: /\/world-report(?:\/|$)/i,
     tier: "ngo_major",
     rule: "covers_prev",
     template: 'Human Rights Watch "World Report {edition}" {country}',
@@ -122,6 +125,8 @@ export const SERIES: SourceSeries[] = [
     name: "Amnesty International 연례보고서",
     publisher: "Amnesty International",
     domains: ["amnesty.org"],
+    // 연례 보고서는 POL 10 색인 문서와 국가별 보고서 쪽이다. 긴급행동·성명 같은 개별 문서는 아니다
+    pathPattern: /\/pol10\/|\/report-[a-z-]+\/?$|annual-report/i,
     tier: "ngo_major",
     rule: "covers_same",
     template: 'Amnesty International Report {edition} {country}',
@@ -455,6 +460,17 @@ function fill(template: string, country: string, edition: string, topic: string)
     .replace("{topic}", topic)
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * 연례 보고서의 발행 연도로 말이 되는가. 판 규칙으로 다루는 연도(Y)를 아는 문서만 따진다:
+ * 전년도를 다루는 판(FH·HRW)은 Y+1년에, 같은 해를 다루는 판(미 국무부)은 Y년이나 Y+1년에 나온다.
+ * 사이트가 페이지를 옮긴 날을 발행일로 적어 둔 경우(Freedom House 2019년판 → 2020-02-28)를 걸러 낸다.
+ */
+export function plausiblePublicationYear(url: string, title: string, year: number): boolean {
+  const covered = coveredYearFromUrl(url, title);
+  if (covered === null) return true;
+  return year === covered + 1 || (seriesForUrl(url)?.rule === "covers_same" && year === covered);
 }
 
 /** 문서가 어느 연도를 다루는지: URL·제목에 박힌 연도와 시리즈 규칙으로 계산. 모르면 null */

@@ -14,7 +14,7 @@ type Failure = { message: string; problems?: ExhibitProblem[] };
 
 /**
  * 채택 근거 → 제출 서류 한 번에 받기.
- * 호증 번호는 자동(시작 번호만 선택)이고, 버튼 하나로 원문·발췌·번역·증거설명서 초안을
+ * 호증 번호는 자동(시작 번호만 선택)이고, 버튼 하나로 원문(의1)·발췌번역문(의2)·증거설명서 초안을
  * ZIP 하나로 내려받는다. 제목·발행기관·발행일이 빠진 문서도 막지 않고 서류에 '미상'으로 적는다. 입증취지는 조사 때 서면 문체로 따로 받은 값(card.purpose)을 쓰고, 없으면 '자료가 보여주는 점'으로 대신한다.
  * 만드는 동안에는 진행 막대를, 끝나면 목록 대신 완료 화면(파일 이름 포함)을 보여 같은 파일을 또 받지 않게 한다.
  */
@@ -55,7 +55,7 @@ export default function SubmissionPackage({ items, originals, running, numbering
     if (done) closeRef.current?.focus();
   }, [done]);
 
-  /** 웹페이지 원문 하나를 PDF 사본으로 — 실패하면 null(ZIP에는 HTML 원본만 들어간다) */
+  /** 웹페이지 원문 하나를 PDF 사본으로 — 실패하면 null(ZIP에는 HTML 원본이 원문 파일로 들어간다) */
   async function pdfCopy(exhibit: (typeof exhibits)[number]): Promise<PdfCopy | null> {
     const { card } = exhibit.items[0];
     const form = new FormData();
@@ -77,7 +77,7 @@ export default function SubmissionPackage({ items, originals, running, numbering
 
   async function download() {
     setFailure(undefined);
-    // 웹페이지로 받은 원문은 제출용 PDF 사본을 함께 넣는다 (원본 HTML은 그대로 둔다)
+    // 웹페이지로 받은 원문은 PDF 사본을 원문 파일로 넣는다 (원본 HTML은 보관용 폴더에 둔다)
     const pages = exhibits.filter(exhibit => exhibit.kind === "html" && originals[exhibit.digest]);
     const steps = pages.length + 1;
     setProgress({ label: "준비하는 중", ratio: 0.04 });
@@ -187,7 +187,7 @@ export default function SubmissionPackage({ items, originals, running, numbering
                   {" · "}
                   {meta.published?.trim() || <span className="font-bold text-red-600">발행일 미상</span>}
                   {" · "}
-                  {exhibit.kind === "html" ? "웹페이지 · PDF 사본 포함" : "PDF"}
+                  {exhibit.kind === "html" ? "웹페이지 · PDF로 변환" : "PDF"}
                 </span>
               </span>
               {flag && <span className="shrink-0 text-xs font-bold text-primary-deep">{flag}</span>}

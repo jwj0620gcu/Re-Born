@@ -8,7 +8,7 @@
 import { chooseForCollection, discover as discoverDefault, planQueries, type Candidate } from "./discover";
 import { hasCollectorRoute, researchCollector } from "./collector";
 import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
-import { PdfTooLongError, extractParagraphs, htmlPublished, looksLikeErrorPage } from "./extract";
+import { PdfTooLongError, extractParagraphs, htmlPublished, htmlTitle, looksLikeErrorPage, pdfCoverDate } from "./extract";
 import { handbookCopyForTitle, paragraphsInOfficialCopy } from "./officialCopies";
 import { matchesIrbOriginal } from "./irbOriginal";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
@@ -28,7 +28,7 @@ import {
   verifyMeta,
   type IssueQuery,
 } from "./select";
-import { CASE_TYPE_LABEL, issueKeywords, publisherForUrl, seriesForUrl } from "./sources";
+import { CASE_TYPE_LABEL, issueKeywords, plausiblePublicationYear, publisherForUrl, seriesForUrl } from "./sources";
 import type { CollectedDoc, DocRow, EvidenceCard, ResearchEvent, ResearchInput, Stage } from "./types";
 import type { DocVectors } from "./corpus";
 
@@ -74,6 +74,18 @@ export interface PipelineOptions {
   corpusCandidates?: (issueVectors: ReadonlyMap<string, readonly number[]>, countryEn: string, targetYears: readonly number[]) => Promise<Candidate[]>;
   /** 근거 카드가 나온 문서를 창고에 넣는다. 기다리지 않는다 — 조사 속도에 영향을 주지 않게 */
   archiveDocument?: (doc: CollectedDoc, vectors: DocVectors, ranked: ReadonlyMap<string, readonly { paraId: number }[]>, countryEn: string) => void;
+}
+
+/**
+ * 모델이 본문에서 읽은 발행일과 문서 머리·표지에서 읽은 발행일 중 하나를 고른다.
+ * 둘 다 있고 연도가 같으면 머리의 ISO 날짜를 쓴다(본문 표기는 "Monday, 25 Feb 2019 05:15"처럼 제각각이다).
+ * 연도가 다르면 본문에 적힌 값을 따른다.
+ */
+export function preferStated(fromText: string | null, stated: string | null): string | null {
+  if (!fromText || !stated) return fromText ?? stated;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(stated);
+  const years = fromText.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/g) ?? [];
+  return iso && years.length === 1 && years[0] === stated.slice(0, 4) ? stated : fromText;
 }
 
 export const DEFAULT_OPTIONS: Omit<PipelineOptions, "deadline"> = {
@@ -338,6 +350,15 @@ async function runInner(
       return fail("access", "원 발행기관 문서의 IRB 번호를 확인하지 못했어요");
     }
 
+    const html = got.kind === "html" ? new TextDecoder("utf-8", { fatal: false }).decode(got.bytes) : null;
+    // 검색 결과의 제목이 한 단어뿐이면(예: "Iran") 페이지가 밝힌 제목으로 보완한다
+    const pageTitle = html && c.title && !/\s/.test(c.title.trim()) ? htmlTitle(html) : null;
+    const foundTitle = pageTitle && pageTitle.length > c.title.trim().length && pageTitle.toLowerCase().includes(c.title.trim().toLowerCase())
+      ? pageTitle : c.title;
+    // 웹페이지는 머리의 메타데이터에서, PDF는 표지에서 발행일을 먼저 읽어 둔다 — 모델이 본 문단에 날짜가 없어도 미상으로 남지 않게.
+    // 연례 보고서인데 판 규칙과 연도가 맞지 않는 메타데이터 날짜는 버린다(페이지를 옮긴 날일 수 있다).
+    const stated = html ? htmlPublished(html, foundTitle) : pdfCoverDate(paragraphs, foundTitle, got.publicCopy);
+    const statedPublished = stated && html && !plausiblePublicationYear(got.finalUrl, foundTitle, Number(stated.slice(0, 4))) ? null : stated;
     const doc: CollectedDoc = {
       docId: scopedCopy?.id ?? docIdFor(got.finalUrl),
       url: c.url,
@@ -350,11 +371,10 @@ async function runInner(
       publicCopy: got.publicCopy,
       pages,
       paragraphs,
-      // 웹페이지는 문서 머리에 적힌 발행일을 먼저 읽어 둔다 — 본문 문단에 날짜가 없어도 미상으로 남지 않게
       meta: {
         publisher: scopedCopy?.publisher ?? publisherForUrl(got.finalUrl) ?? (got.publicCopy ? publisherForUrl(c.url) : null),
-        title: scopedCopy?.title ?? (c.title || null), coverage: null,
-        published: scopedCopy?.published ?? (got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes), c.title) : null),
+        title: scopedCopy?.title ?? (foundTitle || null), coverage: null,
+        published: scopedCopy?.published ?? statedPublished,
       },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
@@ -419,7 +439,7 @@ async function runInner(
       const verified = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: doc.meta.title ?? c.title });
       const meta = scopedCopy
         ? { ...verified, title: doc.meta.title, publisher: doc.meta.publisher, published: doc.meta.published }
-        : { ...verified, published: verified.published ?? doc.meta.published };
+        : { ...verified, published: preferStated(verified.published, doc.meta.published) };
       title = meta.title ?? title;
       publisher = meta.publisher ?? publisher;
       published = meta.published ?? published;

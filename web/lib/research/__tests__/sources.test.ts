@@ -7,6 +7,7 @@ import {
   isBlocked,
   issueKeywords,
   periodYears,
+  plausiblePublicationYear,
   seriesForUrl,
   tierForUrl,
 } from "../sources";
@@ -112,4 +113,22 @@ it("Refworld의 판례·타 기관 보고서는 UNHCR 자료로 잡지 않는다
   expect(seriesForUrl("https://www.refworld.org/jurisprudence/caselaw/gbrutiac/2020/123137")).toBeNull();
   expect(seriesForUrl("https://www.refworld.org/reference/annualreport/amnesty/2018/120523")).toBeNull();
   expect(seriesForUrl("https://www.refworld.org/policy/legalguidance/unhcr/2004/en/32412")?.id).toBe("unhcr");
+});
+
+describe("연례 보고서 판 규칙의 적용 범위", () => {
+  it("같은 사이트의 개별 문서에는 판 규칙을 붙이지 않는다", () => {
+    expect(coveredYearFromUrl("https://www.amnesty.org/en/documents/mde13/8981/2018/en/", "Iran: Christians sentenced")).toBeNull();
+    expect(coveredYearFromUrl("https://www.hrw.org/news/2019/05/01/iran-arrests", "Iran arrests")).toBeNull();
+    expect(coveredYearFromUrl("https://www.hrw.org/world-report/2020/country-chapters/iran", "World Report 2020: Iran")).toBe(2019);
+    expect(coveredYearFromUrl("https://freedomhouse.org/country/iran/freedom-world/2020", "Freedom in the World 2020")).toBe(2019);
+  });
+
+  it("판과 맞지 않는 발행 연도를 걸러 낸다", () => {
+    const fh = "https://freedomhouse.org/country/iran/freedom-world/2019";
+    // 2019년판은 2019년에 나온다 — 페이지를 옮긴 2020년 날짜는 발행일이 아니다
+    expect(plausiblePublicationYear(fh, "Freedom in the World 2019", 2020)).toBe(false);
+    expect(plausiblePublicationYear(fh, "Freedom in the World 2019", 2019)).toBe(true);
+    // 판 규칙을 모르는 문서는 따지지 않는다
+    expect(plausiblePublicationYear("https://example.org/news/1", "News", 2020)).toBe(true);
+  });
 });
