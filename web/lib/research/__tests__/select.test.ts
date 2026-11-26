@@ -93,6 +93,22 @@ describe("카드 게이트 (⑪)", () => {
     }
   });
 
+  it("원문에 있는 대괄호 표시는 숫자만이 아니어도 번역에 남길 수 있다", () => {
+    const doc = { ...DOC, paragraphs: DOC.paragraphs.map(p =>
+      p.paraId === 3 ? { ...p, text: p.text + " [footnote 135] [13 Jan. 2021]" } : p) };
+    const build = (first: string) =>
+      buildCards(doc, [3, 4], { meta: doc.meta, selections: [sel({ translation: [first, "구금되었다."] })] }, ["1"], ctx).cards[0];
+    // 원문 표시를 그대로 옮기거나, 각주 번호를 우리말로 옮긴 경우
+    for (const kept of ["체포하였다. [footnote 135]", "체포하였다. [13 Jan. 2021]", "체포하였다. [각주 135]"]) {
+      expect(build(kept)).toMatchObject({ translation: [kept, "구금되었다."] });
+      expect(build(kept).annotationReview).toBeUndefined();
+    }
+    // 원문에 없는 번호·날짜·자리표시자는 여전히 막는다
+    for (const invented of ["체포하였다. [footnote 136]", "체포하였다. [각주 13]", "체포하였다. [14 Jan. 2021]", "[이름135]을 체포하였다."]) {
+      expect(build(invented)).toMatchObject({ translation: [], annotationReview: { translation: true } });
+    }
+  });
+
   it("경찰 신고 뒤 보호를 묻는 쟁점에서 절차 근거는 부분으로 분류한다", () => {
     expect(asksProtectionAfterReporting("브라질에서 성소수자가 경찰에 신고한 뒤 보호를 받는지")).toBe(true);
     expect(asksProtectionAfterReporting("Are victims protected after reporting threats to police?")).toBe(true);

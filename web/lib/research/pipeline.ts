@@ -140,6 +140,11 @@ export async function runResearch(
 // 150초일 때는 큰 보고서가 선별 도중 잘려 문서째 버려졌다(2026-11-24 저장 조사 5건에서 19건)
 const PER_DOC_MS = 240_000;
 
+/** 조사 끝에 빈 번역·설명을 다시 채우는 횟수 · 동시 요청 수 · 시작에 필요한 최소 남은 시간 */
+const ANNOTATION_ROUNDS = 2;
+const ANNOTATION_CONCURRENCY = 6;
+const ANNOTATION_MIN_MS = 10_000;
+
 function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error("doc_timeout")), ms);
@@ -311,6 +316,8 @@ async function runInner(
   }
 
   const allCards: EvidenceCard[] = [];
+  /** 공개 게재본으로 받은 문서(sha256) — 번역·설명을 나중에 채울 때 유의점 문구에 쓴다 */
+  const publicCopies = new Set<string>();
   const sentOriginals = new Map<string, Promise<void>>();
   let collected = 0;
   let mirrorAttempts = 0;
@@ -393,6 +400,7 @@ async function runInner(
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
     if (token.abandoned) return false;
+    if (doc.publicCopy) publicCopies.add(doc.sha256);
     collected += 1;
     pushRow({ url: c.url, title: doc.meta.title ?? c.title, published, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "collected" } });
 
@@ -529,6 +537,9 @@ async function runInner(
       emit({ type: "log", message: `${doc.docId}: 쟁점 ${batch.issues[0].issueId} · ${batch.shown.length}문단 추가 검토` });
       await judgeBatch(batch, { ...documentCfg, signal }, true);
     });
+    // 타당성이 높은 카드부터 채운다 — 문서 시간이 끊겨도 핵심 근거가 빈 채로 남지 않게
+    const topPct = (batch: (typeof annotationBatches)[number]) => Math.max(...batch.cards.map(card => card.pct));
+    annotationBatches.sort((a, b) => topPct(b) - topPct(a));
     await pool(annotationBatches, 2, annotate);
     if (token.abandoned) return false;
     if (viewed.size === 0) return fail("select", selectionFailure);
@@ -563,6 +574,32 @@ async function runInner(
     }
   }
 
+  /**
+   * 번역·설명이 빈 채 남은 카드를 조사 끝에 한 번 더 채운다.
+   * 긴 보고서는 문서 시간(PER_DOC_MS)을 문단 선별에 다 쓰면 번역 요청이 아예 나가지 않고,
+   * 한 번 쓴 번역이 검사에서 떨어지기도 한다. 문서별 시간과 무관하게 남은 전체 시간으로 다시 시도한다.
+   * 카드마다 따로 요청해 하나가 실패해도 나머지에 영향이 없게 하고, 타당성이 높은 카드부터 채운다.
+   */
+  async function fillAnnotations(cards: EvidenceCard[]) {
+    const repair = deps.repairAnnotations;
+    if (!repair) return;
+    for (let round = 0; round < ANNOTATION_ROUNDS; round += 1) {
+      const pending = cards.flatMap((card, index) => card.annotationReview ? [index] : [])
+        .sort((a, b) => cards[b].pct - cards[a].pct);
+      if (!pending.length || stopSignal.aborted || opts.deadline - Date.now() < ANNOTATION_MIN_MS) return;
+      if (round === 0) emit({ type: "log", message: `번역·설명이 빈 근거 ${pending.length}건을 다시 채우는 중이에요` });
+      await pool(pending, ANNOTATION_CONCURRENCY, async (index) => {
+        if (stopSignal.aborted || opts.deadline - Date.now() < ANNOTATION_MIN_MS) return;
+        const card = cards[index];
+        const [update] = await repair(cfg, [card], issues, publicCopies.has(card.sha256)).catch(() => []);
+        if (!update || stopSignal.aborted) return;
+        cards[index] = update;
+        const { id, sha256, translation, relevance, limits, purpose, annotationReview, highlight } = update;
+        emit({ type: "card_annotations", id, sha256, annotations: { translation, relevance, limits, purpose, annotationReview, highlight } });
+      });
+    }
+  }
+
   emit({ type: "stage", stage: "collect", issueId: null, status: "start" });
   const collectStarted = Date.now();
   const queue = [...chosen];
@@ -591,6 +628,7 @@ async function runInner(
 
   // 3.I4 중복 제거(게재본) → 쟁점별 뒷받침
   const final = dedupeAcrossDocs(allCards);
+  await fillAnnotations(final);
   const support = plan.issues.map((i) => ({
     issueId: i.issueId,
     ...issueSupport(

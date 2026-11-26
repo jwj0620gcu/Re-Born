@@ -8,7 +8,7 @@ import type { LlmConfig } from "../openai";
 import { DEFAULT_OPTIONS, preferStated, runResearch, type PipelineDeps } from "../pipeline";
 import type { ResearchPlan } from "../plan";
 import { repairAnnotations, type RawJudgement } from "../select";
-import type { ResearchEvent, ResearchInput } from "../types";
+import type { EvidenceCard, ResearchEvent, ResearchInput } from "../types";
 
 const PDF = new Uint8Array(readFileSync(path.join(__dirname, "fixtures", "layout.pdf")));
 const NOW = new Date("2026-11-18T00:00:00Z");
@@ -382,6 +382,37 @@ it("긴 PDF의 검증된 발췌를 번역보다 먼저 전송하고 번역 실�
   });
   expect(cards).toHaveLength(2);
   expect(cards.every(card => card.original.length > 0 && card.translation.length === 0)).toBe(true);
+});
+
+it("문서 처리 중에 못 채운 번역·설명은 조사 끝에 타당성 높은 카드부터 다시 채운다", async () => {
+  const deps = makeDeps([]);
+  const parsed = await extractParagraphs(PDF, "pdf");
+  const extract = vi.spyOn(extractModule, "extractParagraphs").mockResolvedValue({ ...parsed, pages: 83 });
+  const events: ResearchEvent[] = [];
+  const judge = deps.judge;
+  deps.judge = async (...args) => {
+    const judgement = await judge(...args);
+    return { ...judgement, selections: judgement.selections.map(selection => ({ ...selection, translation: [], relevance: "", limits: "" })) };
+  };
+  const retried: number[] = [];
+  let collecting = true;
+  deps.repairAnnotations = vi.fn(async (_cfg: LlmConfig, cards: readonly EvidenceCard[]) => {
+    // 문서를 처리하는 동안에는 실패한다(시간 초과와 같다). 조사 끝의 재시도는 카드 한 장씩 온다
+    if (collecting) throw new Error("annotation timeout");
+    expect(cards).toHaveLength(1);
+    retried.push(cards[0].pct);
+    return cards.map(card => ({ ...card, translation: card.original.map(() => "번역"), relevance: "설명", limits: "유의점", annotationReview: undefined }));
+  }) as NonNullable<PipelineDeps["repairAnnotations"]>;
+  const cards = await runResearch(cfg, input, (e) => {
+    if (e.type === "stage" && e.stage === "collect" && e.status === "done") collecting = false;
+    events.push(e);
+  }, { ...DEFAULT_OPTIONS, maxDocs: 1, concurrency: 1, deadline: Date.now() + 120_000 }, deps).finally(() => extract.mockRestore());
+  expect(cards).toHaveLength(2);
+  expect(cards.every(card => card.translation.length === card.original.length && card.relevance === "설명" && !card.annotationReview)).toBe(true);
+  expect(retried).toEqual([...retried].sort((a, b) => b - a));
+  expect(events.filter(e => e.type === "card_annotations").map(e => e.type === "card_annotations" && e.id).sort()).toEqual(cards.map(card => card.id).sort());
+  // 화면은 완료 신호 전에 채워진 번역을 받는다
+  expect(events.findLastIndex(e => e.type === "card_annotations")).toBeLessThan(events.findIndex(e => e.type === "done"));
 });
 
 describe("발행일 고르기", () => {
