@@ -7,6 +7,15 @@ import type { EvidenceCard as Card } from "@/lib/research/types";
 import EvidenceCard, { locationText } from "./EvidenceCard";
 import IssueTabs from "./IssueTabs";
 
+/** 발행연도·출처를 알 수 없는 근거를 고르는 값 */
+const UNKNOWN = "__unknown__";
+const optionLabel = (value: string, unknown: string) => (value === UNKNOWN ? unknown : value);
+
+/** 발행일 표기에서 연도(4자리)만 꺼낸다. 없으면 null — 추정해 채우지 않는다 */
+function publishedYear(card: Card): string | null {
+  return card.meta.published?.match(/(?:19|20)\d{2}/)?.[0] ?? null;
+}
+
 export default function EvidenceReview({
   cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onAdoptMany, onExport, layout, bodyRef,
 }: {
@@ -34,18 +43,41 @@ export default function EvidenceReview({
   const [scope, setScope] = useState<"direct" | "all" | "adopted">("direct");
   const adoptedOnly = scope === "adopted";
   const [query, setQuery] = useState("");
+  /** 고르는 필터 (QA #30, 시험용): 발행연도·출처. null이면 전체, UNKNOWN이면 "미상"만 */
+  const [yearFilter, setYearFilter] = useState<string | null>(null);
+  const [publisherFilter, setPublisherFilter] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ id: string; identity: string } | null>(null);
 
-  /** 쟁점·채택을 뺀 나머지 조건(검색·문서)에 맞는 근거 */
+  /** 고를 수 있는 발행연도·출처 — 지금 근거에 있는 값만, 미상은 맨 뒤 */
+  const filterOptions = useMemo(() => {
+    const years = new Set<string>();
+    const publishers = new Set<string>();
+    let unknownYear = false;
+    let unknownPublisher = false;
+    for (const card of cards) {
+      const year = publishedYear(card);
+      if (year) years.add(year); else unknownYear = true;
+      const publisher = card.meta.publisher?.trim();
+      if (publisher) publishers.add(publisher); else unknownPublisher = true;
+    }
+    return {
+      years: [...[...years].sort().reverse(), ...(unknownYear ? [UNKNOWN] : [])],
+      publishers: [...[...publishers].sort((a, b) => a.localeCompare(b)), ...(unknownPublisher ? [UNKNOWN] : [])],
+    };
+  }, [cards]);
+
+  /** 쟁점·채택을 뺀 나머지 조건(검색·발행연도·출처·문서)에 맞는 근거 */
   const searched = useMemo(() => {
     const term = query.trim().toLowerCase();
     return cards.filter(card => {
       if (source && card.docId !== source.docId) return false;
+      if (yearFilter !== null && (publishedYear(card) ?? UNKNOWN) !== yearFilter) return false;
+      if (publisherFilter !== null && (card.meta.publisher?.trim() || UNKNOWN) !== publisherFilter) return false;
       if (!term) return true;
       const fields = [card.meta.title, card.meta.publisher, locationText(card), ...card.original.map(p => p.text), ...card.translation];
       return fields.some(field => field?.toLowerCase().includes(term));
     });
-  }, [cards, source, query]);
+  }, [cards, source, query, yearFilter, publisherFilter]);
   /** 쟁점을 뺀 나머지 조건(검색·채택·문서)에 맞는 근거 — 쟁점 탭마다 개수를 세는 데도 쓴다 */
   const filtered = useMemo(() => adoptedOnly ? searched.filter(card => adopted.has(card.id)) : searched, [searched, adoptedOnly, adopted]);
   /** 범위 버튼에 적을 수 — 지금 쟁점 탭 안에서 (채택 여부와 상관없이) 센다 */
@@ -95,10 +127,17 @@ export default function EvidenceReview({
     setIssue("all");
     setScope("direct");
     setQuery("");
+    setYearFilter(null);
+    setPublisherFilter(null);
     onClearSource();
   }
 
-  const hasFilters = issue !== "all" || adoptedOnly || Boolean(query.trim()) || Boolean(source);
+  /** 적용 중인 고르는 필터 — 칩으로 보여 주고 ✕로 하나씩 푼다 */
+  const chips = [
+    ...(yearFilter !== null ? [{ key: "year", label: `발행연도 ${optionLabel(yearFilter, "미상")}`, clear: () => setYearFilter(null) }] : []),
+    ...(publisherFilter !== null ? [{ key: "publisher", label: `출처 ${optionLabel(publisherFilter, "미상")}`, clear: () => setPublisherFilter(null) }] : []),
+  ];
+  const hasFilters = issue !== "all" || adoptedOnly || Boolean(query.trim()) || Boolean(source) || chips.length > 0;
 
   /** 지금 탭에서 보고 있는 쟁점 (모든 쟁점이면 없음) */
   const tabIssue = issues.length === 1 ? issues[0] : issues.find(item => item.id === issue);
@@ -154,6 +193,23 @@ export default function EvidenceReview({
               <input type="search" placeholder="원문·번역·출처 검색" value={query} onChange={event => setQuery(event.target.value)}
                 className="h-10 w-48 min-w-0 rounded-lg border border-gray-200 bg-white pl-8 pr-2.5 text-sm focus-visible:outline-2 focus-visible:outline-secondary-700" />
             </label>
+            {/* 고르는 필터 (QA #30, 시험용) — 글자를 치지 않고 발행연도·출처로 좁힌다 */}
+            {([
+              { label: "발행연도", value: yearFilter, set: setYearFilter, options: filterOptions.years, unknown: "발행연도 미상" },
+              { label: "출처", value: publisherFilter, set: setPublisherFilter, options: filterOptions.publishers, unknown: "출처 미상" },
+            ]).map(f => f.options.length > 1 && (
+              <label key={f.label} className="relative">
+                <span className="sr-only">{f.label}로 좁히기</span>
+                <select value={f.value ?? ""} onChange={event => f.set(event.target.value || null)}
+                  className={`h-10 max-w-48 cursor-pointer appearance-none truncate rounded-lg border bg-white pl-3 pr-8 text-sm font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${f.value !== null ? "border-secondary-700 text-secondary-800" : "border-gray-200 text-gray-700"}`}>
+                  <option value="">{f.label} 전체</option>
+                  {f.options.map(option => <option key={option} value={option}>{optionLabel(option, f.unknown)}</option>)}
+                </select>
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-gray-500" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </label>
+            ))}
             {/* 쟁점 단위 전체 선택 (QA #2) — 한 쟁점을 보고 있을 때만, 지금 범위에 보이는 근거 전체 */}
             {onAdoptMany && tabIssue && !adoptedOnly && visible.length > 0 && (
               <button type="button" onClick={() => onAdoptMany(visible.map(card => card.id), !allVisibleAdopted)}
@@ -182,6 +238,22 @@ export default function EvidenceReview({
                 aria-label="다음 근거" title="다음 근거">→</button>
             </div>
           )}
+        </div>
+      )}
+      {/* 적용 중인 필터 칩 — ✕로 하나씩, "모두 해제"로 한 번에 */}
+      {chips.length > 0 && (
+        <div className="-mt-1 mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-xs font-bold text-gray-500">적용 중</span>
+          {chips.map(chip => (
+            <button key={chip.key} type="button" onClick={chip.clear} aria-label={`${chip.label} 필터 해제`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-secondary-200 bg-secondary-50 py-1 pl-3 pr-2 font-bold text-secondary-800 hover:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-secondary-700">
+              {chip.label}<span aria-hidden="true" className="text-secondary-700">✕</span>
+            </button>
+          ))}
+          <button type="button" onClick={() => { setYearFilter(null); setPublisherFilter(null); }}
+            className="rounded-md px-1.5 py-1 text-xs font-bold text-gray-600 underline-offset-4 hover:text-gray-900 hover:underline focus-visible:outline-2 focus-visible:outline-secondary-700">
+            모두 해제
+          </button>
         </div>
       )}
       </div>
