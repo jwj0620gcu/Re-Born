@@ -282,20 +282,6 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     });
   }
 
-  /** 여러 근거를 한 번에 채택하거나 해제한다 (쟁점 단위 전체 선택) */
-  function adoptMany(ids: string[], on: boolean) {
-    setAdopted(current => {
-      const next = new Set(current);
-      for (const id of ids) {
-        const key = identities.get(id);
-        if (!key) continue;
-        if (on) next.add(key);
-        else next.delete(key);
-      }
-      return next;
-    });
-  }
-
   if (!input) {
     return (
       <StepShell current="confirm" title="조사를 시작할 수 없습니다" maxWidth={720} onBack={onBack}>
@@ -413,7 +399,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
 
             <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={cards} issues={reviewedIssues}
               running={running} source={source} adopted={adoptedIds} adoptedCount={adoptedCards.length}
-              onClearSource={() => setSource(null)} onToggle={toggle} onAdoptMany={adoptMany}
+              onClearSource={() => setSource(null)} onToggle={toggle}
               onExport={() => { setExportOpenedAt(new Date()); exportDialog.current?.showModal(); }}
               bodyRef={reviewRef}
               layout={{

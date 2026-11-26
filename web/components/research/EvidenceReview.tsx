@@ -17,7 +17,7 @@ function publishedYear(card: Card): string | null {
 }
 
 export default function EvidenceReview({
-  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onAdoptMany, onExport, layout, bodyRef,
+  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onExport, layout, bodyRef,
 }: {
   cards: Card[];
   issues: { id: string; text: string }[];
@@ -27,8 +27,6 @@ export default function EvidenceReview({
   adoptedCount: number;
   onClearSource: () => void;
   onToggle: (id: string) => void;
-  /** 여러 근거를 한 번에 채택(on) 또는 해제 — 쟁점 단위 전체 선택 */
-  onAdoptMany?: (ids: string[], on: boolean) => void;
   onExport: () => void;
   /** 바깥 격자에 윗부분(head: 제목·탭·보기 도구)과 아랫부분(body: 근거 카드)을 따로 놓을 때 쓰는 class */
   layout?: { section?: string; head?: string; body?: string };
@@ -102,7 +100,6 @@ export default function EvidenceReview({
     ...issues.map(item => ({ id: item.id, label: `쟁점 ${item.id}`, text: item.text, count: shownCount(filtered.filter(card => card.issueId === item.id)) })),
   ];
   const visible = useMemo(() => orderForReview(directOnly ? direct : matched), [directOnly, direct, matched]);
-  const allVisibleAdopted = visible.length > 0 && visible.every(card => adopted.has(card.id));
   /** 실제로 켜진 범위 버튼 — 핵심 근거가 없으면 "전체"로 보여 준다 */
   const shownScope = scope === "direct" && !directOnly ? "all" : scope;
 
@@ -141,34 +138,22 @@ export default function EvidenceReview({
   ];
   const hasFilters = issue !== "all" || adoptedOnly || Boolean(query.trim()) || Boolean(source) || chips.length > 0;
 
-  /** 지금 탭에서 보고 있는 쟁점 (모든 쟁점이면 없음) */
-  const tabIssue = issues.length === 1 ? issues[0] : issues.find(item => item.id === issue);
   const showToolbar = cards.length > 0 || hasFilters;
 
   return (
     <section aria-labelledby="evidence-review-title" className={`min-w-0 ${layout?.section ?? ""}`}>
       {/* 윗부분(제목·쟁점 탭·보기 도구)과 아랫부분(근거 카드)을 나눠 둔다 — 조사 화면이 둘을 다른 줄에 놓을 수 있게(layout) */}
       <div className={`min-w-0 ${layout?.head ?? ""}`}>
-      {/* ① 주요 행동(모두 채택·내보내기). "COI 검토" 제목은 화면에 두지 않고 화면 낭독용 이름으로만 남긴다 */}
+      {/* ① 주요 행동(내보내기). "COI 검토" 제목은 화면에 두지 않고 화면 낭독용 이름으로만 남긴다 */}
       <header className={`flex flex-wrap items-center justify-end gap-x-4 gap-y-2 ${cards.length > 0 ? "pb-3" : ""}`}>
         <h2 id="evidence-review-title" className="sr-only">COI 검토</h2>
         {cards.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            {/* 쟁점 단위 전체 선택 (QA #2) — 한 쟁점을 보고 있을 때만, 지금 범위에 보이는 근거 전체. 채택 행동끼리 내보내기 옆에 둔다 */}
-            {onAdoptMany && tabIssue && !adoptedOnly && visible.length > 0 && (
-              <button type="button" onClick={() => onAdoptMany(visible.map(card => card.id), !allVisibleAdopted)}
-                title={allVisibleAdopted ? `쟁점 ${tabIssue.id}에서 보이는 근거 ${visible.length}건의 채택을 모두 해제해요` : `쟁점 ${tabIssue.id}에서 보이는 근거 ${visible.length}건을 모두 채택해요`}
-                className="min-h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm font-bold text-gray-700 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700">
-                {allVisibleAdopted ? `${visible.length}건 모두 해제` : `${visible.length}건 모두 채택`}
-              </button>
-            )}
-            {/* 무엇이 나가는지 누르기 전에 보이게: 버튼에 건수 (QA #13) */}
-            <button type="button" disabled={adoptedCount === 0} onClick={onExport}
-              title={adoptedCount === 0 ? "근거 카드에서 '채택'을 누르면 내보낼 수 있어요" : undefined}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-500">
-              {adoptedCount === 0 ? "채택한 근거 없음" : `채택 ${adoptedCount}건 내보내기`}
-            </button>
-          </div>
+          // 무엇이 나가는지 누르기 전에 보이게: 버튼에 건수 (QA #13)
+          <button type="button" disabled={adoptedCount === 0} onClick={onExport}
+            title={adoptedCount === 0 ? "근거 카드에서 '채택'을 누르면 내보낼 수 있어요" : undefined}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-500">
+            {adoptedCount === 0 ? "채택한 근거 없음" : `채택 ${adoptedCount}건 내보내기`}
+          </button>
         )}
       </header>
 
