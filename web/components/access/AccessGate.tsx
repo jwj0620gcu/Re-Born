@@ -9,14 +9,20 @@ import { CODE_LENGTH, isCodeShape, normalizeCode, parseOrg } from "@/lib/access/
 
 type Gate = "checking" | "locked" | "open";
 
+/** 사용 방법 안내(Arcade 데모). 접근 코드를 넣기 전에 한 번 보여 준다 */
+const INTRO_SRC = "https://demo.arcade.software/ptaR4JVUyXVeLhWjzsiR?embed=";
+const INTRO_SEEN_KEY = "record.introSeen";
+
 /**
  * 입장 화면. 운영자에게 받은 접근 코드를 넣으면 그 기관 구성원으로 들어온다(계정·비밀번호 없음).
  * 받은 링크(?org=…&code=…)로 열면 코드가 미리 채워진다.
+ * 이 브라우저에서 처음이면 사용 방법 안내를 화면 가득 먼저 보여 준다(이미 들어와 있던 사람 포함).
  * Supabase가 설정되지 않은 환경에서는 그대로 통과시킨다.
  */
 export default function AccessGate({ children }: { children: ReactNode }) {
   const [gate, setGate] = useState<Gate>(ACCESS_ENABLED ? "checking" : "open");
   const [code, setCode] = useState("");
+  const [intro, setIntro] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,6 +37,8 @@ export default function AccessGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ACCESS_ENABLED) return;
+    // 이 브라우저에서 처음일 때만 사용 방법을 먼저 보여 준다
+    setIntro(window.localStorage.getItem(INTRO_SEEN_KEY) !== "1");
     const fromLink = new URLSearchParams(window.location.search).get("code");
     if (fromLink) setCode(normalizeCode(fromLink).slice(0, CODE_LENGTH));
     void check();
@@ -79,6 +87,31 @@ export default function AccessGate({ children }: { children: ReactNode }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  function closeIntro() {
+    window.localStorage.setItem(INTRO_SEEN_KEY, "1");
+    setIntro(false);
+  }
+
+  // 처음 온 사람뿐 아니라 이미 들어와 있던 사람에게도 한 번은 보여 준다
+  if (intro && gate !== "checking") {
+    return (
+      <div className="flex h-dvh flex-col bg-white">
+        <div className="flex flex-none justify-end px-[clamp(1rem,4vw,2.5rem)] pt-4">
+          <button type="button" onClick={closeIntro} className={OUTLINE_BTN}>
+            {gate === "open" ? "바로 시작하기" : "접근 코드 입력하기"}
+          </button>
+        </div>
+        <iframe
+          src={INTRO_SRC}
+          title="Re:Cord 사용 방법"
+          allow="clipboard-write; fullscreen"
+          allowFullScreen
+          className="mt-4 min-h-0 w-full flex-1 border-0"
+        />
+      </div>
+    );
   }
 
   if (gate === "open") return <>{children}</>;
