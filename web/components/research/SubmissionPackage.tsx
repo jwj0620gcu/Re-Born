@@ -11,7 +11,7 @@ import { authFetch } from "@/lib/access/client";
 
 /**
  * 채택 근거 → 제출 서류 한 번에 받기.
- * 호증 번호는 자동(시작 번호만 선택)이고, 버튼 하나로 원문·발췌·번역·증거설명서 초안을
+ * 호증 번호는 자동(시작 번호만 선택)이고, 버튼 하나로 원문(의1)·발췌번역문(의2)·증거설명서 초안을
  * ZIP 하나로 내려받는다. 입증취지는 조사 때 서면 문체로 따로 받은 값(card.purpose)을 쓰고, 없으면 '자료가 보여주는 점'으로 대신한다.
  */
 export default function SubmissionPackage({ items, originals, running, metadataReady, numberingInput, onNumbering, children }: {
@@ -39,7 +39,7 @@ export default function SubmissionPackage({ items, originals, running, metadataR
     : missing ? `원문 파일 ${missing}건을 받지 못했어요. 다시 조사해 원문을 확보해 주세요.`
     : null;
 
-  /** 웹페이지 원문 하나를 PDF 사본으로 — 실패하면 null(ZIP에는 HTML 원본만 들어간다) */
+  /** 웹페이지 원문 하나를 PDF 사본으로 — 실패하면 null(ZIP에는 HTML 원본이 원문 파일로 들어간다) */
   async function pdfCopy(exhibit: (typeof exhibits)[number]): Promise<PdfCopy | null> {
     const { card } = exhibit.items[0];
     const form = new FormData();
@@ -63,7 +63,7 @@ export default function SubmissionPackage({ items, originals, running, metadataR
     setBusy(true);
     setResult(undefined);
     try {
-      // 웹페이지로 받은 원문은 제출용 PDF 사본을 함께 넣는다 (원본 HTML은 그대로 둔다)
+      // 웹페이지로 받은 원문은 PDF 사본을 원문 파일로 넣는다 (원본 HTML은 보관용 폴더에 둔다)
       const pages = exhibits.filter(exhibit => exhibit.kind === "html" && originals[exhibit.digest]);
       const copies: Record<string, PdfCopy | null> = {};
       for (const [index, exhibit] of pages.entries()) {
@@ -117,7 +117,7 @@ export default function SubmissionPackage({ items, originals, running, metadataR
               <span className="min-w-0 flex-1">
                 <span className="block break-keep text-sm font-medium text-gray-900 [overflow-wrap:anywhere]">{exhibit.title}</span>
                 <span className="mt-0.5 block text-xs text-gray-500">
-                  {[meta.publisher, meta.published, exhibit.kind === "html" ? "웹페이지 · PDF 사본 포함" : "PDF"].filter(Boolean).join(" · ")}
+                  {[meta.publisher, meta.published, exhibit.kind === "html" ? "웹페이지 · PDF로 변환" : "PDF"].filter(Boolean).join(" · ")}
                 </span>
               </span>
               {flag && <span className="shrink-0 text-xs font-bold text-primary-deep">{flag}</span>}
