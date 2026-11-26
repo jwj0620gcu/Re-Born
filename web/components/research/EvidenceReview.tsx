@@ -134,15 +134,9 @@ export default function EvidenceReview({
         )}
       </header>
 
-      {/* ② 쟁점 탭 — 쟁점이 하나여도 보여 준다(그때는 "모든 쟁점" 없이 그 쟁점 탭 하나). 고른 쟁점 문장은 탭 아래에 */}
+      {/* ② 쟁점 탭 — 쟁점이 하나여도 보여 준다(그때는 "모든 쟁점" 없이 그 쟁점 탭 하나). 쟁점 문장은 카드 맨 위에 */}
       {issues.length > 0 && showToolbar && (
         <IssueTabs tabs={issueTabs} selected={issues.length === 1 && issue === "all" ? issues[0].id : issue} onSelect={setIssue} />
-      )}
-      {tabIssue && showToolbar && (
-        <p className="mb-4 flex items-start gap-2 break-keep text-sm leading-relaxed text-gray-700">
-          <span className="shrink-0 rounded-md bg-secondary-50 px-2 py-0.5 text-xs font-bold leading-5 text-secondary-800">쟁점 {tabIssue.id}</span>
-          <span className="min-w-0 [overflow-wrap:anywhere]">{tabIssue.text}</span>
-        </p>
       )}
 
       {/* ③ 보기 도구: 왼쪽은 무엇을 볼지(범위·검색·채택만), 오른쪽은 카드 넘기기 */}
@@ -205,7 +199,7 @@ export default function EvidenceReview({
       )}
 
       {selected ? (
-        <EvidenceCard card={selected} issueText={issueDetail?.text} showIssue={!tabIssue} adopted={adopted.has(selected.id)} running={running}
+        <EvidenceCard card={selected} issueText={issueDetail?.text}adopted={adopted.has(selected.id)} running={running}
           onToggle={() => onToggle(selected.id)} />
       ) : (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 break-keep">
