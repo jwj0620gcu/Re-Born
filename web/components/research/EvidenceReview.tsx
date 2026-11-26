@@ -198,11 +198,11 @@ export default function EvidenceReview({
               })}
             </div>
             <label className="relative min-w-32 flex-1">
-              <span className="sr-only">근거 검색</span>
+              <span className="sr-only">근거 검색 (원문·번역·출처)</span>
               <svg aria-hidden="true" viewBox="0 0 24 24" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
               </svg>
-              <input type="search" placeholder="원문·번역·출처 검색" value={query} onChange={event => setQuery(event.target.value)}
+              <input type="search" placeholder="검색" title="원문·번역·출처에서 찾아요" value={query} onChange={event => setQuery(event.target.value)}
                 className="h-10 w-full min-w-0 rounded-lg border border-gray-200 bg-white pl-8 pr-2.5 text-sm focus-visible:outline-2 focus-visible:outline-secondary-700" />
             </label>
             {/* 고르는 필터 (QA #30, 시험용) — 글자를 치지 않고 발행연도·출처로 좁힌다 */}
