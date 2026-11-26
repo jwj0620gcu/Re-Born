@@ -15,6 +15,9 @@ describe("조사 요청 검증", () => {
     expect(parseResearchRequest({ ...ok, issues: Array.from({ length: 7 }, (_, i) => ({ id: String(i), text: "t" })) })).toBeNull();
     expect(parseResearchRequest({ ...ok, issues: [{ id: "1", text: "a" }, { id: "1", text: "b" }] })).toBeNull();
     expect(parseResearchRequest({ ...ok, period: "2015년 3월 14일" })).toBeNull();
+    // 지역을 문장으로 답해도 받는다(100자까지). 그보다 길면 거절한다
+    expect(parseResearchRequest({ ...ok, region: "가".repeat(100) })?.region).toHaveLength(100);
+    expect(parseResearchRequest({ ...ok, region: "가".repeat(101) })).toBeNull();
     expect(parseResearchRequest({ ...ok, issues: [{ id: "<script>", text: "a" }] })).toBeNull();
   });
   it("개인정보 후보가 남은 입력을 알아본다", () => {
