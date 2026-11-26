@@ -1,45 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { DocRow } from "@/lib/research/types";
-
-/** 쟁점 제목 글씨 크기(px): 한 줄에 안 들어오면 MIN까지 줄인다. MIN에서도 넘치면 그때만 줄을 바꾼다 */
-const TITLE_MAX_PX = 16;
-const TITLE_MIN_PX = 11;
-
-/** 한 줄에 들어오도록 글씨 크기를 스스로 줄이는 쟁점 제목. 칸 폭이 바뀌면 다시 맞춘다 */
-function FitTitle({ text }: { text: string }) {
-  const ref = useRef<HTMLHeadingElement>(null);
-  const [wrap, setWrap] = useState(false);
-
-  // 글씨 크기는 React 상태가 아니라 요소에 직접 둔다 — 상태로 두면 같은 값일 때 다시 그려지지 않아,
-  // 재는 동안 바꾼 크기가 지워진 채 남는다(긴 제목이 칸 밖으로 넘침)
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const fit = () => {
-      el.style.whiteSpace = "nowrap";
-      let px = TITLE_MAX_PX;
-      el.style.fontSize = `${px}px`;
-      while (px > TITLE_MIN_PX && el.scrollWidth > el.clientWidth) {
-        px -= 0.5;
-        el.style.fontSize = `${px}px`;
-      }
-      const overflow = el.scrollWidth > el.clientWidth;
-      el.style.whiteSpace = "";
-      setWrap(overflow);
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [text]);
-
-  return (
-    <h3 ref={ref} title={text}
-      className={`font-bold leading-snug text-black ${wrap ? "break-keep [overflow-wrap:anywhere]" : "whitespace-nowrap"}`}>
-      {text}
-    </h3>
-  );
-}
 
 function sourceUrl(value: string): URL | null {
   try {
@@ -115,9 +75,10 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
           return (
             <details key={issue.id} className="group">
               <summary className="flex cursor-pointer list-none items-start gap-2.5 px-4 py-3 hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-secondary-700 sm:px-6 [&::-webkit-details-marker]:hidden">
-                <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary-50 px-2 py-0.5 text-xs font-bold leading-5 text-secondary-800">쟁점 {issue.id}</span>
+                {/* "쟁점 N"과 쟁점 문장은 같은 글씨 크기(14px). 긴 문장은 줄을 바꾼다 */}
+                <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary-50 px-2 py-0.5 text-sm font-bold leading-5 text-secondary-800">쟁점 {issue.id}</span>
                 <div className="min-w-0 flex-1">
-                  <FitTitle text={issue.text} />
+                  <h3 className="break-keep text-sm font-bold leading-5 text-black [overflow-wrap:anywhere] pt-0.5">{issue.text}</h3>
                   <span className="mt-0.5 block text-xs text-gray-500">
                     {withEvidence.length > 0 ? `문서 ${withEvidence.length}건 · 근거 ${evidenceTotal}개` : running ? "찾는 중" : "근거가 나온 문서 없음"}
                   </span>
