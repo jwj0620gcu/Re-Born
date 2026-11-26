@@ -134,9 +134,9 @@ export default function EvidenceReview({
         )}
       </header>
 
-      {/* ② 쟁점 탭 — 쟁점이 2개 이상일 때만. 하나면 탭 대신 아래 쟁점 문장만 보여 준다 */}
-      {issues.length > 1 && showToolbar && (
-        <IssueTabs tabs={issueTabs} selected={issue} onSelect={setIssue} />
+      {/* ② 쟁점 탭 — 쟁점이 하나여도 보여 준다(그때는 "모든 쟁점" 없이 그 쟁점 탭 하나). 고른 쟁점 문장은 탭 아래에 */}
+      {issues.length > 0 && showToolbar && (
+        <IssueTabs tabs={issueTabs} selected={issues.length === 1 && issue === "all" ? issues[0].id : issue} onSelect={setIssue} />
       )}
       {tabIssue && showToolbar && (
         <p className="mb-4 flex items-start gap-2 break-keep text-sm leading-relaxed text-gray-700">
