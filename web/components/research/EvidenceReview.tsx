@@ -7,13 +7,6 @@ import type { EvidenceCard as Card } from "@/lib/research/types";
 import EvidenceCard, { locationText } from "./EvidenceCard";
 import IssueTabs from "./IssueTabs";
 
-/** 범위 버튼 아래 한 줄 설명 — 무엇을 모았고 어떤 순서로 보여 주는지 */
-const SCOPE_HELP = {
-  direct: "핵심 근거: AI가 쟁점에 바로 답한다고 판단한 문단만 모았어요. 쟁점마다 가장 잘 맞는 근거를 먼저, 나머지는 타당성 높은 순으로 보여 줘요.",
-  all: "전체: 핵심 근거에 쟁점과 일부만 맞거나 배경이 되는 문단까지 더했어요. 핵심 근거 먼저, 그다음 타당성 높은 순이에요.",
-  adopted: "채택: 제출 서류에 넣을 근거예요. 카드의 '채택됨'을 누르면 바로 빠져요.",
-} as const;
-
 export default function EvidenceReview({
   cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onAdoptMany, onExport,
 }: {
@@ -209,15 +202,6 @@ export default function EvidenceReview({
             </div>
           )}
         </div>
-      )}
-      {/* 지금 범위가 무엇이고 어떤 순서인지 한 줄로 (QA: '직접/핵심 근거' 뜻, 정렬 기준이 안 보임) */}
-      {showToolbar && (
-        <p className="mb-3 flex items-start gap-1.5 break-keep text-xs leading-relaxed text-gray-500">
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="mt-0.5 size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
-          </svg>
-          <span>{SCOPE_HELP[shownScope]}</span>
-        </p>
       )}
 
       {selected ? (
