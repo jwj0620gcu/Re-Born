@@ -316,9 +316,6 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
         {state.error && (
           <div role="alert" className="mt-4 rounded-xl border border-primary-lighter bg-primary-lightest px-4 py-3 text-sm leading-relaxed text-primary-deep break-keep">{state.error.message}</div>
         )}
-        {state.status === "stopped" && (
-          <p className="mt-4 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm leading-relaxed text-gray-700">중지 전까지 확보한 문서와 근거를 검토할 수 있습니다.</p>
-        )}
         {pending && (
           <section aria-label="조사 종료 확인" className="mt-4 rounded-xl border border-primary-lighter bg-primary-lightest px-4 py-3 text-sm leading-relaxed text-primary-deep">
             <p className="break-keep">{resume && pending === "back" ? LEAVE_TEXT.home.warn : LEAVE_TEXT[pending].warn}{adoptedCards.length > 0 && (pending !== "back" || resume) ? " 채택한 근거는 먼저 내보낼 수 있습니다." : ""}</p>
