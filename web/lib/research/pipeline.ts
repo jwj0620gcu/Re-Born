@@ -8,12 +8,13 @@
 import { chooseForCollection, discover as discoverDefault, planQueries, type Candidate } from "./discover";
 import { hasCollectorRoute, researchCollector } from "./collector";
 import { canonUrl, docIdFor, type FetchResult } from "./fetchDoc";
-import { PdfTooLongError, extractParagraphs, htmlPublished, looksLikeErrorPage } from "./extract";
+import { PdfTooLongError, extractParagraphs, htmlTitle, looksLikeErrorPage, pdfCoverDate } from "./extract";
 import { handbookCopyForTitle, paragraphsInOfficialCopy } from "./officialCopies";
 import { matchesIrbOriginal } from "./irbOriginal";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
 import { ecoiRecord, publishedMirrorQuery, searchPublicMirrors } from "./publicMirror";
+import { archivedPublication, documentPublication, labelledPublication } from "./publication";
 import { issueSupport } from "./score";
 import {
   asksProtectionAfterReporting,
@@ -72,8 +73,21 @@ export interface PipelineOptions {
   preserveOriginal?: (digest: string, bytes: Uint8Array, signal: AbortSignal) => Promise<void>;
   /** 문서 창고에서 쟁점과 가까운 문서를 수집 후보로 더한다 (없으면 웹 검색 후보만 쓴다) */
   corpusCandidates?: (issueVectors: ReadonlyMap<string, readonly number[]>, countryEn: string, targetYears: readonly number[]) => Promise<Candidate[]>;
+  publicationForOriginal?: (sha256: string, signal: AbortSignal) => Promise<string | null>;
   /** 근거 카드가 나온 문서를 창고에 넣는다. 기다리지 않는다 — 조사 속도에 영향을 주지 않게 */
   archiveDocument?: (doc: CollectedDoc, vectors: DocVectors, ranked: ReadonlyMap<string, readonly { paraId: number }[]>, countryEn: string) => void;
+}
+
+/**
+ * 모델이 본문에서 읽은 발행일과 문서 머리·표지에서 읽은 발행일 중 하나를 고른다.
+ * 둘 다 있고 연도가 같으면 머리의 ISO 날짜를 쓴다(본문 표기는 "Monday, 25 Feb 2019 05:15"처럼 제각각이다).
+ * 연도가 다르면 본문에 적힌 값을 따른다.
+ */
+export function preferStated(fromText: string | null, stated: string | null): string | null {
+  if (!fromText || !stated) return fromText ?? stated;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(stated);
+  const years = fromText.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/g) ?? [];
+  return iso && years.length === 1 && years[0] === stated.slice(0, 4) ? stated : fromText;
 }
 
 export const DEFAULT_OPTIONS: Omit<PipelineOptions, "deadline"> = {
@@ -278,7 +292,10 @@ async function runInner(
   const corpusUrls = new Set(fromCorpus.map((c) => canonUrl(c.url)));
   const fromSearch = candidates.filter((c) => !corpusUrls.has(canonUrl(c.url)));
   const chosen = [
-    ...fromCorpus.map((c) => candidates.find((found) => canonUrl(found.url) === canonUrl(c.url)) ?? c),
+    ...fromCorpus.map((c) => {
+      const found = candidates.find((candidate) => canonUrl(candidate.url) === canonUrl(c.url));
+      return found ? { ...found, storedPublication: c.storedPublication } : c;
+    }),
     ...chooseForCollection(fromSearch, { ...priorityCtx, max: opts.maxDocs - fromCorpus.length, perIssueMin: opts.perIssueMin }),
   ];
   // 수집 실패 시 대신 시도할 예비 후보 (우선순위 순). chooseForCollection은 복사본을 돌려주므로 URL로 비교한다
@@ -338,6 +355,24 @@ async function runInner(
       return fail("access", "원 발행기관 문서의 IRB 번호를 확인하지 못했어요");
     }
 
+    // 검색 결과가 한 단어뿐이면(예: "Iran") 페이지가 밝힌 제목으로 보완한다.
+    const shortTitle = c.title.trim();
+    const pageTitle = got.kind === "html" && shortTitle && !/\s/.test(shortTitle)
+      ? htmlTitle(new TextDecoder().decode(got.bytes)) : null;
+    const foundTitle = pageTitle && pageTitle.length > shortTitle.length && pageTitle.toLowerCase().includes(shortTitle.toLowerCase())
+      ? pageTitle : c.title;
+
+    let confirmedPublication = scopedCopy?.published ?? documentPublication({ ...got, paragraphs, title: foundTitle }) ??
+      got.cataloguePublished ?? archivedPublication(c.storedPublication, got.sha256);
+    const coverPublication = got.kind === "pdf" && !confirmedPublication
+      ? pdfCoverDate(paragraphs, foundTitle, got.publicCopy) : null;
+    if (!confirmedPublication && opts.publicationForOriginal) {
+      // 날짜 조회가 늦어도 문단 선별은 계속한다.
+      void opts.publicationForOriginal(got.sha256, documentCfg.signal ?? stopSignal).then((date) => {
+        if (date && !token.abandoned) confirmedPublication = archivedPublication({ sha256: got.sha256, published: date }, got.sha256);
+      }).catch(() => undefined);
+    }
+    let published = confirmedPublication ?? coverPublication;
     const doc: CollectedDoc = {
       docId: scopedCopy?.id ?? docIdFor(got.finalUrl),
       url: c.url,
@@ -350,17 +385,16 @@ async function runInner(
       publicCopy: got.publicCopy,
       pages,
       paragraphs,
-      // 웹페이지는 문서 머리에 적힌 발행일을 먼저 읽어 둔다 — 본문 문단에 날짜가 없어도 미상으로 남지 않게
       meta: {
         publisher: scopedCopy?.publisher ?? publisherForUrl(got.finalUrl) ?? (got.publicCopy ? publisherForUrl(c.url) : null),
-        title: scopedCopy?.title ?? (c.title || null), coverage: null,
-        published: scopedCopy?.published ?? (got.kind === "html" ? htmlPublished(new TextDecoder("utf-8", { fatal: false }).decode(got.bytes), c.title) : null),
+        title: scopedCopy?.title ?? (foundTitle || null), coverage: null,
+        published,
       },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
     if (token.abandoned) return false;
     collected += 1;
-    pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "collected" } });
+    pushRow({ url: c.url, title: doc.meta.title ?? c.title, published, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "collected" } });
 
     // ⑧ 의미검색 — 이 문서를 찾은 쟁점뿐 아니라 모든 쟁점에 대해 순위를 매긴다(다른 쟁점 근거도 놓치지 않게)
     let ranked;
@@ -380,7 +414,7 @@ async function runInner(
     const byId = new Map(paragraphs.map((p) => [p.paraId, p.text]));
     let title = doc.meta.title;
     let publisher = doc.meta.publisher;
-    let published = doc.meta.published;
+    let coverage = doc.meta.coverage;
     let selectionFailure = "문단 선별 실패";
     const annotationBatches: { cards: EvidenceCard[]; start: number; issues: readonly IssueQuery[] }[] = [];
     const annotate = async ({ cards, start, issues: batchIssues }: (typeof annotationBatches)[number]) => {
@@ -417,12 +451,18 @@ async function runInner(
       if (token.abandoned) return;
       const shownText = shown.map((id) => byId.get(id) ?? "").join("\n");
       const verified = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: doc.meta.title ?? c.title });
-      const meta = scopedCopy
-        ? { ...verified, title: doc.meta.title, publisher: doc.meta.publisher, published: doc.meta.published }
-        : { ...verified, published: verified.published ?? doc.meta.published };
+      if (!confirmedPublication) {
+        const textPublication = labelledPublication(shownText);
+        if (textPublication) published = preferStated(textPublication, coverPublication);
+      }
+      const meta = {
+        ...verified,
+        ...(scopedCopy ? { title: doc.meta.title, publisher: doc.meta.publisher } : {}),
+        published: confirmedPublication ?? published,
+      };
       title = meta.title ?? title;
       publisher = meta.publisher ?? publisher;
-      published = meta.published ?? published;
+      coverage = meta.coverage ?? coverage;
       const { cards, rejected } = buildCards({ ...doc, meta }, shown, judgement, batchIssues.map((i) => i.issueId), {
         period: input.period,
         regionEn: plan.regionEn,
@@ -493,10 +533,11 @@ async function runInner(
     if (token.abandoned) return false;
     if (viewed.size === 0) return fail("select", selectionFailure);
     const pct = Math.round((viewed.size * 100) / paragraphs.length);
-    pushRow({ url: c.url, title: title ?? c.title, publisher, published, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
+    published = confirmedPublication ?? published;
+    pushRow({ url: c.url, title: title ?? c.title, publisher, published, coverage, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
     // 근거가 나온 문서만 창고에 쌓는다 (확인된 발행 정보로)
     if (opts.archiveDocument && docCards > 0 && docVectors) {
-      opts.archiveDocument({ ...doc, meta: { ...doc.meta, title, publisher, published } }, docVectors, ranked, plan.countryEn);
+      opts.archiveDocument({ ...doc, meta: { ...doc.meta, title, publisher, published, coverage } }, docVectors, ranked, plan.countryEn);
     }
     return true;
   }

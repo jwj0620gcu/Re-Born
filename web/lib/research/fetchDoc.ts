@@ -25,7 +25,7 @@ const MAX_REDIRECTS = 5;
 const COI_CRAWLER = "ReBorn-COI/1.0";
 
 export type FetchResult =
-  | { ok: true; url: string; finalUrl: string; kind: DocKind; bytes: Uint8Array; sha256: string; accessedAt: string; collectionMethod?: CollectionMethod; publicCopy?: boolean; scopedCopy?: ScopedOfficialCopy }
+  | { ok: true; url: string; finalUrl: string; kind: DocKind; bytes: Uint8Array; sha256: string; accessedAt: string; collectionMethod?: CollectionMethod; publicCopy?: boolean; cataloguePublished?: string; scopedCopy?: ScopedOfficialCopy }
   | { ok: false; url: string; reason: string };
 
 /** IPv4/IPv6 주소가 공인 주소인지 */

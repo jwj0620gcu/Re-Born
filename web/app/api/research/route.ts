@@ -7,7 +7,7 @@
  */
 import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
 import { accessOf, requireAccess } from "@/lib/access/server";
-import { archiveDocument, corpusCandidates, corpusConfig } from "@/lib/research/corpus";
+import { archiveDocument, corpusCandidates, corpusConfig, corpusPublication } from "@/lib/research/corpus";
 import { llmConfigFromEnv } from "@/lib/research/openai";
 import { DEFAULT_OPTIONS, runResearch } from "@/lib/research/pipeline";
 import { MAX_BODY_BYTES, hasPiiInInput, parseResearchRequest } from "@/lib/research/researchApi";
@@ -99,6 +99,7 @@ export async function POST(request: Request): Promise<Response> {
       await runResearch({ ...cfg, signal, onUsage: meter.record }, input, send, {
         ...DEFAULT_OPTIONS, deadline, preserveOriginal,
         corpusCandidates: corpus?.search ? (vectors, country, targetYears) => corpusCandidates(vectors, country, corpus, undefined, targetYears) : undefined,
+        publicationForOriginal: corpus ? (sha256, docSignal) => corpusPublication(corpus, sha256, docSignal) : undefined,
         archiveDocument: corpus
           ? (doc, vectors, ranked, country) => { archives.push(archiveDocument(doc, vectors, ranked, country, corpus).catch(() => 0)); }
           : undefined,

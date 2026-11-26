@@ -35,6 +35,7 @@ export interface Candidate {
   /** 웹 검색 출처 또는 검증된 공식 문서 목록의 URL인가 */
   verified: boolean;
   priority: number;
+  storedPublication?: { sha256: string; published: string };
   irbOriginal?: IrbOriginal;
   namedGuideline?: boolean;
 }

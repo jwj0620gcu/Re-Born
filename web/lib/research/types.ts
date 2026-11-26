@@ -139,6 +139,7 @@ export interface DocRow {
   title: string;
   publisher?: string | null;
   published?: string | null;
+  coverage?: string | null;
   issueIds: string[];
   seriesId: string | null;
   docId: string | null;

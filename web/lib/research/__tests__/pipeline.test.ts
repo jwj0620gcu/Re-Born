@@ -5,7 +5,7 @@ import { extractParagraphs } from "../extract";
 import * as extractModule from "../extract";
 import { sha256 } from "../fetchDoc";
 import type { LlmConfig } from "../openai";
-import { DEFAULT_OPTIONS, runResearch, type PipelineDeps } from "../pipeline";
+import { DEFAULT_OPTIONS, preferStated, runResearch, type PipelineDeps } from "../pipeline";
 import type { ResearchPlan } from "../plan";
 import { repairAnnotations, type RawJudgement } from "../select";
 import type { ResearchEvent, ResearchInput } from "../types";
@@ -162,6 +162,38 @@ describe("파이프라인 통합 (모의 LLM·웹, 실제 PDF 추출)", () => {
     const rows = events.filter((e) => e.type === "doc" && e.row.url.includes("sampleland"));
     const last = rows[rows.length - 1];
     expect(last.type === "doc" && last.row.level.kind).toBe("read");
+  });
+
+  it("저장된 발행일을 표시해도 같은 원문과 쟁점의 근거 카드가 나온다", async () => {
+    const candidate = {
+      url: "https://reports.example/sampleland-2019.pdf", title: "Sample Country Report 2019",
+      query: "q", issueIds: ["1"], seriesId: null, targetCovers: null, verified: true, priority: 0,
+    };
+    const run = async (storedPublication?: { sha256: string; published: string }) => runResearch(cfg, input, () => undefined, {
+      ...DEFAULT_OPTIONS, maxDocs: 1, now: NOW, deadline: Date.now() + 90_000,
+      corpusCandidates: async () => [{ ...candidate, storedPublication }],
+    }, makeDeps([]));
+    const unknown = await run();
+    const dated = await run({ sha256: sha256(PDF), published: "2020-04-01" });
+    expect(dated.map((card) => [card.id, card.pct])).toEqual(unknown.map((card) => [card.id, card.pct]));
+    expect(dated).toHaveLength(2);
+    expect(dated.every((card) => card.meta.published === "2020-04-01")).toBe(true);
+    expect(unknown.every((card) => card.meta.published === null)).toBe(true);
+  });
+
+  it("웹 원문의 해시로 날짜를 찾고, 조회가 느릴 때도 근거 카드를 반환한다", async () => {
+    const run = async (publicationForOriginal: (sha256: string, signal: AbortSignal) => Promise<string | null>) =>
+      runResearch(cfg, input, () => undefined, {
+        ...DEFAULT_OPTIONS, maxDocs: 1, now: NOW, deadline: Date.now() + 90_000, publicationForOriginal,
+      }, makeDeps([]));
+    const lookup = vi.fn(async () => "2020-04-01");
+    const dated = await run(lookup);
+    const slow = await run(() => new Promise(() => undefined));
+    expect(lookup).toHaveBeenCalledWith(sha256(PDF), expect.any(AbortSignal));
+    expect(dated).toHaveLength(2);
+    expect(dated.map((card) => [card.id, card.pct])).toEqual(slow.map((card) => [card.id, card.pct]));
+    expect(dated.every((card) => card.meta.published === "2020-04-01")).toBe(true);
+    expect(slow.every((card) => card.meta.published === null)).toBe(true);
   });
 
   it("후보가 없으면 빈 결과로 끝내고 오류 이벤트를 낸다", async () => {
@@ -350,4 +382,17 @@ it("긴 PDF의 검증된 발췌를 번역보다 먼저 전송하고 번역 실�
   });
   expect(cards).toHaveLength(2);
   expect(cards.every(card => card.original.length > 0 && card.translation.length === 0)).toBe(true);
+});
+
+describe("발행일 고르기", () => {
+  it("본문과 머리의 연도가 같으면 머리의 ISO 날짜를 쓴다", () => {
+    expect(preferStated("Monday, 25 Feb 2019 05:15", "2019-02-25")).toBe("2019-02-25");
+    expect(preferStated(null, "2019-02-25")).toBe("2019-02-25");
+    expect(preferStated("14 June 2017", null)).toBe("14 June 2017");
+  });
+
+  it("연도가 다르거나 머리 값이 ISO가 아니면 본문에 적힌 값을 따른다", () => {
+    expect(preferStated("March 2025", "2019-02-25")).toBe("March 2025");
+    expect(preferStated("20 December 2021", "April 2021")).toBe("20 December 2021");
+  });
 });

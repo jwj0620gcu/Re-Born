@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, checkExhibitNumbering, numberExhibits } from "@/components/research/evidencePackage";
+import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, checkExhibitNumbering, defaultPackageName, numberExhibits, packageFilename } from "@/components/research/evidencePackage";
 import { buildSubmissionCitationReview, buildSubmissionDraft } from "@/components/research/submissionDraft";
 import { checkSubmissionMetadata, withSubmissionCorrection } from "../submissionMetadata";
 import type { EvidenceCard } from "../types";
@@ -122,11 +122,18 @@ describe("갑호증 ZIP", () => {
       files.set(name, new Uint8Array(bytes, dataOffset, size));
       offset = dataOffset + size;
     }
-    expect([...files.keys()]).toEqual(["00_갑호증_목록.txt", "갑 제1호증_Report_원문.pdf", "갑 제1호증_Report_발췌·번역.txt"]);
-    expect(files.get("갑 제1호증_Report_원문.pdf")).toEqual(original);
-    const excerpts = decode.decode(files.get("갑 제1호증_Report_발췌·번역.txt"));
-    for (const text of ["1. 쟁점", "2. 별도 쟁점", "Original paragraph.", "원문 문단."]) expect(excerpts).toContain(text);
-    expect(decode.decode(files.get("00_갑호증_목록.txt"))).toContain(digest);
+    // 제출 파일은 원문(의1)과 발췌번역문(의2) 한 쌍이고, 나머지는 보관용 폴더에 둔다
+    expect([...files.keys()]).toEqual(["갑 제1호증의1_Report.pdf", "갑 제1호증의2_위 발췌번역문.docx",
+      "보관용(제출 제외)/00_원본·해시_목록.txt", "보관용(제출 제외)/갑 제1호증_검토메모.txt"]);
+    expect(files.get("갑 제1호증의1_Report.pdf")).toEqual(original);
+    const translation = decode.decode(files.get("갑 제1호증의2_위 발췌번역문.docx"));
+    for (const text of ["Report", "Agency", "https://a.org/r.pdf", "7쪽", "Original paragraph.", "원문 문단."]) expect(translation).toContain(text);
+    // 두 쟁점에 채택한 같은 문단은 한 번만 싣고, 검토용 정보는 싣지 않는다
+    expect(translation.match(/Original paragraph\./g)).toHaveLength(1);
+    for (const text of ["쟁점", "타당성", "한계", digest]) expect(translation).not.toContain(text);
+    const notes = decode.decode(files.get("보관용(제출 제외)/갑 제1호증_검토메모.txt"));
+    for (const text of ["1. 쟁점", "2. 별도 쟁점", "Original paragraph.", "원문 문단."]) expect(notes).toContain(text);
+    expect(decode.decode(files.get("보관용(제출 제외)/00_원본·해시_목록.txt"))).toContain(digest);
   });
 
   it("서면 초벌도 같은 원본에 ZIP과 같은 호증 번호를 사용한다", async () => {
@@ -190,14 +197,18 @@ describe("증거설명서 초안", () => {
     const result = buildEvidenceStatement(inputs, edits, new Date("2026-11-20T09:00:00"));
     expect(result.status).toBe("download");
     if (result.status !== "download") return;
-    expect(result.filename).toBe("COI_증거설명서_초안_20261120.html");
-    const html = await result.blob.text();
-    expect(html.match(/<th scope="row">/g)).toHaveLength(2);
-    for (const value of ["A &amp; B &lt;Report&gt;", "&lt;공개 자료&gt; &amp; 검토값\n두 번째 줄 (7쪽)", "<td>2019.</td><td>Agency</td>", "작성일자", "입증취지"]) {
-      expect(html).toContain(value);
+    // 변호사가 고쳐 쓸 수 있도록 표가 들어간 Word 문서로 낸다
+    expect(result.filename).toBe("COI_증거설명서_초안_20261120.docx");
+    expect(result.blob.type).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    const docx = await result.blob.text();
+    expect(docx.match(/<w:tr>/g)).toHaveLength(3); // 머리글 + 호증 두 건
+    expect(docx.match(/<w:tblHeader\/>/g)).toHaveLength(1);
+    for (const value of ["증 거 설 명 서", "갑 제1호증의 1, 2", "갑 제2호증의 1, 2", "A &amp; B &lt;Report&gt;", "2019.", "Agency", "작성일자", "입증취지",
+      "- &lt;공개 자료&gt; &amp; 검토값</w:t><w:br/><w:t xml:space=\"preserve\">두 번째 줄 (7쪽)"]) {
+      expect(docx).toContain(value);
     }
-    // 검토용 메모는 법원 제출 서식에 싣지 않는다
-    for (const value of ["판정 부분", "불리·한정 근거", "전국 일반화 어려움"]) expect(html).not.toContain(value);
+    // 검토용 메모와 조사용 쟁점 문장은 법원 제출 서식에 싣지 않는다
+    for (const value of ["판정 부분", "불리·한정 근거", "전국 일반화 어려움", "과거 쟁점", "귀국 위험"]) expect(docx).not.toContain(value);
   });
 
   it("채택을 취소한 뒤 세 산출물에서 남은 원문 번호가 같고 취소한 입증취지는 빠진다", async () => {
@@ -255,6 +266,13 @@ describe("준비서면 Word 출력과 호증 번호", () => {
       expect(await file.text()).toContain("갑 제7호증의 2");
       expect(await file.text()).toContain("갑 제8호증");
     }
+    // 가지번호를 직접 지정한 호증은 그 번호를 그대로 쓰고, 자동 번호만 의1·의2로 나눈다
+    expect(await statement.blob.text()).not.toContain("갑 제7호증의 2의 1, 2");
+    expect(await statement.blob.text()).toContain("갑 제8호증의 1, 2");
+    expect(await zip.blob.text()).not.toContain(".html");
+    for (const name of ["갑 제7호증의 2_Report.pdf", "갑 제7호증의 2_위 발췌번역문.docx", "갑 제8호증의1_Report.pdf", "갑 제8호증의2_위 발췌번역문.docx"]) {
+      expect(await zip.blob.text()).toContain(name);
+    }
   });
 
   it("쪽번호가 없는 웹 문서에는 호증 번호만 쓰고 문단 ID는 검토 화면에 남긴다", async () => {
@@ -287,13 +305,14 @@ describe("제출 서류 ZIP의 PDF 사본", () => {
   const item = { card: page, issueLabel: "1. 쟁점" };
   const text = async (blob: Blob) => new TextDecoder().decode(await blob.arrayBuffer());
 
-  it("웹페이지 원문 옆에 PDF 사본을 넣고 목록에 확인 결과를 적는다", async () => {
+  it("웹페이지는 PDF 사본을 원문 파일로 넣고 HTML 원본은 보관용 폴더에 둔다", async () => {
     const out = await buildExhibitZip([item], { [digest]: new Blob([bytes]) }, new Date("2026-11-18T09:00:00"), undefined,
       { pdfCopies: { [digest]: { bytes: new TextEncoder().encode("%PDF-copy"), pages: 3, missing: 0 } } });
     expect(out.status).toBe("download");
     if (out.status !== "download") return;
     const zip = await text(out.blob);
-    for (const s of ["갑 제1호증_Report_원문.html", "갑 제1호증_Report_원문_PDF사본.pdf", "%PDF-copy", "인용 문단이 모두 사본에 있음", digest]) expect(zip).toContain(s);
+    for (const s of ["갑 제1호증의1_Report.pdf", "보관용(제출 제외)/갑 제1호증_Report_원본.html", "%PDF-copy", "인용 문단이 모두 사본에 있음", digest]) expect(zip).toContain(s);
+    expect(zip).not.toContain("갑 제1호증의1_Report.html");
   });
 
   it("사본을 만들지 못했거나 문단이 빠졌으면 목록에 그대로 적는다", async () => {
@@ -302,7 +321,25 @@ describe("제출 서류 ZIP의 PDF 사본", () => {
       { pdfCopies: { [digest]: { bytes: new Uint8Array(1), pages: 1, missing: 2 } } });
     if (failed.status !== "download" || partial.status !== "download") throw new Error("ZIP 실패");
     expect(await text(failed.blob)).toContain("PDF 사본: 만들지 못함");
-    expect(await text(failed.blob)).not.toContain("_PDF사본.pdf");
+    expect(await text(failed.blob)).toContain("갑 제1호증의1_Report.html");
+    expect(await text(failed.blob)).not.toContain("갑 제1호증의1_Report.pdf");
     expect(await text(partial.blob)).toContain("인용 문단 2개를 사본에서 찾지 못함");
+  });
+});
+
+describe("제출 서류 파일 이름", () => {
+  it("국가와 내보낸 시각을 넣어 같은 날 두 번 받아도 이름이 다르다", () => {
+    const first = defaultPackageName("이란", new Date(2026, 10, 26, 15, 7, 4));
+    expect(first).toBe("COI_제출서류_이란_20261126_150704");
+    expect(defaultPackageName("이란", new Date(2026, 10, 26, 15, 9, 30))).not.toBe(first);
+    expect(defaultPackageName("이란 · 이라크", new Date(2026, 10, 26, 15, 7, 4))).toBe("COI_제출서류_이란-이라크_20261126_150704");
+    expect(defaultPackageName(null, new Date(2026, 10, 26, 15, 7, 4))).toBe("COI_제출서류_20261126_150704");
+  });
+
+  it("고친 이름은 쓸 수 없는 문자를 바꾸고 .zip을 한 번만 붙인다", () => {
+    expect(packageFilename("  1차 제출.zip ", "기본")).toBe("1차 제출.zip");
+    expect(packageFilename("a/b:c", "기본")).toBe("a_b_c.zip");
+    expect(packageFilename("   ", "기본")).toBe("기본.zip");
+    expect(packageFilename("..", "기본")).toBe("기본.zip");
   });
 });

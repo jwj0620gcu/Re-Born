@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import StepShell from "./StepShell";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import StepShell, { StepNavContext } from "./StepShell";
 import ResearchOrb from "@/components/research/ResearchOrb";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
 import { DEFAULT_EXHIBIT_NUMBERING, type ExhibitNumbering } from "@/components/research/evidencePackage";
-import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPanel";
 import SubmissionPackage from "@/components/research/SubmissionPackage";
-import { checkSubmissionMetadata, withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
+import { withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import { useResearch } from "@/components/research/useResearch";
 import ResearchMeter from "@/components/research/ResearchMeter";
 import { useWaitingMessage } from "@/components/research/useWaitingMessage";
@@ -17,12 +16,19 @@ import { countryFlagCode } from "@/lib/countryFlags";
 import "flag-icons/css/flag-icons.min.css";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { MAX_ISSUES } from "@/lib/research/researchApi";
-import type { DocRow, EvidenceCard, ResearchInput } from "@/lib/research/types";
+import type { DocRow, ResearchInput } from "@/lib/research/types";
 import { planReuse, type ResearchResult } from "@/lib/research/reuse";
 import { createCase, downloadOriginal, saveReview, saveRun, uploadOriginal, type StoredRun } from "@/lib/caseStore/store";
 import { useCaseOrg } from "@/lib/caseStore/useCaseOrg";
 
-type PendingAction = "restart" | "back";
+type PendingAction = "restart" | "back" | "home";
+
+const LEAVE_TEXT: Record<PendingAction, { warn: string; go: string }> = {
+  restart: { warn: "새로 조사하면 현재 채택한 근거가 초기화됩니다.", go: "새로 조사" },
+  // 쟁점 확정으로 돌아가도 끝난 결과는 남으므로(다시 시작하면 그대로 보여 준다) 진행 중일 때만 묻는다
+  back: { warn: "쟁점 확정으로 돌아가면 진행 중인 조사가 중지됩니다.", go: "쟁점 확정으로 이동" },
+  home: { warn: "처음으로 돌아가면 현재 조사가 종료됩니다.", go: "처음으로 이동" },
+};
 type ReviewSource = { docId: string; title: string; issueId: string };
 
 type SaveState = "idle" | "saving" | "saved" | "failed";
@@ -82,6 +88,9 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     return new Set(resume?.cards.filter(card => ids.has(card.id)).map(evidenceIdentity));
   });
   const [pending, setPending] = useState<PendingAction | null>(null);
+  // 첫 화면으로: 다시 연 결과는 목록으로 돌아가고, 새 조사는 업로드 단계로 간다(입력해 둔 내용은 남는다)
+  const nav = useContext(StepNavContext);
+  const goHome = resume ? onBack : nav ? () => nav.go("upload") : null;
   const [numberingInput, setNumbering] = useState(resume?.review.numbering ?? reused?.previous.numbering ?? DEFAULT_EXHIBIT_NUMBERING);
   const [corrections, setCorrections] = useState<Record<string, SubmissionCorrection>>(resume?.review.corrections ?? reused?.previous.corrections ?? {});
   // ── 저장: 기관 구성원으로 들어온 경우에만. 조사가 끝나면 새 실행으로 저장하고, 채택·보완값이 바뀌면 덮어쓴다 ──
@@ -98,6 +107,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const progressRef = useRef<HTMLElement>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
   const exportDialog = useRef<HTMLDialogElement>(null);
+  /** 내보내기 창을 연 시각 — 열 때마다 창 안의 상태(완료 화면·파일 이름)를 새로 시작한다 */
+  const [exportOpenedAt, setExportOpenedAt] = useState<Date | null>(null);
 
   useEffect(() => {
     if (!input || state.status !== "idle") return;
@@ -120,8 +131,6 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   // 제출 서류(갑호증·증거설명서)에는 변호사가 원문에서 확인해 채운 값을 반영한다
   const submissionCards = adoptedCards.map(card => withSubmissionCorrection(card, corrections[card.sha256]));
   const submissionItems = submissionCards.map(card => ({ card, issueLabel: `${card.issueId}. ${exportIssues[Number(card.issueId) - 1] ?? ""}` }));
-  const hasCorrections = adoptedCards.some(card => corrections[card.sha256]);
-  const metadataReady = checkSubmissionMetadata(submissionCards).status === "ready";
   const originals = useMemo(() => ({ ...storedOriginals, ...state.originals }), [storedOriginals, state.originals]);
   /** 채택·보완값·호증 번호의 현재 모습 — 마지막으로 저장한 것과 같으면 다시 저장하지 않는다 */
   const reviewSignature = useMemo(
@@ -249,13 +258,17 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     void start();
   }
 
+  function leave(action: PendingAction) {
+    if (action === "restart") restart();
+    else if (action === "home") goHome?.();
+    else onBack();
+  }
+
   function askToLeave(action: PendingAction) {
-    // 끝난 조사는 돌아가도 결과·채택이 남는다 (다시 시작하면 그대로 보여 준다) — 진행 중일 때만 묻는다
-    if (action === "back") {
-      if (running) setPending("back");
-      else onBack();
-    } else if (adoptedCards.length) setPending("restart");
-    else restart();
+    // 쟁점 확정으로 돌아가면 결과·채택이 남는다(다시 시작하면 그대로 보여 준다) — 그때는 진행 중일 때만 묻는다
+    const keepsResult = action === "back" && !resume;
+    if (keepsResult ? running : adoptedCards.length || (action !== "restart" && running)) setPending(action);
+    else leave(action);
   }
 
   function toggle(id: string) {
@@ -283,17 +296,6 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     });
   }
 
-  function correctMetadata(card: EvidenceCard, correction: SubmissionCorrection): boolean {
-    if (checkSubmissionMetadata([withSubmissionCorrection(card, correction)]).status !== "ready") return false;
-    setCorrections(current => ({ ...current, [card.sha256]: { ...current[card.sha256], ...correction } }));
-    return true;
-  }
-
-  function resetCorrections() {
-    const hashes = new Set(adoptedCards.map(card => card.sha256));
-    setCorrections(current => Object.fromEntries(Object.entries(current).filter(([hash]) => !hashes.has(hash))));
-  }
-
   if (!input) {
     return (
       <StepShell current="confirm" title="조사를 시작할 수 없습니다" maxWidth={720} onBack={onBack}>
@@ -305,7 +307,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   }
 
   return (
-    <StepShell current="confirm" hideProgress title={null} maxWidth={1260}>
+    <StepShell current="confirm" hideProgress title={null} maxWidth={1260} onLogo={goHome ? () => askToLeave(resume ? "back" : "home") : undefined}>
       {/*
         넓은 화면은 2열 × 3줄 격자: 1줄 = [제목] [COI 검토·쟁점 탭·보기 도구], 2줄 = 알림(양쪽), 3줄 = [조사 현황] [근거 카드].
         같은 줄에 두어 오른쪽 근거 카드가 왼쪽 조사 현황 카드와 같은 높이에서 시작한다. 1줄 오른쪽은 로고 높이까지 끌어올린다.
@@ -342,10 +344,10 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
         )}
         {pending && (
           <section aria-label="조사 종료 확인" className="mt-4 rounded-xl border border-primary-lighter bg-primary-lightest px-4 py-3 text-sm leading-relaxed text-primary-deep">
-            <p className="break-keep">{pending === "restart" ? "새로 조사하면 현재 채택한 근거가 초기화됩니다." : "쟁점 확정으로 돌아가면 진행 중인 조사가 중지됩니다."}{pending === "restart" && adoptedCards.length > 0 ? " 채택한 근거는 먼저 내보낼 수 있습니다." : ""}</p>
+            <p className="break-keep">{resume && pending === "back" ? LEAVE_TEXT.home.warn : LEAVE_TEXT[pending].warn}{adoptedCards.length > 0 && (pending !== "back" || resume) ? " 채택한 근거는 먼저 내보낼 수 있습니다." : ""}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" onClick={() => setPending(null)} className="rounded-md border border-gray-300 bg-white px-3 py-1.5 font-bold text-gray-800">계속 검토</button>
-              <button type="button" onClick={pending === "restart" ? restart : onBack} className="rounded-md bg-gray-900 px-3 py-1.5 font-bold text-white">{pending === "restart" ? "새로 조사" : "쟁점 확정으로 이동"}</button>
+              <button type="button" onClick={() => leave(pending)} className="rounded-md bg-gray-900 px-3 py-1.5 font-bold text-white">{resume && pending === "back" ? LEAVE_TEXT.home.go : LEAVE_TEXT[pending].go}</button>
             </div>
           </section>
         )}
@@ -411,7 +413,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={cards} issues={reviewedIssues}
               running={running} source={source} adopted={adoptedIds} adoptedCount={adoptedCards.length}
               onClearSource={() => setSource(null)} onToggle={toggle} onAdoptMany={adoptMany}
-              onExport={() => {exportDialog.current?.showModal(); }}
+              onExport={() => { setExportOpenedAt(new Date()); exportDialog.current?.showModal(); }}
               bodyRef={reviewRef}
               layout={{
                 // 넓은 화면: 섹션 상자를 없애(contents) 윗부분·아랫부분을 바깥 격자에 직접 놓는다
@@ -435,17 +437,12 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
             {adoptedCards.length === 0 ? (
               <p className="break-keep text-sm leading-relaxed text-gray-600">근거 카드에서 <strong className="text-gray-900">근거 채택</strong>을 누르면 여기에서 제출 서류를 만들 수 있어요.</p>
-            ) : (
-                <SubmissionPackage items={submissionItems} originals={originals} running={running} metadataReady={metadataReady}
-                numberingInput={numberingInput} onNumbering={setNumbering}>
-                {/* 빠진 정보가 있거나 직접 채운 값이 있을 때만 보인다 */}
-                {(!metadataReady || hasCorrections) && (
-                  <ol>
-                    <SubmissionMetadataPanel cards={submissionCards} hasCorrections={hasCorrections} blocked={running}
-                      onCorrect={correctMetadata} onReset={resetCorrections} />
-                  </ol>
-                )}
-              </SubmissionPackage>
+            ) : exportOpenedAt && (
+              <SubmissionPackage key={exportOpenedAt.getTime()} items={submissionItems} originals={originals} running={running}
+                numberingInput={numberingInput} onNumbering={setNumbering}
+                country={input.country} openedAt={exportOpenedAt} onClose={() => exportDialog.current?.close()}
+                // 내려받기를 마친 뒤라 묻지 않고 바로 첫 화면으로 간다
+                onHome={goHome ? () => { exportDialog.current?.close(); goHome(); } : undefined} />
             )}
           </div>
         </div>

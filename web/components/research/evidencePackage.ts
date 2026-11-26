@@ -1,4 +1,5 @@
 import { courtDate } from "@/lib/research/courtDate";
+import { createWordDocument, type WordBlock, type WordParagraph } from "@/lib/wordDocument";
 import { createZip, type ZipEntry } from "@/lib/zip";
 import type { EvidenceCard } from "@/lib/research/types";
 import { JUDGMENT_LABEL, locationText, type Judgment } from "./EvidenceCard";
@@ -9,6 +10,18 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 export function ymd(d: Date) {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+}
+
+/** 제출 서류 ZIP의 기본 이름(확장자 제외): 국가와 내보낸 시각으로 구분한다. 개인 식별 정보는 넣지 않는다 */
+export function defaultPackageName(country: string | null, when: Date) {
+  const place = safe((country ?? "").replace(/\s*·\s*/g, "-")).replace(/\s+/g, "");
+  return ["COI_제출서류", place, ymd(when), `${pad(when.getHours())}${pad(when.getMinutes())}${pad(when.getSeconds())}`].filter(Boolean).join("_");
+}
+
+/** 사용자가 고친 이름을 내려받을 파일 이름으로: 쓸 수 없는 문자를 바꾸고 .zip을 붙인다. 비어 있으면 기본 이름 */
+export function packageFilename(input: string, fallback: string) {
+  const name = safe(input.replace(/[\u0000-\u001f]/g, "").trim().replace(/\.zip$/i, "")).replace(/^\.+/, "").trim();
+  return `${name || fallback}.zip`;
 }
 
 export interface PackageItem {
@@ -139,6 +152,46 @@ export function numberExhibits(items: readonly PackageItem[], numbering = DEFAUL
   }).sort((a, b) => a.mainNumber - b.mainNumber || a.subNumber - b.subNumber);
 }
 
+/** 제출하지 않는 파일(웹페이지 원본·해시 목록·검토 메모)을 모아 두는 폴더 */
+const ARCHIVE = "보관용(제출 제외)/";
+
+/** 서면 인용용 쪽 표기 — 쪽이 없는 웹 문서는 빈 문자열 */
+function citedPages(card: PackageItem["card"]): string {
+  const pages = card.original.flatMap(o => (o.page ? [o.page, o.pageEnd ?? o.page] : []));
+  if (!pages.length) return "";
+  const lo = Math.min(...pages), hi = Math.max(...pages);
+  return lo === hi ? `${lo}쪽` : `${lo}~${hi}쪽`;
+}
+
+/**
+ * 위 발췌번역문(Word): 문서 제목·발행 정보·주소 → 발췌마다 쪽 표시·원문·번역.
+ * 검토용 정보(타당성 %, 한계, 판정, 해시)는 싣지 않는다. 여러 쟁점에 채택한 같은 문단은 한 번만 싣는다.
+ */
+function excerptTranslation(exhibit: Exhibit, when: Date): Blob {
+  const { meta, finalUrl } = exhibit.items[0].card;
+  const seen = new Set<string>();
+  const cards = exhibit.items.map(item => item.card)
+    .filter(card => {
+      const key = card.paraIds.join(",");
+      return seen.has(key) ? false : Boolean(seen.add(key));
+    })
+    .sort((a, b) => (a.original[0]?.page ?? 0) - (b.original[0]?.page ?? 0) || (a.paraIds[0] ?? 0) - (b.paraIds[0] ?? 0));
+  const source = [meta.publisher?.trim(), meta.published?.trim() && courtDate(meta.published)].filter(Boolean).join(", ");
+  const paragraphs: WordParagraph[] = [
+    { text: exhibit.title, style: "heading" },
+    ...(source ? [{ text: source }] : []),
+    { text: finalUrl },
+    { text: "발췌번역문", style: "heading" },
+  ];
+  cards.forEach((card, index) => {
+    paragraphs.push({ text: citedPages(card) || `발췌 ${index + 1}`, style: "heading" });
+    card.original.forEach((original, k) => {
+      paragraphs.push({ text: original.text, style: "evidence" }, { text: card.translation[k]?.trim() || "[번역 확인 필요]" });
+    });
+  });
+  return createWordDocument(paragraphs, when);
+}
+
 export type PdfCopy = { bytes: Uint8Array; pages: number; missing: number };
 export type PdfCopies = Readonly<Record<string, PdfCopy | null>>;
 export type ExhibitProblem = { exhibit: Exhibit; reason: "missing" | "mismatch" };
@@ -152,7 +205,7 @@ export async function buildExhibitZip(
     /** 같은 ZIP에 함께 넣을 파일(예: 증거설명서 초안) */
     extra?: readonly ZipEntry[];
     filename?: string;
-    /** 웹페이지 원문의 PDF 사본 (원본 SHA-256별). null이면 만들지 못한 것 — HTML 원본만 넣고 목록에 적는다 */
+    /** 웹페이지 원문의 PDF 사본 (원본 SHA-256별). 있으면 사본을 원문 파일로 넣고 HTML 원본은 보관용 폴더에 둔다. null이면 만들지 못한 것 — HTML 원본을 원문 파일로 넣는다 */
     pdfCopies?: PdfCopies;
   } = {},
 ) {
@@ -163,6 +216,7 @@ export async function buildExhibitZip(
     .filter(exhibit => !originals[exhibit.digest])
     .map(exhibit => ({ exhibit, reason: "missing" }));
   const entries: ZipEntry[] = [];
+  const kept: ZipEntry[] = [];
   const manifest: string[] = [];
   for (const exhibit of exhibits) {
     const { digest, label, title, kind } = exhibit;
@@ -175,43 +229,37 @@ export async function buildExhibitZip(
       problems.push({ exhibit, reason: "mismatch" });
       continue;
     }
-    const prefix = `${label}_${safe(title)}`;
-    const sourceFile = `${prefix}_원문.${kind}`;
-    const excerptFile = `${prefix}_발췌·번역.txt`;
-    entries.push({ name: sourceFile, data: new Uint8Array(bytes) });
+    // 제출 파일: 원문은 '의1', 발췌번역문은 '의2'. 가지번호를 직접 지정한 호증은 그 번호를 그대로 쓴다.
+    const [first, second] = exhibit.subNumber ? [label, label] : [`${label}의1`, `${label}의2`];
+    const copy = kind === "html" ? options.pdfCopies?.[digest] : undefined;
+    const sourceFile = `${first}_${safe(title)}.${copy ? "pdf" : kind}`;
+    const translationFile = `${second}_위 발췌번역문.docx`;
+    entries.push({ name: sourceFile, data: copy ? copy.bytes : new Uint8Array(bytes) });
+    entries.push({ name: translationFile, data: new Uint8Array(await excerptTranslation(exhibit, when).arrayBuffer()) });
     const lines = [`${label} | ${title}`, `원문 파일: ${sourceFile}`];
-    if (kind === "html" && options.pdfCopies) {
-      const copy = options.pdfCopies[digest];
-      if (copy) {
-        const copyFile = `${prefix}_원문_PDF사본.pdf`;
-        entries.push({ name: copyFile, data: copy.bytes });
-        lines.push(`PDF 사본: ${copyFile} (${copy.pages}쪽, 원본 HTML을 인쇄한 것 — 해시는 원본 HTML 기준)`,
-          copy.missing ? `PDF 사본 확인 필요: 인용 문단 ${copy.missing}개를 사본에서 찾지 못함 — 원본 HTML과 대조할 것` : "PDF 사본 확인: 인용 문단이 모두 사본에 있음");
-      } else {
-        lines.push("PDF 사본: 만들지 못함 — 원본 HTML만 포함");
-      }
+    if (copy) {
+      const originalFile = `${ARCHIVE}${label}_${safe(title)}_원본.html`;
+      kept.push({ name: originalFile, data: new Uint8Array(bytes) });
+      lines.push(`웹페이지 원본: ${originalFile}`,
+        `PDF 사본: ${copy.pages}쪽, 원본 HTML을 인쇄한 것 — 해시는 원본 HTML 기준`,
+        copy.missing ? `PDF 사본 확인 필요: 인용 문단 ${copy.missing}개를 사본에서 찾지 못함 — 원본 HTML과 대조할 것` : "PDF 사본 확인: 인용 문단이 모두 사본에 있음");
+    } else if (kind === "html" && options.pdfCopies) {
+      lines.push("PDF 사본: 만들지 못함 — 원본 HTML을 원문 파일로 넣음");
     }
-    entries.push({ name: excerptFile, data: "\uFEFF" + [label, ...exhibit.items.map((item, index) => block(item, index + 1))].join("\n\n") });
-    manifest.push([...lines, `발췌·번역: ${excerptFile}`, `SHA-256: ${digest}`].join("\n"));
+    const notesFile = `${ARCHIVE}${label}_검토메모.txt`;
+    kept.push({ name: notesFile, data: "﻿" + [label, ...exhibit.items.map((item, index) => block(item, index + 1))].join("\n\n") });
+    manifest.push([...lines, `발췌번역문: ${translationFile} (번역은 기계 초벌 — 제출 전 확인)`, `검토 메모: ${notesFile}`, `SHA-256: ${digest}`].join("\n"));
   }
   if (problems.length) return { status: "blocked" as const, problems };
-  entries.unshift({ name: "00_갑호증_목록.txt", data: "\uFEFF" + manifest.join("\n\n") + "\n" });
+  entries.push({ name: `${ARCHIVE}00_원본·해시_목록.txt`, data: "﻿" + manifest.join("\n\n") + "\n" }, ...kept);
   entries.push(...(options.extra ?? []));
   return { status: "download" as const, blob: createZip(entries, when), filename: options.filename ?? `COI_갑호증_${ymd(when)}.zip` };
-}
-
-/** 서면 인용용 쪽 표기 — 쪽이 없는 웹 문서는 빈 문자열 */
-function citedPages(card: PackageItem["card"]): string {
-  const pages = card.original.flatMap(o => (o.page ? [o.page, o.pageEnd ?? o.page] : []));
-  if (!pages.length) return "";
-  const lo = Math.min(...pages), hi = Math.max(...pages);
-  return lo === hi ? `${lo}쪽` : `${lo}~${hi}쪽`;
 }
 
 export type EvidencePurposeEdits = Readonly<Record<string, string>>;
 
 export function buildEvidenceStatementRows(items: readonly PackageItem[], edits: EvidencePurposeEdits, numbering = DEFAULT_EXHIBIT_NUMBERING) {
-  return numberExhibits(items, numbering).map(({ digest, label, title, items: evidence }) => {
+  return numberExhibits(items, numbering).map(({ digest, label, title, subNumber, items: evidence }) => {
     const issues = new Map<string, { key: string; pages: string; purpose: string; context: string; limits: string }[]>();
     for (const { card, issueLabel, judgment } of evidence) {
       const key = JSON.stringify([digest, card.issueId, card.paraIds]);
@@ -227,15 +275,11 @@ export function buildEvidenceStatementRows(items: readonly PackageItem[], edits:
       issues.set(issueLabel, entries);
     }
     const { meta } = evidence[0].card;
-    return { digest, label, title, publisher: meta.publisher?.trim() || "미상", published: meta.published?.trim() ? courtDate(meta.published) : "미상", issues: [...issues].map(([issueLabel, entries]) => ({ issueLabel, entries })) };
+    return { digest, label, title, /** 원문(의1)과 발췌번역문(의2)으로 나뉘는가 — 가지번호를 직접 지정한 호증은 아니다 */ paired: !subNumber, publisher: meta.publisher?.trim() || "미상", published: meta.published?.trim() ? courtDate(meta.published) : "미상", issues: [...issues].map(([issueLabel, entries]) => ({ issueLabel, entries })) };
   });
 }
 
 export type EvidenceStatementRows = ReturnType<typeof buildEvidenceStatementRows>;
-
-function htmlText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
 
 export function buildEvidenceStatement(
   items: readonly PackageItem[],
@@ -250,61 +294,34 @@ export function buildEvidenceStatement(
     return { status: "incomplete" as const };
   }
   // 법원 제출 서식: 호증번호 · 증거명칭 · 작성일자 · 작성자 · 입증취지. 검토용 메모(판정·한계)는 싣지 않는다.
-  const body = rows.map(row => `<tr><th scope="row">${htmlText(row.label)}</th><td>${htmlText(row.title)}</td><td>${htmlText(row.published)}</td><td>${htmlText(row.publisher)}</td><td>${
-    row.issues.map(issue => `<section><h2>${htmlText(issue.issueLabel)}</h2><ul>${
-      issue.entries.map(entry => `<li>${htmlText(entry.purpose.trim().replace(/[.。]+$/, ""))}${entry.pages ? ` (${entry.pages})` : ""}</li>`).join("")
-    }</ul></section>`).join("")
-  }</td></tr>`).join("\n");
-  const html = `<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>증거설명서</title>
-<style>
-body { margin: 2rem auto; max-width: 62rem; padding: 0 1rem; font: 1rem/1.7 "Batang", "AppleMyungjo", "Noto Serif KR", serif; color: #111; }
-h1 { text-align: center; font-size: 1.7rem; letter-spacing: .5em; margin: 0 0 1.5rem; }
-.case { margin: 0 0 1.25rem; }
-.case div { display: flex; gap: 1em; }
-.case dt { width: 4em; font-weight: 700; }
-.case dd { margin: 0; }
-.note { margin: 1rem 0 0; font-size: .85em; color: #555; }
-table { border-collapse: collapse; width: 100%; }
-th, td { border: 1px solid #999; padding: .65rem; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
-thead th { background: #f3f4f6; text-align: center; white-space: nowrap; }
-tbody th { width: 6.5em; font-weight: 400; }
-tbody td:nth-child(2) { width: 20%; }
-tbody td:nth-child(3), tbody td:nth-child(4) { width: 11%; }
-h2 { font-size: inherit; margin: 0 0 .2em; }
-ul { margin: 0 0 .6em; padding-inline-start: 1.2em; }
-li { white-space: pre-wrap; }
-li + li { margin-top: .35em; }
-@media print { body { max-width: none; } thead { display: table-header-group; } }
-</style>
-</head>
-<body>
-<h1>증거설명서</h1>
-<dl class="case"><div><dt>사건</dt><dd></dd></div><div><dt>원고</dt><dd></dd></div><div><dt>피고</dt><dd></dd></div></dl>
-<table>
-<thead><tr><th scope="col">호증번호</th><th scope="col">증거명칭</th><th scope="col">작성일자</th><th scope="col">작성자</th><th scope="col">입증취지</th></tr></thead>
-<tbody>
-${body}
-</tbody>
-</table>
-<p class="note">초안입니다. 제출 전에 사건·당사자 표시를 채우고 입증취지를 원문과 대조하여 확인하여 주시기 바랍니다.</p>
-</body>
-</html>
-`;
+  // 변호사가 사건 표시를 채우고 입증취지를 고쳐야 하므로 편집할 수 있는 Word 문서로 낸다.
+  const blocks: WordBlock[] = [
+    { text: "증 거 설 명 서", style: "title" },
+    { text: "사 건\n원 고\n피 고" },
+    { table: {
+      widths: [13, 21, 12, 14, 40],
+      header: ["호증번호", "증거명칭", "작성일자", "작성자", "입증취지"],
+      rows: rows.map(row => [
+        row.paired ? `${row.label}의 1, 2` : row.label,
+        row.title,
+        row.published,
+        row.publisher,
+        // 쟁점 문장은 조사용 질문이라 싣지 않고 입증취지만 적는다
+        row.issues.flatMap(issue => issue.entries).map((entry, _, all) =>
+          `${all.length > 1 ? "- " : ""}${entry.purpose.trim().replace(/[.。]+$/, "")}${entry.pages ? ` (${entry.pages})` : ""}`).join("\n"),
+      ]),
+    } },
+    { text: "초안입니다. 제출 전에 사건·당사자 표시를 채우고 입증취지를 원문과 대조하여 확인하여 주시기 바랍니다.", style: "evidence" },
+  ];
   return {
     status: "download" as const,
-    blob: new Blob([html], { type: "text/html;charset=utf-8" }),
-    filename: `COI_증거설명서_초안_${ymd(when)}.html`,
+    blob: createWordDocument(blocks, when, { left: 20, right: 20, top: 25, bottom: 20 }),
+    filename: `COI_증거설명서_초안_${ymd(when)}.docx`,
   };
 }
 
 /**
- * 제출 서류를 ZIP 하나로: 갑호증 목록 + 호증별 원문·발췌·번역 + 증거설명서 초안.
+ * 제출 서류를 ZIP 하나로: 호증별 원문(의1)·발췌번역문(의2) + 증거설명서 초안 + 보관용 폴더(제출 제외).
  * 원문이 없거나 해시가 다르면(blocked), 입증취지가 비었으면(incomplete) 만들지 않는다.
  */
 export async function buildSubmissionZip(
@@ -318,7 +335,7 @@ export async function buildSubmissionZip(
   const statement = buildEvidenceStatement(items, edits, when, numbering);
   if (statement.status !== "download") return statement;
   return buildExhibitZip(items, originals, when, numbering, {
-    extra: [{ name: "증거설명서_초안.html", data: await statement.blob.text() }],
+    extra: [{ name: "증거설명서_초안.docx", data: new Uint8Array(await statement.blob.arrayBuffer()) }],
     filename: `COI_제출서류_${ymd(when)}.zip`,
     pdfCopies,
   });

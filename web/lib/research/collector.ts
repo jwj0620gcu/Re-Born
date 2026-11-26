@@ -3,6 +3,7 @@ import { detectKind, fetchDocument, readCapped, sha256, stripQuery, urlProblem, 
 import { CHALLENGE } from "./extract";
 import { isBlocked } from "./sources";
 import { ecoiOriginalLink, repositoryPage } from "./repositoryPage";
+import { cataloguePublication } from "./publication";
 import { ecoiRecord, samePublishedAddress } from "./publicMirror";
 import { scopedOfficialCopyFor } from "./officialCopies";
 import { verifiedSource } from "./verifiedSources";
@@ -178,7 +179,8 @@ export function researchCollector(
           const attachment = await requestDocument(page.attachment);
           if (attachment.ok && attachment.kind === "pdf" &&
             (!originalUrl || samePublishedAddress(page.attachment, attachment.finalUrl))) {
-            return { ...attachment, url, publicCopy: true };
+            const published = html ? cataloguePublication(new URL(next.finalUrl), html) : null;
+            return { ...attachment, url, publicCopy: true, ...(published ? { cataloguePublished: published } : {}) };
           }
           if (!page.body) {
             failures.push(attachment.ok ? "첨부 파일이 PDF로 열리지 않았어요" : `첨부 원문: ${attachment.reason}`);

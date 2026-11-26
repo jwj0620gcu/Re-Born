@@ -401,12 +401,15 @@ export function verifyMeta(raw: RawJudgement["meta"], ctx: { shownText: string; 
   const titleSeen = raw.title && lower.includes(raw.title.toLowerCase().slice(0, 40));
   return {
     publisher: seriesPublisher ?? (publisherSeen ? raw.publisher : null),
-    title: (titleSeen ? raw.title : null) ?? (ctx.searchTitle || null),
+    // 모델이 고른 제목이 한 단어뿐이고 더 자세한 제목을 이미 알고 있으면 그쪽을 쓴다 (예: "Iran" → "World Report 2020: Iran")
+    title: (titleSeen && !(oneWord(raw.title) && ctx.searchTitle.length > (raw.title ?? "").length) ? raw.title : null) ?? (ctx.searchTitle || null),
     published: yearsOk(raw.published),
     // 문서에서 확인 못 하면, 연례 보고서는 판 규칙으로 계산한 연도를 쓰되 출처를 밝힌다 (예: FH 2020년판 → 2019년 상황)
     coverage: yearsOk(raw.coverage) ?? seriesCoverage(ctx.url, ctx.searchTitle),
   };
 }
+
+const oneWord = (title: string | null) => Boolean(title) && !/\s/.test(title!.trim());
 
 function seriesCoverage(url: string, title: string): string | null {
   const y = coveredYearFromUrl(url, title);

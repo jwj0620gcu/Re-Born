@@ -475,11 +475,13 @@ export function htmlPublished(html: string, title?: string | null): string | nul
     const tag = head.match(new RegExp(`<meta[^>]+(?:property|name|itemprop)=["']${name}["'][^>]*>`, "i"))?.[0];
     return tag?.match(/content=["']([^"']+)["']/i)?.[1] ?? null;
   };
+  const publishedTime = head.match(/<time\b[^>]*\bitemprop=["']datePublished["'][^>]*>/i)?.[0];
   const candidates = [
     head.match(/"datePublished"\s*:\s*"([^"]+)"/)?.[1] ?? null,
     metaContent("article:published_time"),
     metaContent("citation_publication_date"),
     metaContent("datePublished"),
+    publishedTime?.match(/\bdatetime=["']([^"']+)["']/i)?.[1],
   ];
   for (const raw of candidates) {
     if (!raw) continue;
@@ -494,6 +496,39 @@ export function htmlPublished(html: string, title?: string | null): string | nul
     }
   }
   return null;
+}
+
+const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)";
+const COVER_DATE = new RegExp(`(?<![\\w.])(?:\\d{1,2}(?:st|nd|rd|th|\\.)?\\s+(?:of\\s+)?${MONTH}\\s+(?:19|20)\\d{2}|${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+(?:19|20)\\d{2}|${MONTH}\\s+(?:19|20)\\d{2})(?!\\d)`, "gi");
+
+/**
+ * PDF 표지에 적힌 발행일. 문서에 적힌 표기를 그대로 돌려주고, 하나로 정해지지 않으면 null(미상).
+ *   - 첫 두 쪽의 날짜 가운데 제목에도 적힌 날짜가 하나뿐이면 그 날짜
+ *   - 아니면 첫 두 쪽(표지·판권 쪽)에 날짜가 하나뿐일 때 그 날짜. 게재본은 게재한 곳의 표지가 앞에 붙을 수 있어 이 규칙을 쓰지 않는다
+ * 모델이 본 문단에 발행일이 없을 때만 쓰는 보완값이다(표지는 선별 대상이 아니라 모델이 보지 못한다).
+ */
+export function pdfCoverDate(paragraphs: readonly Pick<Paragraph, "page" | "text">[], title: string | null, publicCopy = false): string | null {
+  const datesOn = (lastPage: number) => {
+    const found = paragraphs.filter(p => p.page !== null && p.page <= lastPage)
+      .flatMap(p => p.text.match(COVER_DATE) ?? []).map(date => date.replace(/\s+/g, " ").trim());
+    const unique = [...new Map(found.map(date => [date.toLowerCase(), date])).values()];
+    // "April 2020"은 "14 April 2020"과 같은 날짜를 덜 자세히 적은 것이다
+    return unique.filter(date => !unique.some(other => other !== date && other.toLowerCase().includes(date.toLowerCase())));
+  };
+  const front = datesOn(2);
+  const heading = (title ?? "").replace(/\s+/g, " ").toLowerCase();
+  const named = front.filter(date => heading.includes(date.toLowerCase()));
+  if (named.length === 1) return named[0];
+  return !publicCopy && front.length === 1 ? front[0] : null;
+}
+
+/** 웹페이지가 스스로 밝힌 제목: <title>에서 뒤에 붙은 사이트 이름을 뗀 값. 없으면 null */
+export function htmlTitle(html: string): string | null {
+  const raw = html.slice(0, 400_000).match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+  if (!raw) return null;
+  const text = raw.replace(/&amp;/g, "&").replace(/&#0?39;|&rsquo;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&ndash;/g, "–").replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ").trim();
+  return text.split(/\s[|–—-]\s/)[0].trim() || null;
 }
 
 export async function extractParagraphs(

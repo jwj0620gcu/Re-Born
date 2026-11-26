@@ -43,6 +43,8 @@ interface StepShellProps {
   fillViewport?: boolean;
   /** 쟁점 확정 뒤의 작업 화면은 자체 단계 내비게이션을 제공한다. */
   hideProgress?: boolean;
+  /** 로고를 눌렀을 때 할 일. 주면 진행 표시가 없는 화면(조사 화면)에서도 로고가 첫 화면으로 가는 버튼이 된다 */
+  onLogo?: () => void;
   /** 진행 표시를 누를 수 없게 한다 — 조사 화면용(단계를 옮기면 조사 결과가 사라지므로) */
   lockNav?: boolean;
   /**
@@ -72,6 +74,7 @@ export default function StepShell({
   fillViewport = false,
   hideProgress = false,
   lockNav = false,
+  onLogo,
   dockOverlay = false,
 }: StepShellProps) {
   const backAt = backPosition ?? (footer ? "footer" : "top");
@@ -122,10 +125,10 @@ export default function StepShell({
       {/* 진행 표시 */}
       <header className="relative z-[1] flex items-center justify-between gap-4 px-[clamp(1rem,4vw,2.5rem)] pt-5">
         {/* 로고 → 첫 화면(업로드). 진행 내용은 지우지 않아서 진행 표시로 다시 돌아올 수 있다 */}
-        {nav && current !== "upload" && !hideProgress ? (
+        {onLogo || (nav && current !== "upload" && !hideProgress) ? (
           <button
             type="button"
-            onClick={() => nav.go("upload")}
+            onClick={onLogo ?? (() => nav?.go("upload"))}
             aria-label="첫 화면(업로드)으로 이동"
             title="첫 화면으로"
             className="cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-blue"
