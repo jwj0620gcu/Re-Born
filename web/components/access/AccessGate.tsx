@@ -99,18 +99,19 @@ export default function AccessGate({ children }: { children: ReactNode }) {
   if (gate === "locked" && intro) {
     return (
       <div className="flex h-dvh flex-col bg-white">
-        <iframe
-          src={INTRO_SRC}
-          title="Re:Cord 사용 방법"
-          allow="clipboard-write; fullscreen"
-          allowFullScreen
-          className="min-h-0 w-full flex-1 border-0"
-        />
-        <div className="flex flex-none flex-wrap items-center justify-center gap-x-5 gap-y-3 border-t border-gray-100 px-[clamp(1rem,4vw,2.5rem)] py-4">
-          <p className="text-[0.92rem] text-gray-500 [word-break:keep-all]">사용 방법을 다 보셨으면 접근 코드를 입력해 주세요.</p>
+        <div className="flex flex-none justify-end px-[clamp(1rem,4vw,2.5rem)] pt-5">
           <button type="button" onClick={closeIntro} className={OUTLINE_BTN}>
             접근 코드 입력하기
           </button>
+        </div>
+        <div className="flex min-h-0 flex-1 items-center justify-center px-[clamp(1rem,4vw,2.5rem)] py-6">
+          <iframe
+            src={INTRO_SRC}
+            title="Re:Cord 사용 방법"
+            allow="clipboard-write; fullscreen"
+            allowFullScreen
+            className="aspect-video w-full max-w-[min(1200px,calc((100dvh-9.5rem)*16/9))] rounded-2xl border border-gray-100 shadow-[0_24px_60px_-28px_rgb(15_27_61/0.35)]"
+          />
         </div>
       </div>
     );
