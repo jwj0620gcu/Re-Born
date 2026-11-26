@@ -68,7 +68,7 @@ function ScoreRing({ pct, label }: { pct: number; label: string }) {
   );
 }
 
-export default function EvidenceCard({ card, issueText, showIssue = true, adopted, running, onToggle }: {
+export default function EvidenceCard({ card, issueText, showIssue = true, adopted, running, onToggle, fill, onFill }: {
   card: Card;
   issueText?: string;
   /** 카드 위 "쟁점 N 문장" 줄. 화면 위에 같은 쟁점 문장이 이미 있으면 끈다 */
@@ -76,6 +76,9 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
   adopted: boolean;
   running?: boolean;
   onToggle: () => void;
+  /** 조사 뒤에도 번역·설명이 빈 카드를 다시 채우는 중인지, 방금 실패했는지 */
+  fill?: "filling" | "failed";
+  onFill?: () => void;
 }) {
   const [readingMode, setReadingMode] = useState<(typeof READING_MODES)[number]["id"]>("paired");
   const hasTranslation = card.translation.length === card.original.length;
@@ -145,6 +148,23 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
             </svg>
             <span>채택</span>
           </label>
+          {/* 조사 뒤에도 빈 번역·설명 — 카드 색을 늘리지 않게 회색 글씨와 "원문 열기"와 같은 흰 버튼으로 둔다 */}
+          {!running && card.annotationReview && onFill && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:ml-auto">
+              <p className={`break-keep text-xs font-medium ${fill === "failed" ? "text-primary-deep" : "text-gray-500"}`} aria-live="polite">
+                {fill === "filling" ? "번역과 설명을 작성하고 있어요…"
+                  : fill === "failed" ? "이번에도 작성하지 못했어요. 잠시 뒤 다시 눌러 주세요."
+                  : `${[card.annotationReview.translation && "국문 번역", card.annotationReview.notes && "설명"].filter(Boolean).join("과 ")}이 아직 비어 있어요.`}
+              </p>
+              <button type="button" onClick={onFill} disabled={fill === "filling"}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-sm font-bold text-secondary-800 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:cursor-wait disabled:opacity-60">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className={`size-3.5 flex-none ${fill === "filling" ? "animate-spin" : ""}`} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />
+                </svg>
+                {fill === "filling" ? "작성 중" : "다시 시도"}
+              </button>
+            </div>
+          )}
         </div>
       </header>
 

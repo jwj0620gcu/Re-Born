@@ -17,7 +17,7 @@ function publishedYear(card: Card): string | null {
 }
 
 export default function EvidenceReview({
-  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onExport, layout, bodyRef,
+  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onFill, onExport, layout, bodyRef,
 }: {
   cards: Card[];
   issues: { id: string; text: string }[];
@@ -27,6 +27,8 @@ export default function EvidenceReview({
   adoptedCount: number;
   onClearSource: () => void;
   onToggle: (id: string) => void;
+  /** 조사 뒤에도 번역·설명이 빈 카드를 다시 채운다. 채웠으면 true */
+  onFill?: (card: Card) => Promise<boolean>;
   onExport: () => void;
   /** 바깥 격자에 윗부분(head: 제목·탭·보기 도구)과 아랫부분(body: 근거 카드)을 따로 놓을 때 쓰는 class */
   layout?: { section?: string; head?: string; body?: string };
@@ -45,6 +47,17 @@ export default function EvidenceReview({
   const [yearFilter, setYearFilter] = useState<string | null>(null);
   const [publisherFilter, setPublisherFilter] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ id: string; identity: string } | null>(null);
+  /** 카드별 다시 채우기 상태 — 카드를 바꿔 봐도 남도록 여기서 들고 있다 */
+  const [fills, setFills] = useState<Record<string, "filling" | "failed">>({});
+  function fillCard(card: Card) {
+    if (!onFill || fills[card.id] === "filling") return;
+    setFills(current => ({ ...current, [card.id]: "filling" }));
+    onFill(card).then(ok => ok, () => false).then(ok => setFills(current => {
+      const next = { ...current };
+      if (ok) delete next[card.id]; else next[card.id] = "failed";
+      return next;
+    }));
+  }
 
   /** 고를 수 있는 발행연도·출처 — 지금 근거에 있는 값만, 미상은 맨 뒤 */
   const filterOptions = useMemo(() => {
@@ -240,7 +253,7 @@ export default function EvidenceReview({
       <div ref={bodyRef} tabIndex={bodyRef ? -1 : undefined} className={`min-w-0 scroll-mt-5 rounded-2xl ${layout?.body ?? ""}`}>
       {selected ? (
         <EvidenceCard card={selected} issueText={issueDetail?.text} adopted={adopted.has(selected.id)} running={running}
-          onToggle={() => onToggle(selected.id)} />
+          onToggle={() => onToggle(selected.id)} fill={fills[selected.id]} onFill={onFill ? () => fillCard(selected) : undefined} />
       ) : (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 break-keep">
           <p className="font-bold text-gray-900">{adoptedOnly && !query.trim() && !source ? "아직 채택한 근거가 없어요. '핵심 근거'나 '전체'에서 근거를 보고 '채택'을 눌러 주세요."

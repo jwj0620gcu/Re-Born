@@ -8,7 +8,7 @@ import ResearchProgress from "@/components/research/ResearchProgress";
 import { DEFAULT_EXHIBIT_NUMBERING, type ExhibitNumbering } from "@/components/research/evidencePackage";
 import SubmissionPackage from "@/components/research/SubmissionPackage";
 import { withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
-import { useResearch } from "@/components/research/useResearch";
+import { reviewCards, useResearch } from "@/components/research/useResearch";
 import ResearchMeter from "@/components/research/ResearchMeter";
 import { useWaitingMessage } from "@/components/research/useWaitingMessage";
 import { researchIssues } from "@/lib/caseConditions";
@@ -16,9 +16,9 @@ import { countryFlagCode } from "@/lib/countryFlags";
 import "flag-icons/css/flag-icons.min.css";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { MAX_ISSUES } from "@/lib/research/researchApi";
-import type { DocRow, ResearchInput } from "@/lib/research/types";
+import type { DocRow, EvidenceCard, ResearchInput } from "@/lib/research/types";
 import { planReuse, type ResearchResult } from "@/lib/research/reuse";
-import { createCase, downloadOriginal, saveReview, saveRun, uploadOriginal, type StoredRun } from "@/lib/caseStore/store";
+import { createCase, downloadOriginal, saveCard, saveReview, saveRun, uploadOriginal, type StoredRun } from "@/lib/caseStore/store";
 import { useCaseOrg } from "@/lib/caseStore/useCaseOrg";
 
 type PendingAction = "restart" | "back" | "home";
@@ -69,7 +69,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   // 이전 조사를 얼마나 이어 쓸지 — 화면을 처음 열 때 한 번만 정한다 (다시 열어 둔 결과(resume)가 있으면 그것이 먼저)
   const [reuse] = useState(() => (!resume && input && previous ? planReuse(previous, input) : null));
   const reused = reuse && previous ? { ...reuse, previous } : null;
-  const { state, start, stop } = useResearch(
+  const { state, start, stop, fill } = useResearch(
     input,
     resume ?? (reuse && !reuse.request ? { status: "done", error: null, ...reuse.carried } : undefined),
   );
@@ -119,8 +119,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   }, [input, state.status, start, reuse]);
 
   const running = state.status === "running" || state.status === "idle";
-  // 쟁점에 답하지 않는 일반 정황(배경) 카드는 검토 대상에서 뺀다 — 문서 목록·카드 수·채택 모두 이 목록을 따른다
-  const cards = useMemo(() => state.cards.filter(card => card.assessment.issue_fit !== "background"), [state.cards]);
+  // 배경 카드와, 조사 중 아직 번역·설명이 덜 채워진 카드는 검토 대상에서 뺀다 — 문서 목록·카드 수·채택 모두 이 목록을 따른다
+  const cards = useMemo(() => reviewCards(state), [state]);
   const identities = useMemo(() => new Map(cards.map(card => [card.id, evidenceIdentity(card)])), [cards]);
   const adoptedIds = useMemo(
     () => new Set([...identities].flatMap(([id, key]) => adopted.has(key) ? [id] : [])),
@@ -143,6 +143,25 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     if (state.status === "running") unsavedRunRef.current = true;
   }, [state.status]);
 
+  /** 조사 뒤 다시 채운 카드 중 아직 저장소에 반영하지 못한 것 (실행 저장이 끝나야 반영할 수 있다) */
+  const filledCardsRef = useRef<EvidenceCard[]>([]);
+  const saveFilledCards = () => {
+    const runId = runIdRef.current;
+    if (!org || !runId || filledCardsRef.current.length === 0) return;
+    const cards = filledCardsRef.current.splice(0);
+    Promise.all(cards.map(card => saveCard(runId, card))).then(() => setSaveState("saved"), () => setSaveState("failed"));
+  };
+  /** 번역·설명이 빈 카드 한 장을 다시 채운다. 쟁점은 조사에 보낸 비식별 문장을 쓴다 */
+  async function fillCard(card: EvidenceCard): Promise<boolean> {
+    const issue = input?.issues.find(item => item.id === card.issueId)?.text;
+    if (!issue) return false;
+    const filled = await fill(card, issue);
+    if (!filled) return false;
+    filledCardsRef.current.push(filled);
+    saveFilledCards();
+    return true;
+  }
+
   // 조사가 끝났을 때(완료·중지·오류) 한 번 저장한다
   useEffect(() => {
     if (!org || !input || !unsavedRunRef.current) return;
@@ -163,6 +182,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     })().then(() => {
       savedSignatureRef.current = signature;
       if (alive) setSaveState("saved");
+      saveFilledCards();
     }, () => { if (alive) setSaveState("failed"); });
     return () => { alive = false; };
     // 조사 상태가 끝남으로 바뀔 때만 — 그 뒤의 채택·보완값 변경은 아래 효과가 저장한다
@@ -390,7 +410,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
 
             <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={cards} issues={reviewedIssues}
               running={running} source={source} adopted={adoptedIds} adoptedCount={adoptedCards.length}
-              onClearSource={() => setSource(null)} onToggle={toggle}
+              onClearSource={() => setSource(null)} onToggle={toggle} onFill={fillCard}
               onExport={() => { setExportOpenedAt(new Date()); exportDialog.current?.showModal(); }}
               bodyRef={reviewRef}
               layout={{

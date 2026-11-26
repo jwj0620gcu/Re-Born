@@ -153,6 +153,12 @@ export async function saveRun(orgId: string, caseId: string, run: RunToSave): Pr
   return runId;
 }
 
+/** 조사 뒤 번역·설명을 다시 채운 카드 한 장을 저장된 실행에 반영한다 */
+export async function saveCard(runId: string, card: EvidenceCard): Promise<void> {
+  const { error } = await getSupabase().from("evidence_cards").update({ card }).eq("run_id", runId).eq("card_id", card.id);
+  if (error) throw new Error(error.message);
+}
+
 /** 채택 여부와 제출 정보 보완값을 저장한다 */
 export async function saveReview(runId: string, adoptedCardIds: ReadonlySet<string>, review: Review): Promise<void> {
   const supabase = getSupabase();
