@@ -459,11 +459,20 @@ export interface CardBuildResult {
   rejected: string[];
 }
 
-/** 숫자 각주는 해당 원문에 있는 경우에만 허용한다. 비식별 자리표시자는 계속 차단한다. */
+const FOOTNOTE_MARKER = /^\[(?:각주|주|footnote|note|fn\.?)\s*(\d+)\]$/i;
+
+/**
+ * 숫자로 끝나는 대괄호 표시는 원문에 그대로 있는 것만 허용한다("[6]", "[footnote 135]", "[13 Jan. 2021]").
+ * 원문의 각주 번호를 우리말로 옮긴 "[각주 135]"도 같은 번호의 각주가 원문에 있으면 허용한다.
+ * 원문에 없는 표시(지어낸 각주, 비식별 자리표시자 "[이름1]")는 계속 차단한다.
+ */
 function hasUnverifiedMarker(text: string, original: string): boolean {
-  return [...text.matchAll(/\[[^\]]*\d\]/g)].some(([marker]) =>
-    !/^\[\d+\]$/.test(marker) || !original.includes(marker),
-  );
+  const footnotes = new Set([...original.matchAll(/\[[^\]]*\]/g)].flatMap(([marker]) => FOOTNOTE_MARKER.exec(marker)?.[1] ?? []));
+  return [...text.matchAll(/\[[^\]]*\d\]/g)].some(([marker]) => {
+    if (original.includes(marker)) return false;
+    const number = FOOTNOTE_MARKER.exec(marker)?.[1];
+    return !number || !footnotes.has(number);
+  });
 }
 
 type AnnotationDraft = Pick<RawSelection, "translation" | "relevance" | "limits" | "purpose">;
