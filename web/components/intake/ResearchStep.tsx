@@ -264,6 +264,20 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     });
   }
 
+  /** 여러 근거를 한 번에 채택하거나 해제한다 (쟁점 단위 전체 선택) */
+  function adoptMany(ids: string[], on: boolean) {
+    setAdopted(current => {
+      const next = new Set(current);
+      for (const id of ids) {
+        const key = identities.get(id);
+        if (!key) continue;
+        if (on) next.add(key);
+        else next.delete(key);
+      }
+      return next;
+    });
+  }
+
   function correctMetadata(card: EvidenceCard, correction: SubmissionCorrection): boolean {
     if (checkSubmissionMetadata([withSubmissionCorrection(card, correction)]).status !== "ready") return false;
     setCorrections(current => ({ ...current, [card.sha256]: { ...current[card.sha256], ...correction } }));
@@ -360,7 +374,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
           <div ref={reviewRef} tabIndex={-1} className="min-w-0 scroll-mt-5 rounded-2xl">
             <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={cards} issues={reviewedIssues}
               running={running} source={source} adopted={adoptedIds} adoptedCount={adoptedCards.length}
-              onClearSource={() => setSource(null)} onToggle={toggle}
+              onClearSource={() => setSource(null)} onToggle={toggle} onAdoptMany={adoptMany}
               onExport={() => {exportDialog.current?.showModal(); }} />
 
           </div>

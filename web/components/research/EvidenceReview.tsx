@@ -15,7 +15,7 @@ const SCOPE_HELP = {
 } as const;
 
 export default function EvidenceReview({
-  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onExport,
+  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onAdoptMany, onExport,
 }: {
   cards: Card[];
   issues: { id: string; text: string }[];
@@ -25,6 +25,8 @@ export default function EvidenceReview({
   adoptedCount: number;
   onClearSource: () => void;
   onToggle: (id: string) => void;
+  /** 여러 근거를 한 번에 채택(on) 또는 해제 — 쟁점 단위 전체 선택 */
+  onAdoptMany?: (ids: string[], on: boolean) => void;
   onExport: () => void;
 }) {
   const adoptedCountId = useId();
@@ -85,6 +87,7 @@ export default function EvidenceReview({
     ...issues.map(item => ({ id: item.id, label: `쟁점 ${item.id}`, text: item.text, count: shownCount(filtered.filter(card => card.issueId === item.id)) })),
   ];
   const visible = useMemo(() => orderForReview(directOnly ? direct : matched), [directOnly, direct, matched]);
+  const allVisibleAdopted = visible.length > 0 && visible.every(card => adopted.has(card.id));
   /** 실제로 켜진 범위 버튼 — 핵심 근거가 없으면 "전체"로 보여 준다 */
   const shownScope = scope === "direct" && !directOnly ? "all" : scope;
 
@@ -177,6 +180,14 @@ export default function EvidenceReview({
               <input type="search" placeholder="원문·번역·출처 검색" value={query} onChange={event => setQuery(event.target.value)}
                 className="h-10 w-48 min-w-0 rounded-lg border border-gray-200 bg-white pl-8 pr-2.5 text-sm focus-visible:outline-2 focus-visible:outline-secondary-700" />
             </label>
+            {/* 쟁점 단위 전체 선택 (QA #2) — 한 쟁점을 보고 있을 때만, 지금 범위에 보이는 근거 전체 */}
+            {onAdoptMany && tabIssue && !adoptedOnly && visible.length > 0 && (
+              <button type="button" onClick={() => onAdoptMany(visible.map(card => card.id), !allVisibleAdopted)}
+                title={allVisibleAdopted ? `쟁점 ${tabIssue.id}에서 보이는 근거 ${visible.length}건의 채택을 모두 해제해요` : `쟁점 ${tabIssue.id}에서 보이는 근거 ${visible.length}건을 모두 채택해요`}
+                className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm font-bold text-gray-700 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700">
+                {allVisibleAdopted ? `${visible.length}건 모두 해제` : `${visible.length}건 모두 채택`}
+              </button>
+            )}
             {source && (
               <button onClick={onClearSource} type="button" title={source.title}
                 className="h-10 rounded-lg border border-secondary-100 bg-secondary-50 px-3 text-sm font-bold text-secondary-800 hover:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-secondary-700">
