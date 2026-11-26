@@ -8,9 +8,10 @@ const TITLE_MIN_PX = 11;
 /** 한 줄에 들어오도록 글씨 크기를 스스로 줄이는 쟁점 제목. 칸 폭이 바뀌면 다시 맞춘다 */
 function FitTitle({ text }: { text: string }) {
   const ref = useRef<HTMLHeadingElement>(null);
-  const [size, setSize] = useState(TITLE_MAX_PX);
   const [wrap, setWrap] = useState(false);
 
+  // 글씨 크기는 React 상태가 아니라 요소에 직접 둔다 — 상태로 두면 같은 값일 때 다시 그려지지 않아,
+  // 재는 동안 바꾼 크기가 지워진 채 남는다(긴 제목이 칸 밖으로 넘침)
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -24,8 +25,6 @@ function FitTitle({ text }: { text: string }) {
       }
       const overflow = el.scrollWidth > el.clientWidth;
       el.style.whiteSpace = "";
-      el.style.fontSize = "";
-      setSize(px);
       setWrap(overflow);
     };
     fit();
@@ -35,7 +34,7 @@ function FitTitle({ text }: { text: string }) {
   }, [text]);
 
   return (
-    <h3 ref={ref} title={text} style={{ fontSize: `${size}px` }}
+    <h3 ref={ref} title={text}
       className={`font-bold leading-snug text-black ${wrap ? "break-keep [overflow-wrap:anywhere]" : "whitespace-nowrap"}`}>
       {text}
     </h3>
