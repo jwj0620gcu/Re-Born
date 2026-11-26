@@ -41,7 +41,7 @@ export default function EvidenceReview({
   }, [cards, source, query, adoptedOnly, adopted]);
   const matched = useMemo(() => issue === "all" ? filtered : filtered.filter(card => card.issueId === issue), [filtered, issue]);
   const direct = useMemo(() => matched.filter(card => card.assessment.issue_fit === "direct"), [matched]);
-  // 직접 근거가 하나도 없으면 빈 화면 대신 전체를 보여 준다. 채택한 근거만 볼 때는 범위를 좁히지 않는다.
+  // 핵심(직접) 근거가 하나도 없으면 빈 화면 대신 전체를 보여 준다. 채택한 근거만 볼 때는 범위를 좁히지 않는다.
   const directOnly = scope === "direct" && direct.length > 0 && !adoptedOnly;
   /** 탭에 적을 개수 — 그 탭을 눌렀을 때 실제로 보게 될 근거 수와 같게 센다 */
   function shownCount(list: Card[]) {
@@ -118,7 +118,7 @@ export default function EvidenceReview({
       {(cards.length > 0 || hasFilters) && (
         <div className="mb-3 flex flex-wrap items-start gap-2">
           <div role="group" aria-label="보여 줄 근거 범위" className="inline-flex rounded-lg border border-gray-200 bg-white p-1 text-sm">
-            {([["direct", "직접 근거", direct.length], ["all", "전체", matched.length]] as const).map(([value, label, count]) => {
+            {([["direct", "핵심 근거", direct.length], ["all", "전체", matched.length]] as const).map(([value, label, count]) => {
               const on = (value === "direct") === directOnly;
               return (
                 <button key={value} type="button" aria-pressed={on} disabled={value === "direct" && direct.length === 0} onClick={() => setScope(value)}
