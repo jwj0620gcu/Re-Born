@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hwpHeader, hwpRecordsText, openCfb } from "@/lib/docText";
-import { DOC_UNREADABLE, HWP_DISTRIBUTION, HWP_PASSWORD, readFileText } from "@/lib/deid";
+import { DOC_EMPTY, DOC_UNREADABLE, DOC_WRONG_FORMAT, HWP_DISTRIBUTION, HWP_PASSWORD, readFileText } from "@/lib/deid";
 
 const SS = 512;
 const FREE = 0xffffffff;
@@ -184,16 +184,16 @@ describe("hwp 글자 추출", () => {
 });
 
 describe("읽지 못하는 hwp", () => {
-  const fail = { supported: false, text: "", reason: DOC_UNREADABLE };
-  it("CFB가 아님", async () => {
-    expect(await readFileText(file(new Uint8Array(1024)))).toEqual(fail);
+  const fail = (reason: string) => ({ supported: false, text: "", reason });
+  it("CFB가 아님 → 확장자와 형식이 다름", async () => {
+    expect(await readFileText(file(new Uint8Array(1024)))).toEqual(fail(DOC_WRONG_FORMAT));
   });
-  it("잘린 파일", async () => {
+  it("잘린 파일 → 깨짐", async () => {
     const hwp = buildHwp(fileHeader(0), [SECTION0]);
-    expect(await readFileText(file(hwp.subarray(0, 2048)))).toEqual(fail);
+    expect(await readFileText(file(hwp.subarray(0, 2048)))).toEqual(fail(DOC_UNREADABLE));
   });
-  it("글자 0자", async () => {
-    expect(await readFileText(file(buildHwp(fileHeader(0), [rec(66, new Uint8Array(22))])))).toEqual(fail);
+  it("글자 0자 → 글자 없음", async () => {
+    expect(await readFileText(file(buildHwp(fileHeader(0), [rec(66, new Uint8Array(22))])))).toEqual(fail(DOC_EMPTY));
   });
   it("순환 FAT 사슬에서 멈춘다", () => {
     const hwp = buildHwp(fileHeader(0), [SECTION0]);

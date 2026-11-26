@@ -1,10 +1,10 @@
-/** 서비스 공통 주요 버튼: 파란 바탕 + 흰 굵은 글씨. 호버 시 살짝 커지며 파랑·노랑 빛(.btn-glow, globals.css) */
+/** 서비스 공통 주요 버튼: 그림자·테두리 없는 평평한 파란 바탕 + 흰 굵은 글씨. 올리면 조금 진해지고 누르면 살짝 눌린다(.btn-press, globals.css) */
 export const OUTLINE_BTN =
-  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border-[1.5px] border-brand-blue bg-brand-blue px-5 py-3 text-[0.95rem] font-bold text-white shadow-[0_10px_26px_-12px_rgb(37_99_235/0.7)] btn-glow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-brand-blue px-5 py-3.5 text-[0.95rem] font-bold text-white btn-press hover:bg-[#1d55d4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-brand-blue";
 
-/** 단계 이동 버튼("← 이전 단계" / "다음 단계 →"): 회색 계열로 주요 파란 버튼과 구분. 호버 시 살짝 커지며 회색 빛(.btn-glow-gray) */
+/** 단계 이동 버튼("← 이전 단계"): 같은 모양의 흰 바탕 + 검은 글씨. 흰 화면에서 묻히지 않게 얇은 회색 테두리만 둔다 */
 export const STEP_BTN =
-  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border-[1.5px] border-[#C2C7CF] bg-[#C2C7CF] px-5 py-3 text-[0.95rem] font-bold text-[#273142] btn-glow-gray hover:border-[#B4BAC3] hover:bg-[#B4BAC3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[#C2C7CF] disabled:hover:bg-[#C2C7CF]";
+  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-[#e5e8eb] bg-white px-5 py-3.5 text-[0.95rem] font-bold text-[#191f28] btn-press hover:bg-[#f2f4f6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white";
 
 /** 작업 화면용 작은 주요 버튼(내려받기·내보내기 등): OUTLINE_BTN과 같은 파란 바탕, 크기만 작다 */
 export const PRIMARY_SM_BTN =

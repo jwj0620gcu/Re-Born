@@ -10,6 +10,7 @@ import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPan
 import SubmissionPackage from "@/components/research/SubmissionPackage";
 import { checkSubmissionMetadata, withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import { useResearch } from "@/components/research/useResearch";
+import { useWaitingMessage } from "@/components/research/useWaitingMessage";
 import { researchIssues } from "@/lib/caseConditions";
 import { countryFlagCode } from "@/lib/countryFlags";
 import "flag-icons/css/flag-icons.min.css";
@@ -166,15 +167,18 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     return result;
   }, [cards]);
   const reviewedIssues = input?.issues.map((item, index) => ({ id: item.id, text: issues[index] ?? item.text })) ?? [];
-  const status = running ? "쟁점에 관련된 자료를 찾고 있어요"
+  const waiting = useWaitingMessage(state, running);
+  const status = running ? waiting.message
     : state.status === "stopped" ? "조사를 중지했어요"
     : state.error ? (cards.length ? "조사를 일부 마쳤어요" : "조사를 마치지 못했어요")
     : "조사를 마쳤어요";
-  const researchSummary = [
-    `찾은 문서 ${state.docs.length}건`,
-    `근거 카드 ${cards.length}개`,
-    state.elapsedMs ? `${Math.round(state.elapsedMs / 1000)}초` : null,
-  ].filter(Boolean).join(" · ");
+  const elapsedSec = state.elapsedMs ? Math.round(state.elapsedMs / 1000) : null;
+  // 한 줄 요약 대신 큰 숫자 칸으로 보여 준다. 걸린 시간은 조사가 끝나야 나온다
+  const summaryStats = [
+    { label: "찾은 문서", value: state.docs.length, unit: "건", strong: false },
+    { label: "근거 카드", value: cards.length, unit: "개", strong: true },
+    ...(elapsedSec === null ? [] : [{ label: "걸린 시간", value: elapsedSec, unit: "초", strong: false }]),
+  ];
 
   function reviewSource(doc: DocRow, issueId: string) {
     if (!doc.docId) return;
@@ -276,18 +280,44 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             <div className="flex flex-col items-center gap-4 px-4 py-6 text-center">
               <ResearchOrb size={72} running={running} />
               <div role="status">
-                <p className="break-keep text-base font-bold leading-relaxed text-gray-900">{status}</p>
-                {(!running || state.docs.length > 0 || cards.length > 0) && (
-                  <p className="mt-1 break-keep text-xs leading-relaxed text-gray-600">{researchSummary}</p>
-                )}
+                <p key={running ? waiting.key : status} className={`${running ? "research-msg-cycle" : "research-msg"} break-keep text-base font-bold leading-relaxed text-gray-900`}>{status}</p>
                 {org && saveState !== "idle" && (
                   <p className={`mt-1 break-keep text-xs leading-relaxed ${saveState === "failed" ? "font-bold text-primary-deep" : "text-gray-500"}`}>
                     {saveState === "saving" ? "저장하는 중…" : saveState === "failed" ? "저장하지 못했어요. 연결을 확인해 주세요." : `${org.name}에 저장됨`}
                   </p>
                 )}
               </div>
-              {state.status === "running" && <button type="button" onClick={stop} className="rounded-md px-2 py-1 text-sm font-bold text-gray-700 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-secondary-700">조사 중지</button>}
-              {!running && <button type="button" onClick={() => askToLeave("restart")} className="rounded-md px-2 py-1 text-sm font-bold text-secondary-700 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700">다시 조사하기</button>}
+              {(!running || state.docs.length > 0 || cards.length > 0) && (
+                <dl className="grid w-full divide-x divide-gray-200 border-y border-gray-200 py-3.5" style={{ gridTemplateColumns: `repeat(${summaryStats.length}, minmax(0, 1fr))` }}>
+                  {summaryStats.map(stat => (
+                    <div key={stat.label} className="flex flex-col-reverse">
+                      <dt className="mt-0.5 text-xs text-gray-600">{stat.label}</dt>
+                      <dd className={`text-[1.375rem] font-bold leading-tight tracking-tight tabular-nums ${stat.strong ? "text-secondary-700" : "text-gray-900"}`}>
+                        {stat.value}<span className={`text-[0.8125rem] font-medium ${stat.strong ? "" : "text-gray-600"}`}>{stat.unit}</span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {state.status === "running" && (
+                <button type="button" onClick={stop}
+                  className="btn-press flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[14px] border border-gray-200 bg-white text-sm font-bold text-gray-700 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-secondary-700">
+                  <svg aria-hidden="true" className="size-3.5" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="5" y="5" width="14" height="14" rx="3" />
+                  </svg>
+                  조사 중지
+                </button>
+              )}
+              {!running && (
+                <button type="button" onClick={() => askToLeave("restart")}
+                  className="btn-press flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[14px] bg-secondary-50 text-sm font-bold text-secondary-700 hover:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-secondary-700">
+                  <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20 11a8 8 0 1 0-2.3 6" />
+                    <path d="M20 4v7h-7" />
+                  </svg>
+                  다시 조사하기
+                </button>
+              )}
             </div>
             {(state.docs.length > 0 || !running) && (
               <ResearchProgress documents={state.docs} evidenceByDocument={evidenceByDocument} issues={reviewedIssues}

@@ -98,7 +98,7 @@ export async function POST(request: Request): Promise<Response> {
     try {
       await runResearch({ ...cfg, signal, onUsage: meter.record }, input, send, {
         ...DEFAULT_OPTIONS, deadline, preserveOriginal,
-        corpusCandidates: corpus?.search ? (vectors, country) => corpusCandidates(vectors, country, corpus) : undefined,
+        corpusCandidates: corpus?.search ? (vectors, country, targetYears) => corpusCandidates(vectors, country, corpus, undefined, targetYears) : undefined,
         archiveDocument: corpus
           ? (doc, vectors, ranked, country) => { archives.push(archiveDocument(doc, vectors, ranked, country, corpus).catch(() => 0)); }
           : undefined,

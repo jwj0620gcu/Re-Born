@@ -144,7 +144,7 @@ export default function StepShell({
                 style={{ width: `${(furthestIdx / (STEPS.length - 1)) * 100}%` }}
               />
               <span
-                className="absolute inset-y-0 left-0 rounded-full bg-brand-blue transition-[width] duration-500 ease-out motion-reduce:transition-none"
+                className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#7fa8ff] to-brand-blue shadow-[0_0_8px_rgb(37_99_235/0.55)] transition-[width] duration-500 ease-out motion-reduce:transition-none"
                 style={{ width: `${(shownIdx / (STEPS.length - 1)) * 100}%` }}
               />
             </span>
@@ -175,14 +175,14 @@ export default function StepShell({
                         : "cursor-default",
                     ].join(" ")}
                   >
-                    {/* 점: 끝난 단계 = 파란 체크, 지금 = 노란 점 + 파란 테두리(은은히 번짐), 가 봤던 뒤 단계 = 빈 파란 테두리, 남은 단계 = 작은 회색 점 */}
+                    {/* 점: 끝난 단계 = 파란 체크, 지금 = 흰 심이 든 파란 점 + 파란 빛(은은히 번짐), 가 봤던 뒤 단계 = 빈 파란 테두리, 남은 단계 = 작은 회색 점 */}
                     <span className="relative flex size-4 items-center justify-center">
                       {active && <span aria-hidden="true" className="step-halo absolute inset-0 rounded-full bg-brand-blue/25" />}
                       <span
                         className={[
                           "relative flex items-center justify-center rounded-full transition-all duration-300 motion-reduce:transition-none",
                           active
-                            ? "step-pop size-4 border-2 border-brand-blue bg-brand-yellow"
+                            ? "step-pop size-4 bg-brand-blue shadow-[0_0_0_4px_rgb(37_99_235/0.14),0_0_14px_2px_rgb(37_99_235/0.5)]"
                             : done
                               ? "size-3.5 bg-brand-blue text-white"
                               : ahead
@@ -191,6 +191,7 @@ export default function StepShell({
                           canGo ? "group-hover:scale-125" : "",
                         ].join(" ")}
                       >
+                        {active && <span aria-hidden="true" className="size-1.5 rounded-full bg-white" />}
                         {done && (
                           <svg viewBox="0 0 24 24" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
                             <path d="m20 6-11 11-5-5" />
