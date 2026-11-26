@@ -134,6 +134,8 @@ export default function EvidenceReview({
 
   /** 적용 중인 고르는 필터 — 칩으로 보여 주고 ✕로 하나씩 푼다 */
   const chips = [
+    // 왼쪽 문서 목록에서 "근거 N개 보기"로 고른 문서
+    ...(source ? [{ key: "source", label: `문서 ${source.title.length > 28 ? `${source.title.slice(0, 28)}…` : source.title}`, clear: onClearSource }] : []),
     ...(yearFilter !== null ? [{ key: "year", label: `발행연도 ${optionLabel(yearFilter, "미상")}`, clear: () => setYearFilter(null) }] : []),
     ...(publisherFilter !== null ? [{ key: "publisher", label: `출처 ${optionLabel(publisherFilter, "미상")}`, clear: () => setPublisherFilter(null) }] : []),
   ];
@@ -151,12 +153,22 @@ export default function EvidenceReview({
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-3">
         <h2 id="evidence-review-title" className="text-lg font-bold tracking-tight text-gray-900 sm:text-xl">COI 검토</h2>
         {cards.length > 0 && (
-          // 무엇이 나가는지 누르기 전에 보이게: 버튼에 건수 (QA #13)
-          <button type="button" disabled={adoptedCount === 0} onClick={onExport}
-            title={adoptedCount === 0 ? "근거 카드에서 '근거 채택'을 누르면 내보낼 수 있어요" : undefined}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-500">
-            {adoptedCount === 0 ? "채택한 근거 없음" : `채택 ${adoptedCount}건 내보내기`}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 쟁점 단위 전체 선택 (QA #2) — 한 쟁점을 보고 있을 때만, 지금 범위에 보이는 근거 전체. 채택 행동끼리 내보내기 옆에 둔다 */}
+            {onAdoptMany && tabIssue && !adoptedOnly && visible.length > 0 && (
+              <button type="button" onClick={() => onAdoptMany(visible.map(card => card.id), !allVisibleAdopted)}
+                title={allVisibleAdopted ? `쟁점 ${tabIssue.id}에서 보이는 근거 ${visible.length}건의 채택을 모두 해제해요` : `쟁점 ${tabIssue.id}에서 보이는 근거 ${visible.length}건을 모두 채택해요`}
+                className="min-h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm font-bold text-gray-700 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700">
+                {allVisibleAdopted ? `${visible.length}건 모두 해제` : `${visible.length}건 모두 채택`}
+              </button>
+            )}
+            {/* 무엇이 나가는지 누르기 전에 보이게: 버튼에 건수 (QA #13) */}
+            <button type="button" disabled={adoptedCount === 0} onClick={onExport}
+              title={adoptedCount === 0 ? "근거 카드에서 '근거 채택'을 누르면 내보낼 수 있어요" : undefined}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-500">
+              {adoptedCount === 0 ? "채택한 근거 없음" : `채택 ${adoptedCount}건 내보내기`}
+            </button>
+          </div>
         )}
       </header>
 
@@ -165,10 +177,10 @@ export default function EvidenceReview({
         <IssueTabs tabs={issueTabs} selected={issues.length === 1 && issue === "all" ? issues[0].id : issue} onSelect={setIssue} />
       )}
 
-      {/* ③ 보기 도구: 범위·검색·발행연도·출처, 그 옆에 카드 넘기기 */}
+      {/* ③ 보기 도구: 범위·검색·발행연도·출처, 그 옆에 카드 넘기기. 검색칸이 남는 폭을 채워 줄이 탭 선 양끝에 맞는다 */}
       {showToolbar && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="mb-3">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
             <div role="group" aria-label="보여 줄 근거 범위" className="inline-flex rounded-lg border border-gray-200 bg-white p-1 text-sm">
               {([
                 ["direct", "핵심 근거", scopeCounts.direct, "쟁점에 바로 답하는 문단만"],
@@ -185,13 +197,13 @@ export default function EvidenceReview({
                 );
               })}
             </div>
-            <label className="relative min-w-0">
+            <label className="relative min-w-32 flex-1">
               <span className="sr-only">근거 검색</span>
               <svg aria-hidden="true" viewBox="0 0 24 24" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
               </svg>
               <input type="search" placeholder="원문·번역·출처 검색" value={query} onChange={event => setQuery(event.target.value)}
-                className="h-10 w-40 min-w-0 rounded-lg border border-gray-200 bg-white pl-8 pr-2.5 text-sm focus-visible:outline-2 focus-visible:outline-secondary-700" />
+                className="h-10 w-full min-w-0 rounded-lg border border-gray-200 bg-white pl-8 pr-2.5 text-sm focus-visible:outline-2 focus-visible:outline-secondary-700" />
             </label>
             {/* 고르는 필터 (QA #30, 시험용) — 글자를 치지 않고 발행연도·출처로 좁힌다 */}
             {([
@@ -224,20 +236,6 @@ export default function EvidenceReview({
                   aria-label="다음 근거" title="다음 근거">→</button>
               </div>
             )}
-            {/* 쟁점 단위 전체 선택 (QA #2) — 한 쟁점을 보고 있을 때만, 지금 범위에 보이는 근거 전체 */}
-            {onAdoptMany && tabIssue && !adoptedOnly && visible.length > 0 && (
-              <button type="button" onClick={() => onAdoptMany(visible.map(card => card.id), !allVisibleAdopted)}
-                title={allVisibleAdopted ? `쟁점 ${tabIssue.id}에서 보이는 근거 ${visible.length}건의 채택을 모두 해제해요` : `쟁점 ${tabIssue.id}에서 보이는 근거 ${visible.length}건을 모두 채택해요`}
-                className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm font-bold text-gray-700 hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700">
-                {allVisibleAdopted ? `${visible.length}건 모두 해제` : `${visible.length}건 모두 채택`}
-              </button>
-            )}
-            {source && (
-              <button onClick={onClearSource} type="button" title={source.title}
-                className="h-10 rounded-lg border border-secondary-100 bg-secondary-50 px-3 text-sm font-bold text-secondary-800 hover:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-secondary-700">
-                문서 필터 해제 <span aria-hidden="true" className="ml-1">×</span>
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -251,7 +249,7 @@ export default function EvidenceReview({
               {chip.label}<span aria-hidden="true" className="text-secondary-700">✕</span>
             </button>
           ))}
-          <button type="button" onClick={() => { setYearFilter(null); setPublisherFilter(null); }}
+          <button type="button" onClick={() => { setYearFilter(null); setPublisherFilter(null); if (source) onClearSource(); }}
             className="rounded-md px-1.5 py-1 text-xs font-bold text-gray-600 underline-offset-4 hover:text-gray-900 hover:underline focus-visible:outline-2 focus-visible:outline-secondary-700">
             모두 해제
           </button>
