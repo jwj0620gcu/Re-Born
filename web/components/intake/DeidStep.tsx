@@ -236,7 +236,7 @@ export default function DeidStep({
 
           {pickMissed && (
             <p role="status" className="-mt-1 px-1 text-[0.8rem] text-red-500 [word-break:keep-all]">
-              마우스로 고른 자리에서 가릴 글자를 찾지 못했어요. 가릴 글자를 덮도록 조금 더 넓게 그려 보세요.
+              고른 자리에서 가릴 글자를 찾지 못했어요. 가릴 글자를 덮도록 조금 더 넓게 그려 보세요.
             </p>
           )}
 

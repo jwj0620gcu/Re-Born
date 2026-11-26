@@ -177,7 +177,7 @@ export default function EvidenceReview({
                 );
               })}
             </div>
-            <label className="relative min-w-32 flex-1">
+            <label className="relative min-w-32 flex-1 max-sm:order-1">
               <span className="sr-only">근거 검색 (원문·번역·출처)</span>
               <svg aria-hidden="true" viewBox="0 0 24 24" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
@@ -190,10 +190,10 @@ export default function EvidenceReview({
               { label: "발행연도", value: yearFilter, set: setYearFilter, options: filterOptions.years, unknown: "발행연도 미상" },
               { label: "출처", value: publisherFilter, set: setPublisherFilter, options: filterOptions.publishers, unknown: "출처 미상" },
             ]).map(f => f.options.length > 1 && (
-              <label key={f.label} className="relative">
+              <label key={f.label} className="relative max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 max-sm:basis-2/5">
                 <span className="sr-only">{f.label}로 좁히기</span>
                 <select value={f.value ?? ""} onChange={event => f.set(event.target.value || null)}
-                  className={`h-10 max-w-40 cursor-pointer appearance-none truncate rounded-lg border bg-white pl-3 pr-8 text-sm font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${f.value !== null ? "border-secondary-700 text-secondary-800" : "border-gray-200 text-gray-700"}`}>
+                  className={`h-10 cursor-pointer appearance-none truncate max-sm:w-full sm:max-w-40 rounded-lg border bg-white pl-3 pr-8 text-sm font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${f.value !== null ? "border-secondary-700 text-secondary-800" : "border-gray-200 text-gray-700"}`}>
                   <option value="">{f.label} 전체</option>
                   {f.options.map(option => <option key={option} value={option}>{optionLabel(option, f.unknown)}</option>)}
                 </select>
@@ -204,7 +204,7 @@ export default function EvidenceReview({
             ))}
             {/* 카드 넘기기 — 필터 바로 옆 */}
             {selected && (
-              <div role="group" aria-label="근거 카드 이동" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white p-1 text-sm text-gray-700">
+              <div role="group" aria-label="근거 카드 이동" className="max-sm:order-2 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white p-1 text-sm text-gray-700">
                 <button type="button" disabled={index === 0} onClick={() => changeCard(index - 1)}
                   className="grid size-8 place-items-center rounded-md text-base font-bold hover:bg-secondary-50 focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 disabled:hover:bg-transparent"
                   aria-label="이전 근거" title="이전 근거">←</button>

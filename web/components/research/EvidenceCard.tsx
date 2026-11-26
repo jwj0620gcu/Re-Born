@@ -100,7 +100,7 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
           </span>
         </p>
         )}
-        <h3 className="break-keep text-xl font-bold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{m.title ?? "제목 미확인"}</h3>
+        <h3 className="break-keep text-lg font-bold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{m.title ?? "제목 미확인"}</h3>
         <p className="mt-2 break-keep text-sm leading-relaxed text-gray-700 [overflow-wrap:anywhere]">
           <strong>{m.publisher ?? "발행기관 미확인"}</strong>
           <span> · 발행일 {m.published?.trim() ? courtDate(m.published) : "미상"}</span>

@@ -271,8 +271,8 @@ export default function AdminApp() {
       <section className="rounded-2xl bg-white p-6">
         <h2 className="text-[1.05rem] font-bold text-[#0f1b3d]">기관</h2>
         <form onSubmit={createOrg} className="mt-4 flex flex-wrap items-center gap-2">
-          <input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="기관 이름 (예: 공익법센터 어필)" aria-label="기관 이름" className={`${FIELD} flex-1`} />
-          <input value={orgSlug} onChange={(e) => setOrgSlug(e.target.value)} placeholder="주소용 이름 (예: apil)" aria-label="주소용 이름" className={`${FIELD} w-[200px]`} />
+          <input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="기관 이름 (예: 공익법센터 어필)" aria-label="기관 이름" className={`${FIELD} w-full sm:w-auto sm:flex-1`} />
+          <input value={orgSlug} onChange={(e) => setOrgSlug(e.target.value)} placeholder="주소용 이름 (예: apil)" aria-label="주소용 이름" className={`${FIELD} w-full sm:w-[200px]`} />
           <button type="submit" disabled={busy} className={SOFT_BTN}>
             기관 만들기
           </button>
@@ -294,7 +294,7 @@ export default function AdminApp() {
         <h2 className="text-[1.05rem] font-bold text-[#0f1b3d]">접근 코드</h2>
         <p className="mt-1 text-[0.86rem] text-gray-500">사람마다 하나씩 발급해 링크로 전달해요. 차단하면 그 코드로 들어온 사람은 바로 쓸 수 없어요.</p>
         <form onSubmit={issueCode} className="mt-4 flex flex-wrap items-center gap-2">
-          <select value={codeOrg} onChange={(e) => setCodeOrg(e.target.value)} aria-label="기관" className={`${FIELD} w-[200px]`}>
+          <select value={codeOrg} onChange={(e) => setCodeOrg(e.target.value)} aria-label="기관" className={`${FIELD} w-full sm:w-[200px]`}>
             <option value="">기관 선택</option>
             {orgs.map((o) => (
               <option key={o.id} value={o.id}>
@@ -302,9 +302,9 @@ export default function AdminApp() {
               </option>
             ))}
           </select>
-          <input value={holderName} onChange={(e) => setHolderName(e.target.value)} placeholder="받는 사람 이름" aria-label="받는 사람 이름" maxLength={60} className={`${FIELD} w-[160px]`} />
-          <input value={holderEmail} onChange={(e) => setHolderEmail(e.target.value)} placeholder="이메일 (메모용, 선택)" aria-label="이메일" className={`${FIELD} flex-1`} />
-          <input value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" placeholder="기간(일)" aria-label="유효 기간(일)" className={`${FIELD} w-[90px]`} />
+          <input value={holderName} onChange={(e) => setHolderName(e.target.value)} placeholder="받는 사람 이름" aria-label="받는 사람 이름" maxLength={60} className={`${FIELD} w-full sm:w-[160px]`} />
+          <input value={holderEmail} onChange={(e) => setHolderEmail(e.target.value)} placeholder="이메일 (메모용, 선택)" aria-label="이메일" className={`${FIELD} w-full sm:w-auto sm:flex-1`} />
+          <input value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" placeholder="기간(일)" aria-label="유효 기간(일)" className={`${FIELD} w-full sm:w-[90px]`} />
           <button type="submit" disabled={busy || orgs.length === 0} className={SOFT_BTN}>
             코드 발급
           </button>
