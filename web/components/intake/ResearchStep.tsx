@@ -173,8 +173,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     : state.error ? (cards.length ? "조사를 일부 마쳤어요" : "조사를 마치지 못했어요")
     : "조사를 마쳤어요";
   const elapsedSec = state.elapsedMs ? Math.round(state.elapsedMs / 1000) : null;
-  const researchSummary = [`찾은 문서 ${state.docs.length}건`, `근거 카드 ${cards.length}개`].join(" · ");
-  // 조사가 끝난 뒤에는 한 줄 요약 대신 큰 숫자 칸으로 보여 준다
+  // 한 줄 요약 대신 큰 숫자 칸으로 보여 준다. 걸린 시간은 조사가 끝나야 나온다
   const summaryStats = [
     { label: "찾은 문서", value: state.docs.length, unit: "건", strong: false },
     { label: "근거 카드", value: cards.length, unit: "개", strong: true },
@@ -285,16 +284,13 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
               </div>
               <div role="status">
                 <p key={running ? waiting.key : status} className={`${running ? "research-msg-cycle" : "research-msg"} break-keep text-base font-bold leading-relaxed text-gray-900`}>{status}</p>
-                {running && (state.docs.length > 0 || cards.length > 0) && (
-                  <p className="mt-1 break-keep text-xs leading-relaxed text-gray-600">{researchSummary}</p>
-                )}
                 {org && saveState !== "idle" && (
                   <p className={`mt-1 break-keep text-xs leading-relaxed ${saveState === "failed" ? "font-bold text-primary-deep" : "text-gray-500"}`}>
                     {saveState === "saving" ? "저장하는 중…" : saveState === "failed" ? "저장하지 못했어요. 연결을 확인해 주세요." : `${org.name}에 저장됨`}
                   </p>
                 )}
               </div>
-              {!running && (
+              {(!running || state.docs.length > 0 || cards.length > 0) && (
                 <dl className="grid w-full divide-x divide-gray-200 border-y border-gray-200 py-3.5" style={{ gridTemplateColumns: `repeat(${summaryStats.length}, minmax(0, 1fr))` }}>
                   {summaryStats.map(stat => (
                     <div key={stat.label} className="flex flex-col-reverse">
@@ -306,7 +302,15 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
                   ))}
                 </dl>
               )}
-              {state.status === "running" && <button type="button" onClick={stop} className="rounded-md px-2 py-1 text-sm font-bold text-gray-700 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-secondary-700">조사 중지</button>}
+              {state.status === "running" && (
+                <button type="button" onClick={stop}
+                  className="btn-press flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[14px] border border-gray-200 bg-white text-sm font-bold text-gray-700 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-secondary-700">
+                  <svg aria-hidden="true" className="size-3.5" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="5" y="5" width="14" height="14" rx="3" />
+                  </svg>
+                  조사 중지
+                </button>
+              )}
               {!running && (
                 <button type="button" onClick={() => askToLeave("restart")}
                   className="btn-press flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[14px] bg-secondary-50 text-sm font-bold text-secondary-700 hover:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-secondary-700">
