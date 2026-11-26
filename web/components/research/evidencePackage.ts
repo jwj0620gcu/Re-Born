@@ -12,6 +12,18 @@ export function ymd(d: Date) {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 }
 
+/** 제출 서류 ZIP의 기본 이름(확장자 제외): 국가와 내보낸 시각으로 구분한다. 개인 식별 정보는 넣지 않는다 */
+export function defaultPackageName(country: string | null, when: Date) {
+  const place = safe((country ?? "").replace(/\s*·\s*/g, "-")).replace(/\s+/g, "");
+  return ["COI_제출서류", place, ymd(when), `${pad(when.getHours())}${pad(when.getMinutes())}${pad(when.getSeconds())}`].filter(Boolean).join("_");
+}
+
+/** 사용자가 고친 이름을 내려받을 파일 이름으로: 쓸 수 없는 문자를 바꾸고 .zip을 붙인다. 비어 있으면 기본 이름 */
+export function packageFilename(input: string, fallback: string) {
+  const name = safe(input.replace(/[\u0000-\u001f]/g, "").trim().replace(/\.zip$/i, "")).replace(/^\.+/, "").trim();
+  return `${name || fallback}.zip`;
+}
+
 export interface PackageItem {
   card: EvidenceCard;
   /** 화면에 보이는 쟁점 번호·문장 (마스킹본) */
