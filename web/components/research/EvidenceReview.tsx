@@ -38,7 +38,7 @@ export default function EvidenceReview({
    * 보여 줄 범위. 기본은 쟁점에 바로 답하는 근거(핵심)만 — 부분·배경 근거는 "전체"에서,
    * 채택한 근거는 "채택"에서 모아 보고 바로 해제한다.
    */
-  const [scope, setScope] = useState<"direct" | "all" | "adopted">("direct");
+  const [scope, setScope] = useState<"direct" | "all" | "adopted">(source ? "all" : "direct");
   const adoptedOnly = scope === "adopted";
   const [query, setQuery] = useState("");
   /** 고르는 필터 (QA #30, 시험용): 발행연도·출처. null이면 전체, UNKNOWN이면 "미상"만 */
@@ -89,15 +89,10 @@ export default function EvidenceReview({
   const direct = useMemo(() => matched.filter(card => card.assessment.issue_fit === "direct"), [matched]);
   // 핵심(직접) 근거가 하나도 없으면 빈 화면 대신 전체를 보여 준다. 채택한 근거만 볼 때는 범위를 좁히지 않는다.
   const directOnly = scope === "direct" && direct.length > 0 && !adoptedOnly;
-  /** 탭에 적을 개수 — 그 탭을 눌렀을 때 실제로 보게 될 근거 수와 같게 센다 */
-  function shownCount(list: Card[]) {
-    const directCount = list.filter(card => card.assessment.issue_fit === "direct").length;
-    return scope === "direct" && directCount > 0 && !adoptedOnly ? directCount : list.length;
-  }
   // 쟁점이 하나뿐이면 "모든 쟁점"은 그 쟁점과 같으므로 빼고, 쟁점 탭 하나만 둔다
   const issueTabs = [
-    ...(issues.length > 1 ? [{ id: "all", label: "모든 쟁점", text: `쟁점 ${issues.length}개 한 번에 보기`, count: shownCount(filtered) }] : []),
-    ...issues.map(item => ({ id: item.id, label: `쟁점 ${item.id}`, text: item.text, count: shownCount(filtered.filter(card => card.issueId === item.id)) })),
+    ...(issues.length > 1 ? [{ id: "all", label: "모든 쟁점", text: `쟁점 ${issues.length}개 한 번에 보기`, count: cards.length }] : []),
+    ...issues.map(item => ({ id: item.id, label: `쟁점 ${item.id}`, text: item.text, count: cards.filter(card => card.issueId === item.id).length })),
   ];
   const visible = useMemo(() => orderForReview(directOnly ? direct : matched), [directOnly, direct, matched]);
   /** 실제로 켜진 범위 버튼 — 핵심 근거가 없으면 "전체"로 보여 준다 */

@@ -52,7 +52,7 @@ export default function IssueTabs({ tabs, selected, onSelect }: {
               className={`relative flex min-w-max flex-1 flex-col items-center whitespace-nowrap px-5 pb-2.5 pt-1 text-[0.95rem] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-secondary-700 ${on ? "font-bold text-brand-blue" : "font-semibold text-gray-500 hover:text-gray-800"}`}>
               {tab.label}
               {/* 근거 수는 쟁점 이름 아래 작은 글씨로 */}
-              <span className={`mt-0.5 text-xs font-semibold tabular-nums ${on ? "text-brand-blue/70" : "text-gray-400"}`}>근거 {tab.count}개</span>
+              <span className={`mt-0.5 text-xs font-semibold tabular-nums ${on ? "text-brand-blue/70" : "text-gray-400"}`}>전체 근거 {tab.count}개</span>
               {/* 고른 탭의 파란 밑줄 — 회색 기준선 위에 겹친다 */}
               <span aria-hidden="true" className={`absolute inset-x-0 -bottom-[2px] h-[3px] rounded-full transition-colors ${on ? "bg-brand-blue" : "bg-transparent"}`} />
             </button>

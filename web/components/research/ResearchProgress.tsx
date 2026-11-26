@@ -1,6 +1,6 @@
 import { courtDate } from "@/lib/research/courtDate";
 import type { ReactNode } from "react";
-import type { DocRow } from "@/lib/research/types";
+import type { DocRow, EvidenceCard } from "@/lib/research/types";
 
 function sourceUrl(value: string): URL | null {
   try {
@@ -59,24 +59,41 @@ function Folded({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function ResearchProgress({ documents, evidenceByDocument, issues, running, onReviewSource }: {
+export default function ResearchProgress({ documents, cards, issues, running, onReviewSource }: {
   documents: DocRow[];
-  evidenceByDocument: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  cards: readonly Pick<EvidenceCard, "issueId" | "docId" | "url" | "meta">[];
   issues: { id: string; text: string }[];
   running: boolean;
   onReviewSource: (row: DocRow, issueId: string) => void;
 }) {
+  const rowsById = new Map<string, DocRow>();
+  for (const row of documents) {
+    if (row.docId) rowsById.set(row.docId, row);
+  }
+  const evidenceByIssue = new Map<string, Map<string, { row: DocRow; count: number }>>();
+  for (const card of cards) {
+    const group = evidenceByIssue.get(card.issueId) ?? new Map<string, { row: DocRow; count: number }>();
+    const prior = group.get(card.docId);
+    // 이전에 저장한 조사에서는 시간 초과가 문서 ID를 지웠을 수 있다.
+    const row = rowsById.get(card.docId) ?? prior?.row ?? {
+      url: card.url, title: card.meta.title ?? card.url, publisher: card.meta.publisher,
+      published: card.meta.published, coverage: card.meta.coverage,
+      issueIds: [card.issueId], seriesId: null, docId: card.docId, level: { kind: "collected" },
+    };
+    group.set(card.docId, { row, count: (prior?.count ?? 0) + 1 });
+    evidenceByIssue.set(card.issueId, group);
+  }
   return (
     <section aria-labelledby="source-ledger" className="border-t border-gray-200">
       <h2 id="source-ledger" className="px-4 py-3 text-base font-bold text-gray-900 sm:px-6">쟁점별 문서 목록</h2>
       <div className="divide-y divide-gray-200 border-t border-gray-200">
         {issues.map(issue => {
           const matches = documents.filter(row => row.issueIds.includes(issue.id));
-          const count = (row: DocRow) => (row.docId ? evidenceByDocument.get(row.docId)?.get(issue.id) : undefined) ?? 0;
-          // 근거가 나온 문서만 보여 준다. 읽었지만 근거가 없던 문서는 숨기고, 읽지 않은 문서는 링크만 남겨 접어 둔다
-          const withEvidence = matches.filter(row => count(row) > 0);
-          const unread = matches.filter(row => row.level.kind !== "read" && count(row) === 0);
-          const evidenceTotal = withEvidence.reduce((sum, row) => sum + count(row), 0);
+          const withEvidence = [...(evidenceByIssue.get(issue.id)?.values() ?? [])];
+          const evidenceIds = new Set(withEvidence.map(({ row }) => row.docId));
+          const evidenceUrls = new Set(withEvidence.map(({ row }) => row.url));
+          const unread = matches.filter(row => row.level.kind !== "read" && !evidenceIds.has(row.docId) && !evidenceUrls.has(row.url));
+          const evidenceTotal = withEvidence.reduce((sum, entry) => sum + entry.count, 0);
           // 쟁점마다 접어 두고(토글), 제목 줄에 문서·근거 수만 보여 준다 — 펼치면 문서 목록
           return (
             <details key={issue.id} className="group">
@@ -98,8 +115,8 @@ export default function ResearchProgress({ documents, evidenceByDocument, issues
                 <p className="mt-2 text-sm text-gray-600">{running ? "근거를 찾으면 여기에 표시됩니다." : matches.length ? "이 쟁점에서 근거가 나온 문서가 없습니다." : "이 쟁점에서 찾은 문서가 없습니다."}</p>
               ) : (
                 <ul className="mt-2 divide-y divide-gray-100">
-                  {withEvidence.map(row => (
-                    <DocumentRow key={row.key ?? row.url} row={row} running={running} evidence={count(row)} onReview={() => onReviewSource(row, issue.id)} />
+                  {withEvidence.map(({ row, count }) => (
+                    <DocumentRow key={row.docId ?? row.url} row={row} running={running} evidence={count} onReview={() => onReviewSource(row, issue.id)} />
                   ))}
                 </ul>
               )}
