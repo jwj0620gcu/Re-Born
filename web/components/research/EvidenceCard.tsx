@@ -85,7 +85,8 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
   const tone = pctTone(card.pct);
 
   return (
-    <article key={evidenceIdentity(card)} className={`research-msg @container min-w-0 overflow-hidden rounded-2xl border bg-white ${adopted ? "border-secondary-400" : "border-gray-200"}`} aria-label="근거 상세">
+    <article key={evidenceIdentity(card)} className={`research-msg @container min-w-0 overflow-hidden rounded-2xl border bg-white ${adopted ? "border-[#1e3a8a] ring-2 ring-[#1e3a8a]" : "border-gray-200"}`} aria-label="근거 상세">
+      {/* 채택한 카드는 채택 버튼과 같은 진한 남색으로 두껍게 두른다 — 1px 테두리 + 2px 링(자리를 밀지 않는다) */}
       <header className="border-b border-gray-200 px-4 pb-4 pt-5 sm:px-6">
         <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
