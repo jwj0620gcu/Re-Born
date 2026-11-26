@@ -216,15 +216,6 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     });
   }, [onSnapshot, input, state, originals, adopted, corrections, numberingInput, saveState]);
 
-  const evidenceByDocument = useMemo(() => {
-    const result = new Map<string, Map<string, number>>();
-    for (const card of cards) {
-      const byIssue = result.get(card.docId) ?? new Map<string, number>();
-      byIssue.set(card.issueId, (byIssue.get(card.issueId) ?? 0) + 1);
-      result.set(card.docId, byIssue);
-    }
-    return result;
-  }, [cards]);
   const reviewedIssues = input?.issues.map((item, index) => ({ id: item.id, text: issues[index] ?? item.text })) ?? [];
   const waiting = useWaitingMessage(state, running);
   const status = running ? waiting.message
@@ -405,7 +396,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
               )}
             </div>
             {(state.docs.length > 0 || !running) && (
-              <ResearchProgress documents={state.docs} evidenceByDocument={evidenceByDocument} issues={reviewedIssues}
+              <ResearchProgress documents={state.docs} cards={cards} issues={reviewedIssues}
                 running={running} onReviewSource={reviewSource} />
             )}
           </aside>
