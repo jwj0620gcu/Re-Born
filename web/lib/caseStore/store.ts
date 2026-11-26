@@ -71,20 +71,33 @@ function parseReview(v: unknown): Review {
   return { corrections, numbering };
 }
 
-export async function listCases(orgId: string): Promise<CaseSummary[]> {
+const CASES_PER_PAGE = 30;
+
+export interface CasePage {
+  cases: CaseSummary[];
+  nextOffset: number | null;
+}
+
+/** 기관의 실제 저장된 결과를 최근 검토한 순서로 읽는다. */
+export async function listCases(orgId: string, offset = 0): Promise<CasePage> {
   const { data, error } = await getSupabase()
     .from("cases")
-    .select("id, title, conditions, updated_at")
+    .select("id, title, conditions, updated_at, research_runs!inner()")
     .eq("org_id", orgId)
     .order("updated_at", { ascending: false })
-    .limit(30);
+    .order("id")
+    .range(offset, offset + CASES_PER_PAGE);
   if (error) throw new Error(error.message);
-  return (data ?? []).map((row) => ({
-    id: row.id as string,
-    title: row.title as string,
-    country: parseConditions(row.conditions).country,
-    updatedAt: row.updated_at as string,
-  }));
+  const rows = data ?? [];
+  return {
+    cases: rows.slice(0, CASES_PER_PAGE).map((row) => ({
+      id: row.id as string,
+      title: row.title as string,
+      country: parseConditions(row.conditions).country,
+      updatedAt: row.updated_at as string,
+    })),
+    nextOffset: rows.length > CASES_PER_PAGE ? offset + CASES_PER_PAGE : null,
+  };
 }
 
 /** 사건을 만들고 id를 돌려준다 */
