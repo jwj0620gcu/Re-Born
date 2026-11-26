@@ -239,7 +239,8 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
   const checkKind = currentKind === "countryRegion" && countryAnswered ? "region" : currentKind;
   // 추천 칩: 지금 질문에 AI가 붙여 준 답 후보(대화·자료에 맞게). 고정 목록은 쓰지 않는다.
   // "모르겠습니다" 버튼은 두지 않는다 — 모르면 입력칸에 적는다
-  const chips = finished || pending ? [] : (questions[idx]?.chips ?? []);
+  // 어시스턴트 말풍선이 아직 쓰이는 중이면(typingIdx) 숨겼다가, 질문을 다 쓴 뒤에 나타난다
+  const chips = finished || pending || typingIdx >= 0 ? [] : (questions[idx]?.chips ?? []);
   // 살펴본 항목 수 (박해 질문 포함, 새 상태 없이 qa에서 계산)
   const timeLabel = new Date(startedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
@@ -476,7 +477,8 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
           {chips.length > 0 && (
             // 입력칸과 같은 모서리(14px). 빛이 테두리를 따라 돈다(.chip-shine)
             // 입력창과 16px 띄운다 — 버튼과 입력창이 붙어 보이지 않으면서 한 묶음으로 읽히게
-            <div className="mb-4 flex flex-wrap justify-center gap-2">
+            // 질문을 다 쓴 뒤 아래에서 살짝 떠오른다(.rise-in)
+            <div className="rise-in mb-4 flex flex-wrap justify-center gap-2">
               {chips.map((c) => (
                 <button
                   key={c}
