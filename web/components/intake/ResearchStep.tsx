@@ -301,7 +301,13 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
 
   return (
     <StepShell current="confirm" hideProgress title={null} maxWidth={1260}>
-      <section aria-labelledby="workspace-title">
+      {/*
+        넓은 화면은 2열 × 3줄 격자: 1줄 = [제목] [COI 검토·쟁점 탭], 2줄 = 알림(양쪽), 3줄 = [조사 현황] [보기 도구·카드].
+        같은 줄에 두어 오른쪽 보기 도구가 왼쪽 조사 현황 카드와 같은 높이에서 시작한다. COI 검토·탭은 로고 높이까지 끌어올린다.
+      */}
+      <section aria-labelledby="workspace-title"
+        className="grid items-start gap-x-5 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
         <button type="button" onClick={() => askToLeave("back")} className="mb-4 rounded-md py-2 text-sm font-bold text-gray-700 hover:text-secondary-700 focus-visible:outline-2 focus-visible:outline-secondary-700">
           <span aria-hidden="true" className="mr-2">←</span>{resume ? "처음으로" : "쟁점 확정으로"}
         </button>
@@ -320,7 +326,9 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             })}
           </div>
         </header>
+        </div>
 
+        <div className="min-w-0 lg:col-span-2 lg:row-start-2">
         {state.error && (
           <div role="alert" className="mt-4 rounded-xl border border-primary-lighter bg-primary-lightest px-4 py-3 text-sm leading-relaxed text-primary-deep break-keep">{state.error.message}</div>
         )}
@@ -336,10 +344,10 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             </div>
           </section>
         )}
+        </div>
 
-        <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
           <aside ref={progressRef} tabIndex={-1} aria-label="조사 현황"
-            className="min-w-0 rounded-3xl border border-secondary-100 bg-white/90 shadow-[0_14px_40px_-24px_rgb(15_27_61/0.35)] lg:sticky lg:top-5 lg:max-h-[calc(100dvh-2.5rem)] lg:overflow-y-auto">
+            className="mt-5 min-w-0 lg:col-start-1 lg:row-start-3 rounded-3xl border border-secondary-100 bg-white/90 shadow-[0_14px_40px_-24px_rgb(15_27_61/0.35)] lg:sticky lg:top-5 lg:max-h-[calc(100dvh-2.5rem)] lg:overflow-y-auto">
             <div className="flex flex-col items-center gap-4 px-4 py-6 text-center">
               <div aria-hidden="true" className="relative grid size-24 place-items-center">
                 {running && <span className="research-ring absolute inset-0 rounded-full" />}
@@ -371,14 +379,17 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             )}
           </aside>
 
-          <div ref={reviewRef} tabIndex={-1} className="min-w-0 scroll-mt-5 rounded-2xl">
             <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={cards} issues={reviewedIssues}
               running={running} source={source} adopted={adoptedIds} adoptedCount={adoptedCards.length}
               onClearSource={() => setSource(null)} onToggle={toggle} onAdoptMany={adoptMany}
-              onExport={() => {exportDialog.current?.showModal(); }} />
-
-          </div>
-        </div>
+              onExport={() => {exportDialog.current?.showModal(); }}
+              bodyRef={reviewRef}
+              layout={{
+                // 넓은 화면: 섹션 상자를 없애(contents) 윗부분·아랫부분을 바깥 격자에 직접 놓는다
+                section: "mt-5 lg:mt-0 lg:contents",
+                head: "lg:col-start-2 lg:row-start-1 lg:-mt-16",
+                body: "lg:col-start-2 lg:row-start-3 lg:mt-5",
+              }} />
       </section>
 
       <dialog ref={exportDialog} aria-labelledby="export-title"

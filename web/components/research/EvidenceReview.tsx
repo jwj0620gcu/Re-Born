@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { orderForReview } from "@/lib/research/score";
 import type { EvidenceCard as Card } from "@/lib/research/types";
@@ -8,7 +8,7 @@ import EvidenceCard, { locationText } from "./EvidenceCard";
 import IssueTabs from "./IssueTabs";
 
 export default function EvidenceReview({
-  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onAdoptMany, onExport,
+  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onAdoptMany, onExport, layout, bodyRef,
 }: {
   cards: Card[];
   issues: { id: string; text: string }[];
@@ -21,6 +21,10 @@ export default function EvidenceReview({
   /** 여러 근거를 한 번에 채택(on) 또는 해제 — 쟁점 단위 전체 선택 */
   onAdoptMany?: (ids: string[], on: boolean) => void;
   onExport: () => void;
+  /** 바깥 격자에 윗부분(head: 제목·탭)과 아랫부분(body: 보기 도구·카드)을 따로 놓을 때 쓰는 class */
+  layout?: { section?: string; head?: string; body?: string };
+  /** 아랫부분(보기 도구·카드) — 문서 목록에서 "근거 보기"를 누르면 여기로 초점을 옮긴다 */
+  bodyRef?: RefObject<HTMLDivElement | null>;
 }) {
   const [issue, setIssue] = useState(source?.issueId ?? "all");
   /**
@@ -101,7 +105,9 @@ export default function EvidenceReview({
   const showToolbar = cards.length > 0 || hasFilters;
 
   return (
-    <section aria-labelledby="evidence-review-title" className="min-w-0">
+    <section aria-labelledby="evidence-review-title" className={`min-w-0 ${layout?.section ?? ""}`}>
+      {/* 윗부분(제목·쟁점 탭)과 아랫부분(보기 도구·카드)을 나눠 둔다 — 조사 화면이 둘을 다른 줄에 놓을 수 있게(layout) */}
+      <div className={`min-w-0 ${layout?.head ?? ""}`}>
       {/* ① 제목 + 주요 행동(내보내기) */}
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-3">
         <h2 id="evidence-review-title" className="text-lg font-bold tracking-tight text-gray-900 sm:text-xl">COI 검토</h2>
@@ -119,7 +125,9 @@ export default function EvidenceReview({
       {issues.length > 0 && showToolbar && (
         <IssueTabs tabs={issueTabs} selected={issues.length === 1 && issue === "all" ? issues[0].id : issue} onSelect={setIssue} />
       )}
+      </div>
 
+      <div ref={bodyRef} tabIndex={bodyRef ? -1 : undefined} className={`min-w-0 scroll-mt-5 rounded-2xl ${layout?.body ?? ""}`}>
       {/* ③ 보기 도구: 왼쪽은 무엇을 볼지(범위·검색·채택만), 오른쪽은 카드 넘기기 */}
       {showToolbar && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -180,7 +188,7 @@ export default function EvidenceReview({
       )}
 
       {selected ? (
-        <EvidenceCard card={selected} issueText={issueDetail?.text}adopted={adopted.has(selected.id)} running={running}
+        <EvidenceCard card={selected} issueText={issueDetail?.text} adopted={adopted.has(selected.id)} running={running}
           onToggle={() => onToggle(selected.id)} />
       ) : (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 break-keep">
@@ -189,6 +197,7 @@ export default function EvidenceReview({
           {hasFilters && <button type="button" onClick={resetFilters} className="mt-3 font-bold text-secondary-700 underline">모든 근거 보기</button>}
         </div>
       )}
+      </div>
     </section>
   );
 }
