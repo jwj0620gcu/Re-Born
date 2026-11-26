@@ -8,7 +8,7 @@ import type { ResearchEvent, ResearchInput } from "./types";
 export const RESEARCH_ENDPOINT = "/api/research";
 export const MAX_ISSUES = 6;
 export const MAX_ISSUE_TEXT = 500;
-export const MAX_FIELD_TEXT = 60;
+export const MAX_FIELD_TEXT = 100;
 export const MAX_BODY_BYTES = 16 * 1024;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
