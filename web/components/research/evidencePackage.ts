@@ -294,8 +294,9 @@ export function buildEvidenceStatement(
         row.title,
         row.published,
         row.publisher,
-        row.issues.map(issue => [issue.issueLabel, ...issue.entries.map(entry =>
-          `- ${entry.purpose.trim().replace(/[.。]+$/, "")}${entry.pages ? ` (${entry.pages})` : ""}`)].join("\n")).join("\n"),
+        // 쟁점 문장은 조사용 질문이라 싣지 않고 입증취지만 적는다
+        row.issues.flatMap(issue => issue.entries).map((entry, _, all) =>
+          `${all.length > 1 ? "- " : ""}${entry.purpose.trim().replace(/[.。]+$/, "")}${entry.pages ? ` (${entry.pages})` : ""}`).join("\n"),
       ]),
     } },
     { text: "초안입니다. 제출 전에 사건·당사자 표시를 채우고 입증취지를 원문과 대조하여 확인하여 주시기 바랍니다.", style: "evidence" },

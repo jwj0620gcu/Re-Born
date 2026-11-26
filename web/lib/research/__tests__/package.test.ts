@@ -207,8 +207,8 @@ describe("증거설명서 초안", () => {
       "- &lt;공개 자료&gt; &amp; 검토값</w:t><w:br/><w:t xml:space=\"preserve\">두 번째 줄 (7쪽)"]) {
       expect(docx).toContain(value);
     }
-    // 검토용 메모는 법원 제출 서식에 싣지 않는다
-    for (const value of ["판정 부분", "불리·한정 근거", "전국 일반화 어려움"]) expect(docx).not.toContain(value);
+    // 검토용 메모와 조사용 쟁점 문장은 법원 제출 서식에 싣지 않는다
+    for (const value of ["판정 부분", "불리·한정 근거", "전국 일반화 어려움", "과거 쟁점", "귀국 위험"]) expect(docx).not.toContain(value);
   });
 
   it("채택을 취소한 뒤 세 산출물에서 남은 원문 번호가 같고 취소한 입증취지는 빠진다", async () => {
