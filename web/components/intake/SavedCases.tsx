@@ -6,6 +6,8 @@ import { useCaseOrg } from "@/lib/caseStore/useCaseOrg";
 import { countryFlagCode } from "@/lib/countryFlags";
 import "flag-icons/css/flag-icons.min.css";
 
+const COLLAPSED_KEY = "record.historySidebar.collapsed";
+
 const dateLabel = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "short", day: "numeric" });
 
 export default function SavedCases({ children, onOpen }: {
@@ -16,6 +18,8 @@ export default function SavedCases({ children, onOpen }: {
   const orgId = org?.id;
   const [page, setPage] = useState<CasePage | null>(null);
   const [expanded, setExpanded] = useState(false);
+  // 데스크톱에서 접어 둔 상태는 다음 방문에도 유지한다
+  const [collapsed, setCollapsed] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(COLLAPSED_KEY) === "1");
   const [opening, setOpening] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -89,12 +93,25 @@ export default function SavedCases({ children, onOpen }: {
     }
   }
 
+  function toggleCollapsed() {
+    setCollapsed(current => {
+      const next = !current;
+      try {
+        if (next) window.localStorage.setItem(COLLAPSED_KEY, "1");
+        else window.localStorage.removeItem(COLLAPSED_KEY);
+      } catch {
+        // 저장이 막힌 브라우저에서는 이번 방문 동안만 유지한다
+      }
+      return next;
+    });
+  }
+
   const busy = opening !== null || removing !== null || loadingMore;
 
   return (
     <div className="lg:flex lg:min-h-dvh">
       {org && (
-        <aside aria-label="이전 조사" className="min-w-0 border-b border-[#dce5f1] bg-[#f6f8fc] lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0 xl:w-72">
+        <aside aria-label="이전 조사" className={`min-w-0 border-b border-[#dce5f1] bg-[#f6f8fc] lg:sticky lg:top-0 lg:flex lg:h-dvh lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0 lg:transition-[width] lg:duration-200 motion-reduce:transition-none ${collapsed ? "lg:w-14" : "lg:w-64 xl:w-72"}`}>
           <button
             type="button"
             aria-expanded={expanded}
@@ -105,10 +122,27 @@ export default function SavedCases({ children, onOpen }: {
             이전 조사
             <span aria-hidden="true" className={`mr-0.5 size-2 border-r-2 border-b-2 border-current ${expanded ? "translate-y-0.5 rotate-225" : "-translate-y-0.5 rotate-45"}`} />
           </button>
-          <div id="saved-research-history" className={`min-h-0 flex-col lg:flex lg:flex-1 ${expanded ? "flex" : "hidden"}`}>
-            <div className="px-4 pt-1 pb-3 lg:px-5 lg:pt-7 lg:pb-5">
-              <h2 className="hidden text-sm font-bold text-[#0f1b3d] lg:block">이전 조사</h2>
-              <p className="truncate text-xs text-slate-600 lg:mt-1" title={org.name}>{org.name}</p>
+          <div className={`hidden items-center pt-5 lg:flex ${collapsed ? "justify-center" : "justify-between pr-3 pl-5"}`}>
+            {!collapsed && <h2 className="text-sm font-bold text-[#0f1b3d]">이전 조사</h2>}
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              aria-controls="saved-research-history"
+              aria-label={collapsed ? "이전 조사 펼치기" : "이전 조사 접기"}
+              title={collapsed ? "이전 조사 펼치기" : "이전 조사 접기"}
+              onClick={toggleCollapsed}
+              className="flex size-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-[#e3ebf7] hover:text-[#0f1b3d] focus-visible:outline-2 focus-visible:outline-brand-blue"
+            >
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2.5" y="3.5" width="15" height="13" rx="2.5" />
+                <path d="M7.5 3.5v13" />
+                {collapsed ? <path d="m11 8 2 2-2 2" /> : <path d="m13 8-2 2 2 2" />}
+              </svg>
+            </button>
+          </div>
+          <div id="saved-research-history" className={`min-h-0 flex-col lg:flex-1 ${expanded ? "flex" : "hidden"} ${collapsed ? "lg:hidden" : "lg:flex"}`}>
+            <div className="px-4 pt-1 pb-3 lg:px-5 lg:pt-0 lg:pb-4">
+              <p className="truncate text-xs text-slate-600" title={org.name}>{org.name}</p>
             </div>
             <div className="max-h-[55dvh] min-h-0 overflow-y-auto overscroll-contain px-3 pb-4 lg:max-h-none lg:flex-1">
               {notice && <p role="alert" className="px-2 py-2 text-sm text-amber-800">{notice}</p>}
@@ -120,13 +154,14 @@ export default function SavedCases({ children, onOpen }: {
                 ) : <p role="status" className="px-2 py-2 text-sm text-slate-600">이전 조사를 불러오는 중…</p>
               )}
               {page?.cases.length === 0 && <p className="px-2 py-2 text-sm text-slate-600">저장된 조사가 없어요.</p>}
-              <ul className="flex flex-col gap-1">
+              <ul className="flex flex-col divide-y divide-[#e4eaf3]">
                 {page?.cases.map(item => {
                   const country = item.country?.split(/\s*·\s*/)[0];
                   const code = country ? countryFlagCode(country) : undefined;
                   const updated = new Date(item.updatedAt);
                   return (
-                    <li key={item.id} className="group flex min-w-0 items-center rounded-lg hover:bg-[#eaf0fa] focus-within:bg-[#eaf0fa]">
+                    <li key={item.id} className="py-0.5">
+                      <div className="group flex min-w-0 items-center rounded-lg hover:bg-[#eaf0fa] focus-within:bg-[#eaf0fa]">
                       <button
                         type="button"
                         onClick={() => open(item.id)}
@@ -155,6 +190,7 @@ export default function SavedCases({ children, onOpen }: {
                       >
                         {confirming === item.id ? "정말 지우기" : "지우기"}
                       </button>
+                      </div>
                     </li>
                   );
                 })}
