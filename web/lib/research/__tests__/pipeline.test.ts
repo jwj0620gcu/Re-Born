@@ -5,7 +5,7 @@ import { extractParagraphs } from "../extract";
 import * as extractModule from "../extract";
 import { sha256 } from "../fetchDoc";
 import type { LlmConfig } from "../openai";
-import { DEFAULT_OPTIONS, runResearch, type PipelineDeps } from "../pipeline";
+import { DEFAULT_OPTIONS, preferStated, runResearch, type PipelineDeps } from "../pipeline";
 import type { ResearchPlan } from "../plan";
 import { repairAnnotations, type RawJudgement } from "../select";
 import type { ResearchEvent, ResearchInput } from "../types";
@@ -350,4 +350,17 @@ it("긴 PDF의 검증된 발췌를 번역보다 먼저 전송하고 번역 실�
   });
   expect(cards).toHaveLength(2);
   expect(cards.every(card => card.original.length > 0 && card.translation.length === 0)).toBe(true);
+});
+
+describe("발행일 고르기", () => {
+  it("본문과 머리의 연도가 같으면 머리의 ISO 날짜를 쓴다", () => {
+    expect(preferStated("Monday, 25 Feb 2019 05:15", "2019-02-25")).toBe("2019-02-25");
+    expect(preferStated(null, "2019-02-25")).toBe("2019-02-25");
+    expect(preferStated("14 June 2017", null)).toBe("14 June 2017");
+  });
+
+  it("연도가 다르거나 머리 값이 ISO가 아니면 본문에 적힌 값을 따른다", () => {
+    expect(preferStated("March 2025", "2019-02-25")).toBe("March 2025");
+    expect(preferStated("20 December 2021", "April 2021")).toBe("20 December 2021");
+  });
 });
