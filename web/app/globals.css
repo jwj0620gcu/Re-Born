@@ -114,6 +114,14 @@ body {
   animation-delay: var(--lag);
 }
 
+/* 조사 진행 막대: 채워진 부분에 빛이 흘러 멈춰 있지 않다는 것을 보여 준다 */
+.research-bar-fill {
+  background: linear-gradient(90deg, var(--color-brand-blue) 0%, #7fb0ff 50%, var(--color-brand-blue) 100%);
+  background-size: 200% 100%;
+  transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: researchShimmer 2.2s linear infinite;
+}
+
 @keyframes researchMsg {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
@@ -141,7 +149,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .evidence-in, .research-msg, .research-ring, .research-orbit-arc, .research-skeleton { animation: none; }
+  .evidence-in, .research-msg, .research-ring, .research-orbit-arc, .research-bar-fill, .research-skeleton { animation: none; }
 }
 
 /* ── 평평한 버튼의 누름 반응: 색은 부드럽게 바뀌고, 누르는 동안 살짝 작아진다 ── */

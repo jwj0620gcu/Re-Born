@@ -10,6 +10,7 @@ import SubmissionMetadataPanel from "@/components/research/SubmissionMetadataPan
 import SubmissionPackage from "@/components/research/SubmissionPackage";
 import { checkSubmissionMetadata, withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import { useResearch } from "@/components/research/useResearch";
+import ResearchMeter from "@/components/research/ResearchMeter";
 import { useWaitingMessage } from "@/components/research/useWaitingMessage";
 import { researchIssues } from "@/lib/caseConditions";
 import { countryFlagCode } from "@/lib/countryFlags";
@@ -287,6 +288,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
                   </p>
                 )}
               </div>
+              {running && <ResearchMeter stages={state.stages} docs={state.docs} />}
               {(!running || state.docs.length > 0 || cards.length > 0) && (
                 <dl className="grid w-full divide-x divide-gray-200 border-y border-gray-200 py-3.5" style={{ gridTemplateColumns: `repeat(${summaryStats.length}, minmax(0, 1fr))` }}>
                   {summaryStats.map(stat => (
