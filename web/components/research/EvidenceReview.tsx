@@ -47,8 +47,9 @@ export default function EvidenceReview({
     const directCount = list.filter(card => card.assessment.issue_fit === "direct").length;
     return scope === "direct" && directCount > 0 && !adoptedOnly ? directCount : list.length;
   }
+  // 쟁점이 하나뿐이면 "모든 쟁점"은 그 쟁점과 같으므로 빼고, 쟁점 탭 하나만 둔다
   const issueTabs = [
-    { id: "all", label: "모든 쟁점", text: `쟁점 ${issues.length}개 한 번에 보기`, count: shownCount(filtered) },
+    ...(issues.length > 1 ? [{ id: "all", label: "모든 쟁점", text: `쟁점 ${issues.length}개 한 번에 보기`, count: shownCount(filtered) }] : []),
     ...issues.map(item => ({ id: item.id, label: `쟁점 ${item.id}`, text: item.text, count: shownCount(filtered.filter(card => card.issueId === item.id)) })),
   ];
   const visible = useMemo(() => orderForReview(directOnly ? direct : matched), [directOnly, direct, matched]);
@@ -109,10 +110,10 @@ export default function EvidenceReview({
         </div>
       </header>
 
-      {issues.length > 1 && (cards.length > 0 || hasFilters) && (
+      {issues.length > 0 && (cards.length > 0 || hasFilters) && (
         <div role="group" aria-label="쟁점별 보기" className="mb-3 grid auto-cols-[minmax(7.5rem,1fr)] grid-flow-col gap-2 overflow-x-auto">
           {issueTabs.map(tab => {
-            const on = issue === tab.id;
+            const on = issue === tab.id || (issues.length === 1 && issue === "all");
             return (
               <button key={tab.id} type="button" aria-pressed={on} onClick={() => setIssue(tab.id)} title={tab.text}
                 className={`flex min-w-0 flex-col items-start rounded-xl border px-3.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 ${on ? "border-secondary-700 bg-secondary-700 text-white" : "border-gray-200 bg-white text-gray-800 hover:border-secondary-200 hover:bg-secondary-50"}`}>
