@@ -22,23 +22,34 @@ export default function EvidenceReview({
 }) {
   const adoptedCountId = useId();
   const [issue, setIssue] = useState(source?.issueId ?? "all");
-  const [adoptedOnly, setAdoptedOnly] = useState(false);
-  /** 기본은 쟁점에 바로 답하는 근거만 — 부분·배경 근거는 "전체"에서 본다 */
-  const [scope, setScope] = useState<"direct" | "all">("direct");
+  /**
+   * 보여 줄 범위. 기본은 쟁점에 바로 답하는 근거(핵심)만 — 부분·배경 근거는 "전체"에서,
+   * 채택한 근거는 "채택"에서 모아 보고 바로 해제한다.
+   */
+  const [scope, setScope] = useState<"direct" | "all" | "adopted">("direct");
+  const adoptedOnly = scope === "adopted";
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<{ id: string; identity: string } | null>(null);
 
-  /** 쟁점을 뺀 나머지 조건(검색·채택·문서)에 맞는 근거 — 쟁점 탭마다 개수를 세는 데도 쓴다 */
-  const filtered = useMemo(() => {
+  /** 쟁점·채택을 뺀 나머지 조건(검색·문서)에 맞는 근거 */
+  const searched = useMemo(() => {
     const term = query.trim().toLowerCase();
     return cards.filter(card => {
-      if (adoptedOnly && !adopted.has(card.id)) return false;
       if (source && card.docId !== source.docId) return false;
       if (!term) return true;
       const fields = [card.meta.title, card.meta.publisher, locationText(card), ...card.original.map(p => p.text), ...card.translation];
       return fields.some(field => field?.toLowerCase().includes(term));
     });
-  }, [cards, source, query, adoptedOnly, adopted]);
+  }, [cards, source, query]);
+  /** 쟁점을 뺀 나머지 조건(검색·채택·문서)에 맞는 근거 — 쟁점 탭마다 개수를 세는 데도 쓴다 */
+  const filtered = useMemo(() => adoptedOnly ? searched.filter(card => adopted.has(card.id)) : searched, [searched, adoptedOnly, adopted]);
+  /** 범위 버튼에 적을 수 — 지금 쟁점 탭 안에서 (채택 여부와 상관없이) 센다 */
+  const searchedHere = issue === "all" ? searched : searched.filter(card => card.issueId === issue);
+  const scopeCounts = {
+    direct: searchedHere.filter(card => card.assessment.issue_fit === "direct").length,
+    all: searchedHere.length,
+  };
+  const adoptedHere = searchedHere.filter(card => adopted.has(card.id)).length;
   const matched = useMemo(() => issue === "all" ? filtered : filtered.filter(card => card.issueId === issue), [filtered, issue]);
   const direct = useMemo(() => matched.filter(card => card.assessment.issue_fit === "direct"), [matched]);
   // 핵심(직접) 근거가 하나도 없으면 빈 화면 대신 전체를 보여 준다. 채택한 근거만 볼 때는 범위를 좁히지 않는다.
@@ -54,6 +65,8 @@ export default function EvidenceReview({
     ...issues.map(item => ({ id: item.id, label: `쟁점 ${item.id}`, text: item.text, count: shownCount(filtered.filter(card => card.issueId === item.id)) })),
   ];
   const visible = useMemo(() => orderForReview(directOnly ? direct : matched), [directOnly, direct, matched]);
+  /** 실제로 켜진 범위 버튼 — 핵심 근거가 없으면 "전체"로 보여 준다 */
+  const shownScope = scope === "direct" && !directOnly ? "all" : scope;
 
   const exactIndex = visible.findIndex(card => card.id === selection?.id);
   const equivalentIndex = exactIndex < 0 && selection ? visible.findIndex(card => evidenceIdentity(card) === selection.identity) : -1;
@@ -74,7 +87,7 @@ export default function EvidenceReview({
   }
   function resetFilters() {
     setIssue("all");
-    setAdoptedOnly(false);
+    setScope("direct");
     setQuery("");
     onClearSource();
   }
@@ -116,11 +129,15 @@ export default function EvidenceReview({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div role="group" aria-label="보여 줄 근거 범위" className="inline-flex rounded-lg border border-gray-200 bg-white p-1 text-sm">
-              {([["direct", "핵심 근거", direct.length], ["all", "전체", matched.length]] as const).map(([value, label, count]) => {
-                const on = (value === "direct") === directOnly;
+              {([
+                ["direct", "핵심 근거", scopeCounts.direct, "쟁점에 바로 답하는 문단만"],
+                ["all", "전체", scopeCounts.all, "부분·배경 근거까지"],
+                ["adopted", "채택", adoptedHere, "채택한 근거만 모아 보고 바로 해제"],
+              ] as const).map(([value, label, count, hint]) => {
+                const on = value === shownScope;
                 return (
-                  <button key={value} type="button" aria-pressed={on} disabled={value === "direct" && direct.length === 0} onClick={() => setScope(value)}
-                    title={value === "direct" ? "쟁점에 바로 답하는 문단만" : "부분·배경 근거까지"}
+                  <button key={value} type="button" aria-pressed={on} disabled={value === "direct" && scopeCounts.direct === 0} onClick={() => setScope(value)}
+                    title={hint}
                     className={`rounded-md px-3 py-1 font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 ${on ? "bg-secondary-700 text-white" : "text-gray-700 hover:bg-secondary-50"}`}>
                     {label} <span className="font-semibold tabular-nums opacity-80">{count}</span>
                   </button>
@@ -135,10 +152,6 @@ export default function EvidenceReview({
               <input type="search" placeholder="원문·번역·출처 검색" value={query} onChange={event => setQuery(event.target.value)}
                 className="h-10 w-48 min-w-0 rounded-lg border border-gray-200 bg-white pl-8 pr-2.5 text-sm focus-visible:outline-2 focus-visible:outline-secondary-700" />
             </label>
-            <button type="button" aria-pressed={adoptedOnly} onClick={() => setAdoptedOnly(on => !on)}
-              className={`h-10 rounded-lg border px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${adoptedOnly ? "border-secondary-700 bg-secondary-50 text-secondary-800" : "border-gray-200 bg-white text-gray-700 hover:bg-secondary-50"}`}>
-              {adoptedOnly ? "✓ " : ""}채택한 근거만
-            </button>
             {source && (
               <button onClick={onClearSource} type="button" title={source.title}
                 className="h-10 rounded-lg border border-secondary-100 bg-secondary-50 px-3 text-sm font-bold text-secondary-800 hover:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-secondary-700">
@@ -167,7 +180,8 @@ export default function EvidenceReview({
           onToggle={() => onToggle(selected.id)} />
       ) : (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 break-keep">
-          <p className="font-bold text-gray-900">{cards.length ? "선택한 조건에 맞는 근거가 없어요." : running ? "근거를 찾으면 여기에 나타나요." : "검토할 근거가 없어요."}</p>
+          <p className="font-bold text-gray-900">{adoptedOnly && !query.trim() && !source ? "아직 채택한 근거가 없어요. '핵심 근거'나 '전체'에서 근거를 보고 '근거 채택'을 눌러 주세요."
+            : cards.length ? "선택한 조건에 맞는 근거가 없어요." : running ? "근거를 찾으면 여기에 나타나요." : "검토할 근거가 없어요."}</p>
           {hasFilters && <button type="button" onClick={resetFilters} className="mt-3 font-bold text-secondary-700 underline">모든 근거 보기</button>}
         </div>
       )}
