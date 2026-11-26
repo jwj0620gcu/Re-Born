@@ -67,9 +67,11 @@ function ScoreRing({ pct, label }: { pct: number; label: string }) {
   );
 }
 
-export default function EvidenceCard({ card, issueText, adopted, running, onToggle }: {
+export default function EvidenceCard({ card, issueText, showIssue = true, adopted, running, onToggle }: {
   card: Card;
   issueText?: string;
+  /** 카드 위 "쟁점 N 문장" 줄. 화면 위에 같은 쟁점 문장이 이미 있으면 끈다 */
+  showIssue?: boolean;
   adopted: boolean;
   running?: boolean;
   onToggle: () => void;
@@ -87,11 +89,13 @@ export default function EvidenceCard({ card, issueText, adopted, running, onTogg
       <header className="border-b border-gray-200 px-4 pb-4 pt-5 sm:px-6">
         <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
-        <p className="flex items-baseline gap-2.5 text-base font-bold leading-relaxed text-black">
+        {showIssue && (
+        <p className="mb-2 flex items-baseline gap-2.5 text-base font-bold leading-relaxed text-black">
           <span className="shrink-0 text-sm text-secondary-800">쟁점 {card.issueId}</span>
           <span className="min-w-0 break-keep [overflow-wrap:anywhere]">{issueText}</span>
         </p>
-        <h3 className="mt-2 break-keep text-xl font-bold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{m.title ?? "제목 미확인"}</h3>
+        )}
+        <h3 className="break-keep text-xl font-bold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{m.title ?? "제목 미확인"}</h3>
         <p className="mt-2 break-keep text-sm leading-relaxed text-gray-700 [overflow-wrap:anywhere]">
           <strong>{m.publisher ?? "발행기관 미확인"}</strong>
           {m.published && <span> · {m.published}</span>}

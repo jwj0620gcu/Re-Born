@@ -79,15 +79,73 @@ export default function EvidenceReview({
     onClearSource();
   }
 
-  /** 검색·필터 상자 안의 조건 (쟁점은 탭으로 고르므로 빼고 센다) */
-  const panelFiltered = adoptedOnly || Boolean(query.trim());
-  const hasFilters = issue !== "all" || panelFiltered || Boolean(source);
+  const hasFilters = issue !== "all" || adoptedOnly || Boolean(query.trim()) || Boolean(source);
+
+  /** 지금 탭에서 보고 있는 쟁점 (모든 쟁점이면 없음) */
+  const tabIssue = issues.length === 1 ? issues[0] : issues.find(item => item.id === issue);
+  const showToolbar = cards.length > 0 || hasFilters;
 
   return (
     <section aria-labelledby="evidence-review-title" className="min-w-0">
+      {/* ① 제목 + 주요 행동(내보내기) */}
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-3">
         <h2 id="evidence-review-title" className="text-lg font-bold tracking-tight text-gray-900 sm:text-xl">COI 검토</h2>
-        <div className="flex flex-wrap items-center gap-2">
+        {cards.length > 0 && (
+          <button type="button" disabled={adoptedCount === 0} onClick={onExport} aria-label="채택 근거 내보내기" aria-describedby={adoptedCountId}
+            title={adoptedCount === 0 ? "근거 카드에서 '근거 채택'을 누르면 내보낼 수 있어요" : undefined}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-500">
+            채택 근거 내보내기
+            <span id={adoptedCountId} className="rounded bg-white/20 px-1.5 text-xs tabular-nums"><span className="sr-only">채택 </span>{adoptedCount}<span className="sr-only">개</span></span>
+          </button>
+        )}
+      </header>
+
+      {/* ② 쟁점 탭 — 쟁점이 2개 이상일 때만. 하나면 탭 대신 아래 쟁점 문장만 보여 준다 */}
+      {issues.length > 1 && showToolbar && (
+        <IssueTabs tabs={issueTabs} selected={issue} onSelect={setIssue} />
+      )}
+      {tabIssue && showToolbar && (
+        <p className="mb-4 flex items-start gap-2 break-keep text-sm leading-relaxed text-gray-700">
+          <span className="shrink-0 rounded-md bg-secondary-50 px-2 py-0.5 text-xs font-bold leading-5 text-secondary-800">쟁점 {tabIssue.id}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{tabIssue.text}</span>
+        </p>
+      )}
+
+      {/* ③ 보기 도구: 왼쪽은 무엇을 볼지(범위·검색·채택만), 오른쪽은 카드 넘기기 */}
+      {showToolbar && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div role="group" aria-label="보여 줄 근거 범위" className="inline-flex rounded-lg border border-gray-200 bg-white p-1 text-sm">
+              {([["direct", "핵심 근거", direct.length], ["all", "전체", matched.length]] as const).map(([value, label, count]) => {
+                const on = (value === "direct") === directOnly;
+                return (
+                  <button key={value} type="button" aria-pressed={on} disabled={value === "direct" && direct.length === 0} onClick={() => setScope(value)}
+                    title={value === "direct" ? "쟁점에 바로 답하는 문단만" : "부분·배경 근거까지"}
+                    className={`rounded-md px-3 py-1 font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 ${on ? "bg-secondary-700 text-white" : "text-gray-700 hover:bg-secondary-50"}`}>
+                    {label} <span className="font-semibold tabular-nums opacity-80">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <label className="relative min-w-0">
+              <span className="sr-only">근거 검색</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
+              </svg>
+              <input type="search" placeholder="원문·번역·출처 검색" value={query} onChange={event => setQuery(event.target.value)}
+                className="h-10 w-48 min-w-0 rounded-lg border border-gray-200 bg-white pl-8 pr-2.5 text-sm focus-visible:outline-2 focus-visible:outline-secondary-700" />
+            </label>
+            <button type="button" aria-pressed={adoptedOnly} onClick={() => setAdoptedOnly(on => !on)}
+              className={`h-10 rounded-lg border px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 ${adoptedOnly ? "border-secondary-700 bg-secondary-50 text-secondary-800" : "border-gray-200 bg-white text-gray-700 hover:bg-secondary-50"}`}>
+              {adoptedOnly ? "✓ " : ""}채택한 근거만
+            </button>
+            {source && (
+              <button onClick={onClearSource} type="button" title={source.title}
+                className="h-10 rounded-lg border border-secondary-100 bg-secondary-50 px-3 text-sm font-bold text-secondary-800 hover:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-secondary-700">
+                문서 필터 해제 <span aria-hidden="true" className="ml-1">×</span>
+              </button>
+            )}
+          </div>
           {selected && (
             <div role="group" aria-label="근거 카드 이동" className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white p-1 text-sm text-gray-700">
               <button type="button" disabled={index === 0} onClick={() => changeCard(index - 1)}
@@ -101,62 +159,11 @@ export default function EvidenceReview({
                 aria-label="다음 근거" title="다음 근거">→</button>
             </div>
           )}
-          {cards.length > 0 && (
-            <button type="button" disabled={adoptedCount === 0} onClick={onExport} aria-label="채택 근거 내보내기" aria-describedby={adoptedCountId}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-600">
-              채택 근거 내보내기
-              <span id={adoptedCountId} className="rounded bg-white/20 px-1.5 text-xs tabular-nums"><span className="sr-only">채택 </span>{adoptedCount}<span className="sr-only">개</span></span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      {issues.length > 0 && (cards.length > 0 || hasFilters) && (
-        <IssueTabs tabs={issueTabs} selected={issues.length === 1 && issue === "all" ? issues[0].id : issue} onSelect={setIssue} />
-      )}
-
-      {(cards.length > 0 || hasFilters) && (
-        <div className="mb-3 flex flex-wrap items-start gap-2">
-          <div role="group" aria-label="보여 줄 근거 범위" className="inline-flex rounded-lg border border-gray-200 bg-white p-1 text-sm">
-            {([["direct", "핵심 근거", direct.length], ["all", "전체", matched.length]] as const).map(([value, label, count]) => {
-              const on = (value === "direct") === directOnly;
-              return (
-                <button key={value} type="button" aria-pressed={on} disabled={value === "direct" && direct.length === 0} onClick={() => setScope(value)}
-                  title={value === "direct" ? "쟁점에 바로 답하는 문단만" : "부분·배경 근거까지"}
-                  className={`rounded-md px-3 py-1 font-bold focus-visible:outline-2 focus-visible:outline-secondary-700 disabled:text-gray-400 ${on ? "bg-secondary-700 text-white" : "text-gray-700 hover:bg-secondary-50"}`}>
-                  {label} <span className="font-semibold tabular-nums opacity-80">{count}</span>
-                </button>
-              );
-            })}
-          </div>
-          <details className="min-w-0 max-w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-700">
-            <summary className="cursor-pointer rounded font-semibold focus-visible:outline-2 focus-visible:outline-secondary-700">
-              검색·필터{panelFiltered &&<span className="ml-2 text-xs font-semibold text-secondary-700">적용 중</span>}
-            </summary>
-            <div className="mt-3 flex flex-wrap items-end gap-x-4 gap-y-3 pb-1.5">
-              <label className="flex min-w-0 flex-col gap-1.5">
-                근거 검색
-                <input type="search" placeholder="원문·번역·출처" value={query} onChange={event => setQuery(event.target.value)}
-                  className="min-w-0 rounded-lg border border-gray-300 px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-secondary-700" />
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 py-2">
-                <input type="checkbox" checked={adoptedOnly} onChange={event => setAdoptedOnly(event.target.checked)}
-                  className="size-4 accent-secondary-700" />
-                채택한 근거만
-              </label>
-            </div>
-          </details>
-          {source && (
-            <button onClick={onClearSource} type="button" title={source.title}
-              className="rounded-lg border border-secondary-100 bg-secondary-50 px-3 py-1.5 text-sm font-bold text-secondary-800 hover:bg-secondary-100 focus-visible:outline-2 focus-visible:outline-secondary-700">
-              문서 필터 해제 <span aria-hidden="true" className="ml-1">×</span>
-            </button>
-          )}
         </div>
       )}
 
       {selected ? (
-        <EvidenceCard card={selected} issueText={issueDetail?.text} adopted={adopted.has(selected.id)} running={running}
+        <EvidenceCard card={selected} issueText={issueDetail?.text} showIssue={!tabIssue} adopted={adopted.has(selected.id)} running={running}
           onToggle={() => onToggle(selected.id)} />
       ) : (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 break-keep">
