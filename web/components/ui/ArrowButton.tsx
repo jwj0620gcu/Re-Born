@@ -4,7 +4,8 @@ import { OUTLINE_BTN, STEP_BTN } from "./outlineButton";
 
 /**
  * 단계 이동 버튼("← 이전 단계" / "다음 단계 →"). 서비스의 모든 단계 이동이 이 하나를 쓴다.
- * "다음 단계"는 파란 주요 버튼(OUTLINE_BTN), "이전 단계"는 흰 바탕(STEP_BTN). 폭은 152px로 고정한다 —
+ * "다음 단계"는 파란 주요 버튼(OUTLINE_BTN), "이전 단계"는 흰 바탕(STEP_BTN). 둘 다 목록 카드와 같은 그림자(.step-raised)를 준다.
+ * 폭은 152px로 고정한다 —
  * 하단 줄에서 "다음 단계"를 상단 진행 표시 "3 분석" 원과 세로 정렬하고 좌우 여백을 대칭으로 맞추기 위해서다
  * (StepShell의 "+82px" 값이 이 폭을 전제로 한다).
  */
@@ -29,7 +30,7 @@ export default function ArrowButton({
       onClick={onClick}
       disabled={disabled}
       title={label}
-      className={`group ${next ? OUTLINE_BTN : STEP_BTN} w-[152px] flex-none ${className}`.trim()}
+      className={`group ${next ? OUTLINE_BTN : STEP_BTN} step-raised w-[152px] flex-none ${className}`.trim()}
     >
       {!next && (
         <span aria-hidden="true" className="transition-transform group-hover:-translate-x-0.5">

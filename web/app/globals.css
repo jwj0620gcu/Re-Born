@@ -72,6 +72,17 @@ body {
   .btn-press:active:not(:disabled) { transform: none; }
 }
 
+/* ── 단계 이동 버튼(ArrowButton): 목록 카드(.raised-card)와 같은 겹친 그림자로 살짝 떠 보이게 ── */
+.step-raised {
+  box-shadow:
+    0 1px 1px rgb(15 27 61 / 0.04),
+    0 2px 4px rgb(15 27 61 / 0.04),
+    0 8px 20px -6px rgb(15 27 61 / 0.1);
+}
+.step-raised:disabled {
+  box-shadow: none;
+}
+
 /* ── 주요 버튼 호버: 색은 그대로, 살짝 커지면서 둘레에 파란 빛이 번진다 ── */
 .btn-glow {
   transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease;
