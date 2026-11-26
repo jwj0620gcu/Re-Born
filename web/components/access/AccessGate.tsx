@@ -111,6 +111,7 @@ export default function AccessGate({ children }: { children: ReactNode }) {
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
+              data-keep-size
               placeholder="COI•••••••••"
               className="w-full rounded-2xl border-[1.5px] border-brand-blue bg-white px-5 py-4 text-center font-mono text-[1.25rem] tracking-[0.18em] text-[#0f1b3d] placeholder:tracking-[0.1em] placeholder:text-gray-300 focus:shadow-[0_0_0_4px_rgb(37_99_235/0.12)] focus:outline-none"
             />

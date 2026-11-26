@@ -54,6 +54,9 @@ interface StepShellProps {
   dockOverlay?: boolean;
 }
 
+/** 로고 너비: 좁은 화면에서는 진행 표시와 한 줄에 들어가게 줄인다 */
+const LOGO = "!w-[88px] sm:!w-[128px]";
+
 /** 띄운 하단 줄 배경이 위쪽 48px에 걸쳐 서서히 생기게 */
 const DOCK_FADE_IN = "linear-gradient(to bottom, transparent, #000 48px)";
 
@@ -123,7 +126,7 @@ export default function StepShell({
       />
 
       {/* 진행 표시 */}
-      <header className="relative z-[1] flex items-center justify-between gap-4 px-[clamp(1rem,4vw,2.5rem)] pt-5">
+      <header className="relative z-[1] flex items-center justify-between gap-3 px-[clamp(1rem,4vw,2.5rem)] pt-5 sm:gap-4">
         {/* 로고 → 첫 화면(업로드). 진행 내용은 지우지 않아서 진행 표시로 다시 돌아올 수 있다 */}
         {onLogo || (nav && current !== "upload" && !hideProgress) ? (
           <button
@@ -131,15 +134,15 @@ export default function StepShell({
             onClick={onLogo ?? (() => nav?.go("upload"))}
             aria-label="첫 화면(업로드)으로 이동"
             title="첫 화면으로"
-            className="cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-blue"
+            className="flex-none cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-blue"
           >
-            <BrandMark className="!w-[128px]" />
+            <BrandMark className={LOGO} />
           </button>
         ) : (
-          <BrandMark className="!w-[128px]" />
+          <BrandMark className={`flex-none ${LOGO}`} />
         )}
         {!hideProgress && (
-          <ol aria-label="진행 단계" className="relative flex items-start">
+          <ol aria-label="진행 단계" className="relative flex min-w-0 items-start">
             {/* 가는 선 하나가 첫 점 중심에서 마지막 점 중심까지 — 가 본 데까지는 연파랑, 지금 단계까지는 파랑으로 채운다 */}
             <span aria-hidden="true" className="pointer-events-none absolute left-[18px] right-[18px] top-[7px] h-[2px] rounded-full bg-gray-200 sm:left-[22px] sm:right-[22px]">
               <span
@@ -203,7 +206,9 @@ export default function StepShell({
                     </span>
                     <span
                       className={[
-                        "hidden whitespace-nowrap text-[0.68rem] transition-colors duration-300 sm:block",
+                        // 좁은 화면: 자리가 없어 지금 단계 이름만 보여 준다
+                        "whitespace-nowrap text-[0.68rem] transition-colors duration-300 sm:block",
+                        active ? "" : "hidden",
                         active ? "font-bold text-[#0f1b3d]" : reached ? "font-medium text-brand-blue/80" : "font-medium text-gray-400",
                       ].join(" ")}
                     >
@@ -211,7 +216,7 @@ export default function StepShell({
                     </span>
                   </Item>
                   {/* 점 사이 간격 — 선은 위의 한 줄이 그린다 */}
-                  {i < STEPS.length - 1 && <span aria-hidden="true" className="w-4 sm:w-6" />}
+                  {i < STEPS.length - 1 && <span aria-hidden="true" className="w-3 sm:w-6" />}
                 </li>
               );
             })}

@@ -167,7 +167,8 @@ function DragLayer({ onBox, children }: { onBox: (b: ScanBox) => void; children:
   const [draft, setDraft] = useState<Draft | null>(null);
   return (
     <div
-      className="absolute inset-0 cursor-crosshair touch-none select-none"
+      // 손가락으로 쓰는 기기: 위아래로 미는 것은 화면 스크롤로 남겨 두고(미리보기에 갇히지 않게) 옆으로 끌 때만 상자를 그린다
+      className="absolute inset-0 cursor-crosshair touch-none select-none pointer-coarse:touch-pan-y"
       // 브라우저 기본 끌기(선택 영역·이미지 끌어 옮기기)가 시작되면 pointercancel로 상자 그리기가 끊긴다
       onDragStart={(e) => e.preventDefault()}
       onPointerDown={(e) => {
@@ -517,7 +518,8 @@ export default function PdfMaskPreview({
         {/* 처음 쓰는 사람도 알 수 있게: 놓친 곳은 미리보기에서 직접 끌어 가린다 (스캔 쪽만 있으면 위 제목이 이미 그렇게 안내한다) */}
         {done && (pages.some((pg) => !pg.scan || pg.text) || maskCount > 0) && (
           <p className="mt-1 pl-8 text-[0.8rem] text-gray-500 [word-break:keep-all]">
-            빠진 곳이 있으면 아래 문서에서 마우스로 끌어 바로 가릴 수 있어요.
+            빠진 곳이 있으면 아래 문서에서 <span className="pointer-coarse:hidden">마우스로</span>
+            <span className="hidden pointer-coarse:inline">손가락으로 옆으로</span> 끌어 바로 가릴 수 있어요.
           </p>
         )}
       </div>

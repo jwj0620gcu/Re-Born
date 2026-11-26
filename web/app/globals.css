@@ -15,6 +15,18 @@ body {
 html {
   scrollbar-gutter: stable;
   background: #fff;
+  /* 맨 위·아래에서 더 당겨도 페이지가 밀리지 않게 한다 → 첫 화면 위쪽 빛 위로 흰 띠가 드러나지 않는다 */
+  overscroll-behavior-y: none;
+}
+
+/* 휴대폰(iOS)은 글자가 16px보다 작은 입력칸에 초점이 가면 화면을 확대한다 → 좁은 화면에서는 입력칸 글자를 16px로 맞춘다.
+   더 큰 글자를 쓰는 입력칸은 data-keep-size로 빼 둔다 */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([data-keep-size]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 body {

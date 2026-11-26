@@ -308,13 +308,15 @@ function IssuesEditor({ issues, onSave, onCancel }: { issues: string[]; onSave: 
         {list.map((it, i) => (
           <li key={i} className="flex items-center gap-2.5">
             <NumBadge n={i + 1} />
-            <input
+            {/* 긴 쟁점 문장이 좁은 화면에서도 다 보이게, 내용만큼 늘어나는 여러 줄 칸을 쓴다 (줄바꿈은 넣지 않는다) */}
+            <textarea
               autoFocus={i === 0}
+              rows={1}
               value={it}
-              onChange={(e) => set(i, e.target.value)}
+              onChange={(e) => set(i, e.target.value.replace(/\n/g, " "))}
               placeholder="예: 반정부 시위 참가자에 대한 처우"
               aria-label={`${i + 1}번 쟁점`}
-              className={INPUT}
+              className={`${INPUT} min-w-0 resize-none [field-sizing:content] [word-break:keep-all]`}
             />
             <button
               type="button"

@@ -169,7 +169,7 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
             rows={2}
             aria-label="사건 개요"
             placeholder="사건을 한두 문장으로 적어주세요 (예: 출신국, 박해 사유, 겪은 일)"
-            className="block w-full resize-none bg-transparent text-[1rem] leading-relaxed text-[#0f1b3d] placeholder:text-gray-400 focus:outline-none"
+            className="block w-full resize-none bg-transparent text-[1rem] leading-relaxed text-[#0f1b3d] [word-break:keep-all] placeholder:text-gray-400 focus:outline-none"
           />
           <div className="mt-2 flex items-center justify-end gap-3">
             <button
@@ -190,7 +190,7 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
         {/* 드롭존 — 주 경로 */}
         <div
           className={[
-            "rise-in [--rise-delay:180ms] flex min-h-[300px] flex-col items-center justify-center gap-6 rounded-[1.75rem] border-[1.5px] border-dashed px-6 py-10 text-center transition-colors duration-200",
+            "rise-in [--rise-delay:180ms] flex min-h-[240px] flex-col items-center justify-center gap-6 rounded-[1.75rem] border-[1.5px] border-dashed px-4 py-8 sm:min-h-[300px] sm:px-6 sm:py-10 text-center transition-colors duration-200",
             drag ? "border-brand-blue bg-secondary-50" : "border-gray-300 bg-[#f6f8fb]",
           ].join(" ")}
           onDragEnter={(e) => {
@@ -213,9 +213,16 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
         >
           <div>
             <p className="text-[clamp(1.25rem,2.6vw,1.6rem)] font-medium tracking-[-0.02em] text-[#0f1b3d]">
-              또는 파일을 끌어다 놓으세요
+              {/* 손가락으로 쓰는 기기에서는 끌어다 놓을 수 없으므로 올리기로 안내한다 */}
+              <span className="pointer-coarse:hidden">또는 파일을 끌어다 놓으세요</span>
+              <span className="hidden pointer-coarse:inline">또는 파일을 올려 주세요</span>
             </p>
-            <p className="mt-2 text-[0.9rem] text-gray-500">사건 경위서, 상담 기록, 기존 서면 · PDF·HWP·HWPX·DOCX·JPG·PNG · 최대 25MB</p>
+            {/* 좁은 화면: 자료 종류와 파일 형식을 두 줄로 나눠 가운뎃점이 줄 끝에 홀로 남지 않게 */}
+            <p className="mt-2 text-[0.9rem] text-gray-500 [word-break:keep-all]">
+              <span className="block sm:inline">사건 경위서, 상담 기록, 기존 서면</span>
+              <span className="hidden sm:inline"> · </span>
+              <span className="block sm:inline">PDF·HWP·HWPX·DOCX·JPG·PNG · 최대 25MB</span>
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3">
@@ -284,7 +291,7 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
           )}
 
           {/* 개인정보 안내 — 버튼처럼 보이지 않게 테두리·배경 없이 작은 글씨 한 줄 */}
-          <p className="inline-flex items-center gap-1.5 text-[0.78rem] font-medium text-gray-500">
+          <p className="inline-flex items-center gap-1.5 text-[0.78rem] font-medium text-gray-500 [word-break:keep-all]">
             <svg className="size-3.5 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <rect x="5" y="11" width="14" height="9" rx="2" />
               <path d="M8 11V8a4 4 0 0 1 8 0v3" />
