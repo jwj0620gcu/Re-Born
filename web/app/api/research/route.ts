@@ -4,7 +4,9 @@
  * - 서버는 사건 원본을 받지 않는다: 개인정보 후보가 남아 있으면 400, 외부로 보내지 않는다.
  * - 조사 내용·키를 로그로 남기지 않는다. 오류는 일반 코드로만 응답한다.
  * - 한 요청 안에서 끝낸다(maxDuration). 시간 예산을 넘기면 새 문서를 시작하지 않고 그때까지의 카드로 마친다.
+ * - 화면에서 중지하면(연결이 끊기면) 조사도 멈춘다. Vercel은 vercel.json의 supportsCancellation을 켠 경로에만 끊김을 알려 준다.
  */
+import { waitUntil } from "@vercel/functions";
 import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
 import { accessOf, requireAccess } from "@/lib/access/server";
 import { archiveDocument, corpusCandidates, corpusConfig, corpusPublication } from "@/lib/research/corpus";
@@ -97,7 +99,7 @@ export async function POST(request: Request): Promise<Response> {
   /** 응답을 다 보낸 뒤에 끝나도 되는 저장 작업 (문서 창고·사용량·번역문) */
   const archives: Promise<unknown>[] = [];
   const meter = createUsageMeter();
-  void (async () => {
+  const work = (async () => {
     const heartbeat = setInterval(() => { void write(encoder.encode("\n")); }, 15_000);
     try {
       await runResearch({ ...cfg, signal, onUsage: meter.record }, input, send, {
@@ -112,6 +114,8 @@ export async function POST(request: Request): Promise<Response> {
       if (!errorSent) void send({ type: "error", code: "research_failed", message: "조사 중 오류가 났어요. 잠시 후 다시 시도해 주세요." });
       void send({ type: "done", cards: 0, docs: 0, elapsedMs: 0, keptIds: [] });
     } finally {
+      // 조사가 끝나기 전에 연결이 끊겼는가 (화면에서 중지·탭 닫기). 정상 완료라면 이 시점에 연결이 살아 있다
+      const cancelled = signal.aborted;
       if (corpus) {
         // 사용량 요약과 번역문을 남긴다. 쟁점 문장 같은 사건 내용은 넣지 않는다
         const done = outcome.done;
@@ -126,7 +130,7 @@ export async function POST(request: Request): Promise<Response> {
           docs: done?.docs ?? 0,
           cards: cards.length,
           elapsedMs: done?.elapsedMs || BUDGET_MS - (deadline - Date.now()),
-          status: !done ? "cancelled" : errorSent && cards.length === 0 ? "error" : "done",
+          status: cancelled || !done ? "cancelled" : errorSent && cards.length === 0 ? "error" : "done",
           ...meter.summary(),
         }).catch(() => undefined));
         archives.push(saveTranslations(corpus, cards, cfg.model, TRANSLATION_PROMPT_VERSION).catch(() => undefined));
@@ -140,6 +144,8 @@ export async function POST(request: Request): Promise<Response> {
       await writer.close().catch(() => {});
     }
   })();
+  // 연결이 끊기면 플랫폼이 함수를 끝낸다 — 조사를 멈춘 뒤의 마무리 저장(사용량·번역문·창고)이 끝날 때까지 살려 둔다
+  waitUntil(work);
 
   return new Response(stream.readable, {
     headers: {
