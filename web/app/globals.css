@@ -53,6 +53,9 @@ body {
   100% { opacity: 0; transform: translateY(-4px); }
 }
 .research-msg-cycle { animation: researchMsgCycle 3.4s ease-in-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .research-msg-cycle { animation: none; }
+}
 
 @keyframes researchShimmer {
   from { background-position: 200% 0; }
@@ -65,7 +68,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .evidence-in, .research-msg, .research-msg-cycle, .research-ring, .research-skeleton { animation: none; }
+  .evidence-in, .research-msg, .research-ring, .research-skeleton { animation: none; }
 }
 
 /* ── 평평한 버튼의 누름 반응: 색은 부드럽게 바뀌고, 누르는 동안 살짝 작아진다 ── */
