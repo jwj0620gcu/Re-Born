@@ -246,3 +246,34 @@ it("반복되는 중앙 여백이 있으면 두 단의 원문을 섞지 않는�
   ]);
   expect(paragraphs.every(p => p.page === 9 && p.pageEnd === 9)).toBe(true);
 });
+
+describe("표지 발행일과 페이지 제목", () => {
+  const para = (page: number, text: string) => ({ page, text });
+
+  it("첫 두 쪽에 날짜가 하나뿐이면 표기 그대로 돌려준다", async () => {
+    const { pdfCoverDate } = await import("../extract");
+    expect(pdfCoverDate([para(1, "Report"), para(2, "29 NOVEMBER 2017"), para(5, "On 3 May 2016 police arrested")], "Report")).toBe("29 NOVEMBER 2017");
+    // 같은 날짜를 덜 자세히 적은 표기는 하나로 본다
+    expect(pdfCoverDate([para(1, "14 April 2020"), para(2, "Published April 2020")], null)).toBe("14 April 2020");
+  });
+
+  it("날짜가 여럿이면 제목에 적힌 날짜만 인정하고, 정해지지 않으면 미상이다", async () => {
+    const { pdfCoverDate } = await import("../extract");
+    const cover = [para(1, "Received 18. september 2023"), para(2, "DFAT COUNTRY INFORMATION REPORT 24 JULY 2023")];
+    expect(pdfCoverDate(cover, "DFAT Country Information Report: Iran (24 July 2023)", true)).toBe("24 JULY 2023");
+    expect(pdfCoverDate(cover, "DFAT Country Information Report")).toBeNull();
+    expect(pdfCoverDate([para(1, "No date here")], "Report 2019")).toBeNull();
+  });
+
+  it("게재본은 표지 날짜만으로 발행일을 정하지 않는다", async () => {
+    const { pdfCoverDate } = await import("../extract");
+    expect(pdfCoverDate([para(1, "Uploaded 5 March 2021")], "Report", true)).toBeNull();
+  });
+
+  it("페이지 제목에서 사이트 이름을 뗀다", async () => {
+    const { htmlTitle } = await import("../extract");
+    expect(htmlTitle("<title>World Report 2020: Iran | Human Rights Watch</title>")).toBe("World Report 2020: Iran");
+    expect(htmlTitle("<title>A &amp; B - Site</title>")).toBe("A & B");
+    expect(htmlTitle("<p>no title</p>")).toBeNull();
+  });
+});
