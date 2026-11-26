@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { orderForReview } from "@/lib/research/score";
 import type { EvidenceCard as Card } from "@/lib/research/types";
@@ -22,7 +22,6 @@ export default function EvidenceReview({
   onAdoptMany?: (ids: string[], on: boolean) => void;
   onExport: () => void;
 }) {
-  const adoptedCountId = useId();
   const [issue, setIssue] = useState(source?.issueId ?? "all");
   /**
    * 보여 줄 범위. 기본은 쟁점에 바로 답하는 근거(핵심)만 — 부분·배경 근거는 "전체"에서,
@@ -52,19 +51,6 @@ export default function EvidenceReview({
     all: searchedHere.length,
   };
   const adoptedHere = searchedHere.filter(card => adopted.has(card.id)).length;
-  /** 내보낼 근거의 쟁점별 수 — 같은 문단(게재본 중복)은 한 번만 센다 */
-  const adoptedByIssue = useMemo(() => {
-    const seen = new Set<string>();
-    const counts = new Map<string, number>();
-    for (const card of cards) {
-      if (!adopted.has(card.id)) continue;
-      const key = evidenceIdentity(card);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      counts.set(card.issueId, (counts.get(card.issueId) ?? 0) + 1);
-    }
-    return [...counts].sort(([a], [b]) => Number(a) - Number(b));
-  }, [cards, adopted]);
   const matched = useMemo(() => issue === "all" ? filtered : filtered.filter(card => card.issueId === issue), [filtered, issue]);
   const direct = useMemo(() => matched.filter(card => card.assessment.issue_fit === "direct"), [matched]);
   // 핵심(직접) 근거가 하나도 없으면 빈 화면 대신 전체를 보여 준다. 채택한 근거만 볼 때는 범위를 좁히지 않는다.
@@ -120,17 +106,12 @@ export default function EvidenceReview({
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-3">
         <h2 id="evidence-review-title" className="text-lg font-bold tracking-tight text-gray-900 sm:text-xl">COI 검토</h2>
         {cards.length > 0 && (
-          // 무엇이 나가는지 누르기 전에 보이게: 버튼에 건수, 아래에 쟁점별 건수 (QA #13)
-          <div className="flex flex-col items-end gap-1">
-            <button type="button" disabled={adoptedCount === 0} onClick={onExport} aria-describedby={adoptedCountId}
-              title={adoptedCount === 0 ? "근거 카드에서 '근거 채택'을 누르면 내보낼 수 있어요" : undefined}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-500">
-              {adoptedCount === 0 ? "채택한 근거 없음" : `채택 ${adoptedCount}건 내보내기`}
-            </button>
-            <p id={adoptedCountId} className="text-xs text-gray-500">
-              {adoptedCount === 0 ? "근거를 채택하면 내보낼 수 있어요" : adoptedByIssue.map(([id, n]) => `쟁점 ${id} · ${n}건`).join("  ")}
-            </p>
-          </div>
+          // 무엇이 나가는지 누르기 전에 보이게: 버튼에 건수 (QA #13)
+          <button type="button" disabled={adoptedCount === 0} onClick={onExport}
+            title={adoptedCount === 0 ? "근거 카드에서 '근거 채택'을 누르면 내보낼 수 있어요" : undefined}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-secondary-700 px-3 py-2 text-sm font-bold text-white hover:bg-secondary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 disabled:bg-gray-100 disabled:text-gray-500">
+            {adoptedCount === 0 ? "채택한 근거 없음" : `채택 ${adoptedCount}건 내보내기`}
+          </button>
         )}
       </header>
 
