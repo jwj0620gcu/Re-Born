@@ -79,7 +79,15 @@ body {
     0 2px 4px rgb(15 27 61 / 0.04),
     0 8px 20px -6px rgb(15 27 61 / 0.1);
 }
-.step-raised:disabled {
+/* "다음 단계"(파란 버튼)는 남색 그림자가 묻히므로 같은 겹 구조에 파란빛을 쓴다 */
+.step-raised-blue {
+  box-shadow:
+    0 1px 2px rgb(37 99 235 / 0.12),
+    0 2px 6px rgb(37 99 235 / 0.12),
+    0 10px 24px -8px rgb(37 99 235 / 0.5);
+}
+.step-raised:disabled,
+.step-raised-blue:disabled {
   box-shadow: none;
 }
 
