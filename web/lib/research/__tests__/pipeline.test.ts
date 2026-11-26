@@ -175,6 +175,25 @@ describe("파이프라인 통합 (모의 LLM·웹, 실제 PDF 추출)", () => {
   });
 });
 
+describe("문서 창고 후보", () => {
+  it("수집 상한 안에서 자리를 먼저 받는다", async () => {
+    const events: ResearchEvent[] = [];
+    const log: string[] = [];
+    const stored = "https://library.example/sampleland-note.pdf";
+    const corpusCandidates = async () => [
+      { url: stored, title: "Stored Note", query: "문서 창고", issueIds: ["1"], seriesId: null, targetCovers: null, verified: true, priority: 0 },
+    ];
+    await runResearch(cfg, input, (e) => events.push(e), {
+      maxDocs: 2, perIssueMin: 1, concurrency: 1, maxPdfPages: 400, discoverBudgetMs: 90_000, deadline: Date.now() + 600_000, now: NOW, corpusCandidates,
+    }, makeDeps(log));
+    const fetched = log.filter((line) => line.startsWith("fetch "));
+    expect(fetched[0]).toBe(`fetch ${stored}`);
+    // 상한 2건 = 창고 1건 + 웹 검색 1건(받지 못하면 예비 후보로 바꾼다)
+    expect(new Set(fetched).size).toBe(3);
+    expect(events.some((e) => e.type === "log" && e.message === "문서 창고에서 후보 1건")).toBe(true);
+  });
+});
+
 describe("문서 하나의 예외", () => {
   it("전체 조사를 멈추지 않고 그 문서만 실패로 기록한다", async () => {
     const events: ResearchEvent[] = [];

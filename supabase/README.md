@@ -87,8 +87,10 @@ on conflict (id) do update set is_operator = true;
 조사에서 **근거 카드가 나온** 공개 COI 문서를 쌓아 두고, 다음 조사에서 창고를 먼저 검색해 후보로 올린다.
 
 - 쌓기: 문서 정보와, 쟁점 검색에서 상위 60위 안에 든 문단·벡터. 벡터는 앞 512차원만 다시 정규화해 반정밀도로 저장한다(무료 한도 때문).
-- 찾기: 조사 시작 때 쟁점 벡터로 같은 국가의 문서를 찾아 최대 4건을 수집 후보에 더한다.
+- 찾기: 조사 시작 때 쟁점 벡터로 같은 국가의 문서를 찾아 최대 10건을 수집 후보로 올린다(쟁점마다 돌아가며 뽑는다).
+  창고 후보는 수집 상한 안에서 자리를 먼저 받으므로 읽는 문서 수는 늘지 않는다.
   후보는 평소처럼 **원 주소에서 다시 받아** 확인한다 — 창고의 문단을 근거로 바로 쓰지 않는다.
+- 미리 채우기: 조사를 돌리지 않고 핵심 기관 문서를 로컬에서 넣는다(아래).
 - 넣지 않는 것: 사건 텍스트·쟁점 문장(쟁점은 벡터로만 보낸다), 발견 전용 출처(`policy.json`의 `discoveryOnly`)의 문서, 원문 파일.
 - 표 `coi_documents`·`coi_paragraphs`는 행 단위 규칙만 켜고 정책을 두지 않았다. 조사 서버(비밀 키)만 읽고 쓴다.
 
@@ -98,6 +100,27 @@ on conflict (id) do update set is_operator = true;
 SUPABASE_SECRET_KEY=<secret 키>   # 서버 전용. 넣으면 쌓기 시작
 COI_CORPUS_SEARCH=1               # 창고 검색 켜기. 조사 결과가 달라지므로 평가 후 켠다
 ```
+
+### 미리 채우기 (로컬)
+
+웹 검색이 한 번도 찾지 못한 문서는 조사로는 쌓이지 않는다. 영국 내무부 CPIN은 gov.uk 공개 목록에서 국가별 현행 PDF를,
+미 국무부 인권보고서·종교자유보고서는 연도별 국가 쪽(2016년 판부터)을 가져와 직접 넣을 수 있다.
+문서의 검색 대상 문단 전부를 넣고, AI 호출은 문단 임베딩뿐이다(선별·번역 없음).
+
+```
+cd web
+npm run seed:corpus -- --list                    # CPIN이 있는 국가 이름
+npm run seed:corpus -- --country Iran --dry-run  # 받아서 문단 수만 확인
+npm run seed:corpus -- --country Iran            # 넣기 (이미 다 들어 있는 문서는 건너뛴다)
+npm run seed:corpus -- --source usdos --country Iran --years 2016-2024  # 미 국무부 보고서
+```
+
+- `web/.env.local`에 `OPENAI_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SECRET_KEY`가 있어야 한다.
+- `--country`는 조사가 쓰는 영문 국가명과 같아야 검색에 걸린다(창고는 국가 이름이 정확히 같은 문서만 찾는다).
+- gov.uk 목록에는 현행 판만 있다. CPIN 과거 판은 이 방법으로 들어오지 않는다.
+- 미 국무부 주소는 규칙으로 만든다. 받은 쪽에 그 연도의 보고서 이름이 없으면 넣지 않고, state.gov의 수집 간격(5초)을 지킨다.
+- 발행일·다루는 시기는 확인하지 않고 넣으므로 비워 둔다(이후 조사에서 확인되면 채워진다).
+- 한 문서를 여러 번에 나눠 보내 `seen_count`가 보낸 횟수만큼 늘어난다.
 
 창고 검색은 발견 단계의 결과를 바꾼다. 켜기 전후를 `tools/retrieval_eval.py`·`tools/collection_gap.py`로 비교한다.
 

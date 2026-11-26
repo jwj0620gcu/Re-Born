@@ -71,7 +71,7 @@ export interface PipelineOptions {
   now?: Date;
   preserveOriginal?: (digest: string, bytes: Uint8Array, signal: AbortSignal) => Promise<void>;
   /** 문서 창고에서 쟁점과 가까운 문서를 수집 후보로 더한다 (없으면 웹 검색 후보만 쓴다) */
-  corpusCandidates?: (issueVectors: ReadonlyMap<string, readonly number[]>, countryEn: string) => Promise<Candidate[]>;
+  corpusCandidates?: (issueVectors: ReadonlyMap<string, readonly number[]>, countryEn: string, targetYears: readonly number[]) => Promise<Candidate[]>;
   /** 근거 카드가 나온 문서를 창고에 넣는다. 기다리지 않는다 — 조사 속도에 영향을 주지 않게 */
   archiveDocument?: (doc: CollectedDoc, vectors: DocVectors, ranked: ReadonlyMap<string, readonly { paraId: number }[]>, countryEn: string) => void;
 }
@@ -259,13 +259,6 @@ async function runInner(
     canCollect: deps.canCollect,
     now,
   };
-  const chosen = chooseForCollection(candidates, { ...priorityCtx, max: opts.maxDocs, perIssueMin: opts.perIssueMin });
-  // 수집 실패 시 대신 시도할 예비 후보 (우선순위 순). chooseForCollection은 복사본을 돌려주므로 URL로 비교한다
-  const chosenUrls = new Set(chosen.map((c) => c.url));
-  const reserve = chooseForCollection(candidates, { ...priorityCtx, max: candidates.length, perIssueMin: 0 }).filter(
-    (c) => !chosenUrls.has(c.url),
-  );
-
   const issues: IssueQuery[] = plan.issues.map((i) => ({ issueId: i.issueId, englishIssue: i.englishIssue }));
   const protectionOutcomeIssues = new Set([
     ...input.issues.filter(issue => asksProtectionAfterReporting(issue.text)).map(issue => issue.id),
@@ -275,19 +268,29 @@ async function runInner(
   const vecs = await deps.embed(cfg, issues.map((i) => i.englishIssue));
   issues.forEach((i, k) => issueVecs.set(i.issueId, vecs[k]));
 
-  // 문서 창고: 이전 조사에서 근거가 나온 문서 중 이번 쟁점과 가까운 것을 후보에 더한다. 평소처럼 원 주소에서 다시 받아 확인한다
-  if (opts.corpusCandidates) {
-    const known = new Set(chosen.map((c) => canonUrl(c.url)));
-    const fromCorpus = (await opts.corpusCandidates(issueVecs, plan.countryEn).catch(() => [])).filter((c) => !known.has(canonUrl(c.url)));
-    if (fromCorpus.length > 0) {
-      const added = new Set(fromCorpus.map((c) => canonUrl(c.url)));
-      for (let i = reserve.length - 1; i >= 0; i--) if (added.has(canonUrl(reserve[i].url))) reserve.splice(i, 1);
-      chosen.push(...fromCorpus);
-      for (const c of fromCorpus) {
-        pushRow({ url: c.url, title: c.title, publisher: publisherForUrl(c.url), issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "found" } });
-      }
-      emit({ type: "log", message: `문서 창고에서 후보 ${fromCorpus.length}건 추가` });
+  // 문서 창고: 창고에 있는 문서 중 이번 쟁점과 가까운 것을 후보로 올린다. 평소처럼 원 주소에서 다시 받아 확인한다.
+  // 창고 후보는 수집 상한 안에서 자리를 먼저 받는다(읽는 문서 수는 늘지 않는다). 웹 검색도 찾은 문서면 웹 후보의 정보를 쓴다
+  // 창고의 연례 보고서는 조사 계획이 고른 연도 판만 후보로 쓴다
+  const targetYears = [...new Set(plan.editions.flatMap((e) => e.covers === null ? [] : [e.covers]))];
+  const fromCorpus = opts.corpusCandidates
+    ? (await opts.corpusCandidates(issueVecs, plan.countryEn, targetYears).catch(() => [])).slice(0, opts.maxDocs)
+    : [];
+  const corpusUrls = new Set(fromCorpus.map((c) => canonUrl(c.url)));
+  const fromSearch = candidates.filter((c) => !corpusUrls.has(canonUrl(c.url)));
+  const chosen = [
+    ...fromCorpus.map((c) => candidates.find((found) => canonUrl(found.url) === canonUrl(c.url)) ?? c),
+    ...chooseForCollection(fromSearch, { ...priorityCtx, max: opts.maxDocs - fromCorpus.length, perIssueMin: opts.perIssueMin }),
+  ];
+  // 수집 실패 시 대신 시도할 예비 후보 (우선순위 순). chooseForCollection은 복사본을 돌려주므로 URL로 비교한다
+  const chosenUrls = new Set(chosen.map((c) => c.url));
+  const reserve = chooseForCollection(fromSearch, { ...priorityCtx, max: fromSearch.length, perIssueMin: 0 }).filter(
+    (c) => !chosenUrls.has(c.url),
+  );
+  if (fromCorpus.length > 0) {
+    for (const c of fromCorpus) {
+      if (!rows.has(c.url)) pushRow({ url: c.url, title: c.title, publisher: publisherForUrl(c.url), issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "found" } });
     }
+    emit({ type: "log", message: `문서 창고에서 후보 ${fromCorpus.length}건` });
   }
 
   const allCards: EvidenceCard[] = [];

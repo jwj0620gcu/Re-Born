@@ -44,6 +44,11 @@ export interface IssueQuery {
   englishIssue: string;
 }
 
+/** 의미검색 대상 문단: 소제목과 아주 짧은 조각은 뺀다. 창고 미리 채우기도 같은 문단을 넣는다 */
+export function rankableParagraphs(doc: Pick<CollectedDoc, "paragraphs">): Paragraph[] {
+  return doc.paragraphs.filter((p) => p.text.length >= MIN_RANK_CHARS && !p.heading).slice(0, MAX_RANK_PARAS);
+}
+
 /** ⑧ 쟁점별로 문서 안 문단 순위를 매긴다 (임베딩 코사인). 순위만 정하고 인용 판단은 하지 않는다. */
 export async function rankParagraphs(
   cfg: LlmConfig,
@@ -53,7 +58,7 @@ export async function rankParagraphs(
   /** 문단 벡터를 받아 갈 곳(문서 창고). 순위에는 영향을 주지 않는다 */
   onVectors?: (paraIds: number[], vectors: number[][]) => void,
 ): Promise<Map<string, { paraId: number; score: number }[]>> {
-  const rankable = doc.paragraphs.filter((p) => p.text.length >= MIN_RANK_CHARS && !p.heading).slice(0, MAX_RANK_PARAS);
+  const rankable = rankableParagraphs(doc);
   const out = new Map<string, { paraId: number; score: number }[]>();
   if (rankable.length === 0) {
     for (const i of issues) out.set(i.issueId, []);
