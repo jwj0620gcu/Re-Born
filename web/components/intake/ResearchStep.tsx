@@ -2,6 +2,7 @@
 
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import StepShell, { StepNavContext } from "./StepShell";
+import { PRIMARY_SM_BTN, QUIET_BTN } from "@/components/ui/outlineButton";
 import ResearchOrb from "@/components/research/ResearchOrb";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
@@ -24,11 +25,12 @@ import { useCaseOrg } from "@/lib/caseStore/useCaseOrg";
 
 type PendingAction = "restart" | "back" | "home";
 
-const LEAVE_TEXT: Record<PendingAction, { warn: string; go: string }> = {
-  restart: { warn: "새로 조사하면 현재 채택한 근거가 초기화됩니다.", go: "새로 조사" },
+/** 조사 화면을 떠나거나 새로 조사하기 전에 화면 위쪽에 보이는 확인 줄의 글 */
+const LEAVE_TEXT: Record<PendingAction, { title: string; warn: string; go: string }> = {
+  restart: { title: "새로 조사할까요?", warn: "지금 채택한 근거가 초기화돼요.", go: "새로 조사" },
   // 쟁점 확정으로 돌아가도 끝난 결과는 남으므로(다시 시작하면 그대로 보여 준다) 진행 중일 때만 묻는다
-  back: { warn: "쟁점 확정으로 돌아가면 진행 중인 조사가 중지됩니다.", go: "쟁점 확정으로 이동" },
-  home: { warn: "처음으로 돌아가면 현재 조사가 종료됩니다.", go: "처음으로 이동" },
+  back: { title: "쟁점 확정으로 돌아갈까요?", warn: "진행 중인 조사가 중지돼요.", go: "돌아가기" },
+  home: { title: "처음으로 돌아갈까요?", warn: "지금 조사가 종료돼요.", go: "처음으로" },
 };
 type ReviewSource = { docId: string; title: string; issueId: string };
 
@@ -287,6 +289,9 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     else leave(action);
   }
 
+  // 저장해 둔 조사를 다시 연 화면에서는 "이전"이 처음 화면으로 나간다 — 그때는 처음으로 돌아갈 때의 글을 쓴다
+  const leaveText = pending ? LEAVE_TEXT[resume && pending === "back" ? "home" : pending] : null;
+
   function toggle(id: string) {
     const key = identities.get(id);
     if (!key) return;
@@ -341,12 +346,18 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
         {state.error && (
           <div role="alert" className="mt-4 rounded-xl border border-primary-lighter bg-primary-lightest px-4 py-3 text-sm leading-relaxed text-primary-deep break-keep">{state.error.message}</div>
         )}
-        {pending && (
-          <section aria-label="조사 종료 확인" className="mt-4 rounded-xl border border-primary-lighter bg-primary-lightest px-4 py-3 text-sm leading-relaxed text-primary-deep">
-            <p className="break-keep">{resume && pending === "back" ? LEAVE_TEXT.home.warn : LEAVE_TEXT[pending].warn}{adoptedCards.length > 0 && (pending !== "back" || resume) ? " 채택한 근거는 먼저 내보낼 수 있습니다." : ""}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" onClick={() => setPending(null)} className="rounded-md border border-gray-300 bg-white px-3 py-1.5 font-bold text-gray-800">계속 검토</button>
-              <button type="button" onClick={() => leave(pending)} className="rounded-md bg-gray-900 px-3 py-1.5 font-bold text-white">{resume && pending === "back" ? LEAVE_TEXT.home.go : LEAVE_TEXT[pending].go}</button>
+        {/* 떠나기·새로 조사 확인 — 화면을 막지 않고 제자리에서 묻는다. 모양은 인터뷰의 확인(흰 카드 + 제목 + 설명 + 취소/진행)과 같다 */}
+        {pending && leaveText && (
+          <section aria-labelledby="leave-title" className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-2xl border border-secondary-100 bg-white px-5 py-4 shadow-[0_14px_40px_-24px_rgb(15_27_61/0.35)]">
+            <div className="min-w-0 break-keep">
+              <h2 id="leave-title" className="text-base font-bold leading-snug tracking-tight text-gray-900">{leaveText.title}</h2>
+              <p className="mt-1 text-sm leading-relaxed text-gray-600">
+                {leaveText.warn}{adoptedCards.length > 0 && (pending !== "back" || resume) ? " 채택한 근거는 먼저 내보낼 수 있어요." : ""}
+              </p>
+            </div>
+            <div className="flex flex-none gap-2">
+              <button type="button" onClick={() => setPending(null)} className={`${QUIET_BTN} !px-4 !py-2.5`}>계속 검토</button>
+              <button type="button" onClick={() => leave(pending)} className={PRIMARY_SM_BTN}>{leaveText.go}</button>
             </div>
           </section>
         )}
