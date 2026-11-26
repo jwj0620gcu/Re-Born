@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import StepShell from "./StepShell";
 import { readFileText } from "@/lib/deid";
 import { createOcr, type FileOcr, type Ocr } from "@/lib/ocr";
@@ -17,8 +17,6 @@ interface UploadStepProps {
   /** 입력창에 적은 사건 개요 — 파일 목록처럼 IntakeFlow가 보관한다 */
   note: string;
   setNote: (note: string) => void;
-  /** 드롭존 아래에 덧붙일 내용 (예: 저장된 사건 목록) */
-  below?: ReactNode;
   /**
    * text = 글자를 읽은 문서(OCR로 읽은 스캔본·사진 포함)를 올린 순서 그대로 잇고, 입력창에 적은 글을 맨 뒤에 붙인 것. files = 그 문서들. scanFiles = 스캔본·사진 전부(쪽 이미지에서 끌어서 가린다).
    * ocrPages = OCR로 읽은 스캔본의 쪽 글자·낱말 상자 — 미리보기가 다시 읽지 않고 그대로 쓴다
@@ -67,7 +65,7 @@ const PILL_BTN =
  * PDF·HWP·HWPX·DOCX·JPG·PNG를 브라우저에서 읽고(스캔본·사진은 OCR), 적은 글과 파일에서 읽은 글은 모두 onText로 넘어가 같은 길(비식별 → 분석 → 인터뷰)을 탄다 —
  * 단, 파일 없이 글만 적으면 마스킹 없이 바로 인터뷰로 간다(IntakeFlow).
  */
-export default function UploadStep({ items, setItems, note, setNote, below, onText }: UploadStepProps) {
+export default function UploadStep({ items, setItems, note, setNote, onText }: UploadStepProps) {
   // 첫 로드: layout의 인라인 스크립트가 이미 고르고 화면에 채운 값을 이어받는다. 단계 이동으로 다시 들어오면 새로 고른다
   const [headline] = useState<Headline | null>(() => {
     if (typeof window === "undefined") return null;
@@ -318,8 +316,6 @@ export default function UploadStep({ items, setItems, note, setNote, below, onTe
             <ArrowButton direction="next" label={reading ? "파일 읽는 중" : "다음"} onClick={proceed} disabled={!canProceed} />
           </div>
         )}
-
-        {below}
       </div>
     </StepShell>
   );

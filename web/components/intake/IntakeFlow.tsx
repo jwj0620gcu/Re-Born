@@ -92,7 +92,6 @@ export default function IntakeFlow() {
             setItems={setUploadItems}
             note={uploadNote}
             setNote={setUploadNote}
-            below={<SavedCases onOpen={setResumed} />}
             onText={(text, name, files, scans, ocr) => {
               setFileName(name);
               // 파일 없이 글만 적은 경우: 비식별·분석 화면을 건너뛰고 바로 인터뷰로 간다
@@ -226,5 +225,10 @@ export default function IntakeFlow() {
     );
   }
 
-  return <StepNavContext.Provider value={nav}>{render()}</StepNavContext.Provider>;
+  const content = render();
+  return (
+    <StepNavContext.Provider value={nav}>
+      {step === "upload" ? <SavedCases onOpen={setResumed}>{content}</SavedCases> : content}
+    </StepNavContext.Provider>
+  );
 }
