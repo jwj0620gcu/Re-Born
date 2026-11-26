@@ -16,7 +16,7 @@ const INTRO_SEEN_KEY = "record.introSeen";
 /**
  * 입장 화면. 운영자에게 받은 접근 코드를 넣으면 그 기관 구성원으로 들어온다(계정·비밀번호 없음).
  * 받은 링크(?org=…&code=…)로 열면 코드가 미리 채워진다.
- * 이 브라우저에서 처음이면 코드 입력 전에 사용 방법 안내를 화면 가득 먼저 보여 준다.
+ * 이 브라우저에서 처음이면 사용 방법 안내를 화면 가득 먼저 보여 준다(이미 들어와 있던 사람 포함).
  * Supabase가 설정되지 않은 환경에서는 그대로 통과시킨다.
  */
 export default function AccessGate({ children }: { children: ReactNode }) {
@@ -94,28 +94,27 @@ export default function AccessGate({ children }: { children: ReactNode }) {
     setIntro(false);
   }
 
-  if (gate === "open") return <>{children}</>;
-
-  if (gate === "locked" && intro) {
+  // 처음 온 사람뿐 아니라 이미 들어와 있던 사람에게도 한 번은 보여 준다
+  if (intro && gate !== "checking") {
     return (
       <div className="flex h-dvh flex-col bg-white">
-        <div className="flex flex-none justify-end px-[clamp(1rem,4vw,2.5rem)] pt-5">
+        <div className="flex flex-none justify-end px-[clamp(1rem,4vw,2.5rem)] pt-4">
           <button type="button" onClick={closeIntro} className={OUTLINE_BTN}>
-            접근 코드 입력하기
+            {gate === "open" ? "바로 시작하기" : "접근 코드 입력하기"}
           </button>
         </div>
-        <div className="flex min-h-0 flex-1 items-center justify-center px-[clamp(1rem,4vw,2.5rem)] py-6">
-          <iframe
-            src={INTRO_SRC}
-            title="Re:Cord 사용 방법"
-            allow="clipboard-write; fullscreen"
-            allowFullScreen
-            className="aspect-video w-full max-w-[min(1200px,calc((100dvh-9.5rem)*16/9))] rounded-2xl border border-gray-100 shadow-[0_24px_60px_-28px_rgb(15_27_61/0.35)]"
-          />
-        </div>
+        <iframe
+          src={INTRO_SRC}
+          title="Re:Cord 사용 방법"
+          allow="clipboard-write; fullscreen"
+          allowFullScreen
+          className="mt-4 min-h-0 w-full flex-1 border-0"
+        />
       </div>
     );
   }
+
+  if (gate === "open") return <>{children}</>;
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center justify-center overflow-clip bg-white px-[clamp(1rem,4vw,2.5rem)] py-10">
