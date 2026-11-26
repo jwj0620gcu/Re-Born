@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
   boxedRuns,
@@ -77,6 +77,20 @@ interface Page {
   aspect: number; // height / width
   text: string; // joinTextItems로 이어 붙인 페이지 텍스트
   items: ItemBox[];
+}
+
+/**
+ * 끌어서 가리기 시범을 보여 줄 낱말 상자(쪽 크기 대비 %): 아직 안 가린 낱말 중 쪽 윗부분에 있고 너무 작거나 길지 않은 것.
+ * 숫자가 든 낱말(번호·날짜처럼 가릴 만한 값)을 먼저 고른다. 마땅한 낱말이 없으면 null — 시범을 보여 주지 않는다.
+ */
+export function demoTarget(items: readonly ItemBox[], ranges: readonly (readonly unknown[])[]): { x: number; y: number; w: number; h: number } | null {
+  const fits = items.filter((it, i) => !ranges[i]?.length && it.str.trim().length >= 2 && it.y < 60 && it.w >= 4 && it.w <= 45);
+  const pick = fits.find((it) => /\d/.test(it.str)) ?? fits[0];
+  if (!pick) return null;
+  // 낱말보다 살짝 크게 — 실제로 끌 때처럼 여유를 둔다
+  const padX = 0.8;
+  const padY = pick.h * 0.2;
+  return { x: Math.max(0, pick.x - padX), y: Math.max(0, pick.y - padY), w: pick.w + padX * 2, h: pick.h + padY * 2 };
 }
 
 /** 페이지 항목마다 가릴 첫 마스킹 id(없으면 null) — 빔 체크 타이밍·가린 개수에 쓴다 */
@@ -429,6 +443,12 @@ export default function PdfMaskPreview({
     [pages, localMasks],
   );
   const pageMaskIds = useMemo(() => pageRanges.map((p) => p.map((r) => r[0]?.id ?? null)), [pageRanges]);
+  // 끌어서 가리기 시범은 화면에 들어와 한 번만 — 쪽을 넘겨도 다시 나오지 않는다
+  const [demoShown, setDemoShown] = useState(false);
+  const demoBox = useMemo(
+    () => demoTarget(pages[pageIdx]?.items ?? [], pageRanges[pageIdx] ?? []),
+    [pages, pageIdx, pageRanges],
+  );
   // "N곳" = 미리보기에서 가린 활성 마스킹 수(박스 조각 수가 아님) — 목록의 활성 항목 수와 맞춘다
   // 글자 문서 쪽까지 합쳐 전체 문서 기준으로 센다
   const maskCount = useMemo(() => {
@@ -505,6 +525,54 @@ export default function PdfMaskPreview({
         .mask-pop {
           animation: maskPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
         }
+        /* 끌어서 가리기 시범: 문서의 실제 낱말 하나 위에 점선 상자가 한 번 그려지고 → 검게 채워졌다가 사라진다.
+           위치·크기는 그 낱말 상자에서 온다(left·top·--demo-w·--demo-h) */
+        .drag-demo {
+          width: 0;
+          height: 0;
+          opacity: 0;
+          border: 2px dashed rgb(37 99 235);
+          background: rgb(37 99 235 / 0.12);
+          border-radius: 3px;
+          animation: dragDemo 2.2s cubic-bezier(0.3, 0.7, 0.2, 1) 0.7s both;
+        }
+        @keyframes dragDemo {
+          0% {
+            width: 0;
+            height: 0;
+            opacity: 0;
+          }
+          10% {
+            opacity: 1;
+          }
+          55% {
+            width: var(--demo-w);
+            height: var(--demo-h);
+            opacity: 1;
+            border-color: rgb(37 99 235);
+            background: rgb(37 99 235 / 0.12);
+          }
+          70%,
+          85% {
+            width: var(--demo-w);
+            height: var(--demo-h);
+            opacity: 1;
+            border-color: transparent;
+            background: #0f172a;
+          }
+          100% {
+            width: var(--demo-w);
+            height: var(--demo-h);
+            opacity: 0;
+            border-color: transparent;
+            background: #0f172a;
+          }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .drag-demo {
+            display: none;
+          }
+        }
         @keyframes maskPop {
           0% {
             transform: scale(0.2);
@@ -532,9 +600,19 @@ export default function PdfMaskPreview({
           />
         </>
       )}
-      <div className="flex h-[calc(100dvh-320px)] min-h-[360px] w-full flex-col overflow-hidden rounded-xl bg-[#3b4048] ring-1 ring-black/10">
+      <div className="relative flex h-[calc(100dvh-320px)] min-h-[360px] w-full flex-col overflow-hidden rounded-xl bg-[#3b4048] ring-1 ring-black/10">
         {/* 뷰어 툴바 */}
-        <div className="flex items-center justify-center gap-4 border-b border-black/25 bg-[#2c3036] px-4 py-2 text-[0.82rem] font-medium text-gray-300">
+        <div className="relative flex items-center justify-center gap-4 border-b border-black/25 bg-[#2c3036] px-4 py-2 text-[0.82rem] font-medium text-gray-300">
+          {/* 이 영역이 보기만 하는 곳이 아니라 끌어서 가릴 수 있는 곳임을 도구처럼 표시한다 */}
+          {done && (
+            <span className="absolute right-4 hidden items-center gap-1.5 text-[0.78rem] font-semibold text-white sm:inline-flex">
+              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="13" height="10" rx="1.5" strokeDasharray="3 2.5" />
+                <path d="m13 12 7.5 3-3.2 1.3L16 19.5z" fill="currentColor" stroke="none" />
+              </svg>
+              끌어서 가리기
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setPageIdx((i) => Math.max(0, i - 1))}
@@ -628,6 +706,16 @@ export default function PdfMaskPreview({
                       <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                     </svg>
                   </span>
+                )}
+
+                {/* 가리기가 끝난 직후 한 번: 이 쪽의 아직 안 가린 낱말 하나를 끌어 가리는 모습을 보여 준다 (누를 수 없고, 끝나면 없어진다) */}
+                {done && !demoShown && demoBox && (
+                  <span
+                    aria-hidden
+                    className="drag-demo pointer-events-none absolute z-10"
+                    style={{ left: `${demoBox.x}%`, top: `${demoBox.y}%`, "--demo-w": `${demoBox.w}%`, "--demo-h": `${demoBox.h}%` } as CSSProperties}
+                    onAnimationEnd={() => setDemoShown(true)}
+                  />
                 )}
 
                 {/* 검은 마스킹 오버레이 */}
