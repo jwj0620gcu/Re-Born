@@ -280,7 +280,7 @@ export async function seedDocument(
     pages,
     paragraphs,
     meta: {
-      publisher: publisherForUrl(got.finalUrl), title: item.title, coverage: null,
+      publisher: got.cataloguePublisher ?? publisherForUrl(got.finalUrl), title: item.title, coverage: null,
       published: documentPublication({
         ...got, paragraphs, title: item.title,
         officialAttachmentTitle: item.seriesId === "uk_cpin" && got.finalUrl === next ? item.title : undefined,

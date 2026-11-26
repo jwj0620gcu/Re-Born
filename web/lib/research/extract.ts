@@ -1,3 +1,4 @@
+import { NAMED_CALENDAR_DATE } from "./courtDate";
 /**
  * ⑦ 문단 추출 (2.I3 문서 추출 품질). 같은 바이트면 항상 같은 문단을 낸다 — 게이트가 재추출로 대조한다.
  *
@@ -498,8 +499,7 @@ export function htmlPublished(html: string, title?: string | null): string | nul
   return null;
 }
 
-const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)";
-const COVER_DATE = new RegExp(`(?<![\\w.])(?:\\d{1,2}(?:st|nd|rd|th|\\.)?\\s+(?:of\\s+)?${MONTH}\\s+(?:19|20)\\d{2}|${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+(?:19|20)\\d{2}|${MONTH}\\s+(?:19|20)\\d{2})(?!\\d)`, "gi");
+const COVER_DATE = new RegExp(`(?<![\\p{L}\\d.])${NAMED_CALENDAR_DATE}(?![\\p{L}\\d])`, "giu");
 
 /**
  * PDF 표지에 적힌 발행일. 문서에 적힌 표기를 그대로 돌려주고, 하나로 정해지지 않으면 null(미상).

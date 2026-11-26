@@ -15,6 +15,16 @@ const MONTHS: Record<string, number> = {};
   ["december", "dec", "desember", "dezember", "des", "dez", "décembre", "decembre"],
 ].forEach((names, i) => names.forEach(name => (MONTHS[name] = i + 1)));
 
+const MONTH_NAME = `(?:${Object.keys(MONTHS).join("|")})\\.?`;
+const CALENDAR_DAY = "\\d{1,2}(?:st|nd|rd|th|\\.)?";
+export const NAMED_CALENDAR_DATE = `(?:(?:${CALENDAR_DAY}\\s+(?:of\\s+)?)?${MONTH_NAME}\\s+\\d{4}|${MONTH_NAME}\\s+${CALENDAR_DAY},?\\s+\\d{4})`;
+
+const WEEKDAY = /^(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?),?\s+/i;
+const CLOCK = "(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?";
+const TIME_PREFIX = new RegExp(`^${CLOCK}\\s*[-–]\\s*`);
+const TIME_SUFFIX = new RegExp(`(?:,?\\s+|\\s*[-–]\\s*)(?:at\\s+)?${CLOCK}(?:\\s*[ap]m)?(?:\\s+(?:UTC|GMT|[ECMP][DS]T)(?:[+-]\\d{1,2}(?::[0-5][0-9])?)?)?$`, "i");
+const REPEATED_DATE = new RegExp(`^(${NAMED_CALENDAR_DATE})\\s*\\1$`, "i");
+
 const WORD = "([A-Za-zÀ-ÿ]+)\\.?";
 const validDay = (y: number, m: number, d: number) => d >= 1 && d <= new Date(y, m, 0).getDate();
 const format = (y: number, m?: number, d?: number) => `${y}.${m ? ` ${m}.` : ""}${m && d ? ` ${d}.` : ""}`;
@@ -47,7 +57,9 @@ export function courtDate(value: string): string {
     return a === b && monthFirst ? format(y, a, b) : text;
   }
   // 날짜 뒤의 판 표시 등은 버린다: "24 JULY 2023 (Version 2)*"
-  const head = text.replace(/\s*[(*[].*$/, "").replace(/,/g, " ").replace(/\s+/g, " ").trim();
+  const statedDate = text.replace(/\s*[(*[].*$/, "").replace(WEEKDAY, "")
+    .replace(TIME_PREFIX, "").replace(TIME_SUFFIX, "").trim();
+  const head = (statedDate.match(REPEATED_DATE)?.[1] ?? statedDate).replace(/,/g, " ").replace(/\s+/g, " ").trim();
   if (/^\d{4}$/.test(head)) return format(Number(head));
   // 9 August 2024 · 20. juni 2022 · 1st March 2021
   if ((m = head.match(new RegExp(`^(\\d{1,2})(?:st|nd|rd|th|\\.)? (?:of )?${WORD} (\\d{4})$`, "i")))) {

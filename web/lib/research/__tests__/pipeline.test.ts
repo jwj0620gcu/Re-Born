@@ -196,6 +196,30 @@ describe("파이프라인 통합 (모의 LLM·웹, 실제 PDF 추출)", () => {
     expect(slow.every((card) => card.meta.published === null)).toBe(true);
   });
 
+  it("카드를 전송한 뒤 도착한 발행정보를 같은 원문의 모든 카드에 반영한다", async () => {
+    const deps = makeDeps([]);
+    const baseFetch = deps.fetchDocument;
+    let resolveMetadata: (value: { published: string; publisher: string }) => void = () => undefined;
+    const metadata = new Promise<{ published: string; publisher: string }>(resolve => { resolveMetadata = resolve; });
+    deps.fetchDocument = async (...args) => {
+      const got = await baseFetch(...args);
+      return got.ok ? { ...got, lookupCatalogue: () => metadata } : got;
+    };
+    const events: ResearchEvent[] = [];
+    const cards = await runResearch(cfg, input, event => {
+      events.push(event);
+      if (event.type === "card") resolveMetadata({ published: "2020-04-01", publisher: "Publisher from record" });
+    }, { ...DEFAULT_OPTIONS, maxDocs: 1, now: NOW, deadline: Date.now() + 90_000 }, deps);
+    const first = events.find(event => event.type === "card");
+    expect(first?.card.meta.published).toBeNull();
+    expect(cards).toHaveLength(2);
+    const expected = { published: "2020-04-01", publisher: "Publisher from record" };
+    expect(cards.every(card => card.meta.published === expected.published && card.meta.publisher === expected.publisher)).toBe(true);
+    expect(events).toContainEqual(expect.objectContaining({
+      type: "doc_meta", sha256: sha256(PDF), meta: expect.objectContaining(expected),
+    }));
+  });
+
   it("후보가 없으면 빈 결과로 끝내고 오류 이벤트를 낸다", async () => {
     const events: ResearchEvent[] = [];
     const deps = makeDeps([]);

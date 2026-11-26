@@ -1,3 +1,4 @@
+import type { CatalogueMetadata } from "./publication";
 /**
  * ⑥ 수집: 원문 바이트를 받아 SHA-256으로 봉인한다. (서버 전용)
  *
@@ -25,7 +26,7 @@ const MAX_REDIRECTS = 5;
 const COI_CRAWLER = "ReBorn-COI/1.0";
 
 export type FetchResult =
-  | { ok: true; url: string; finalUrl: string; kind: DocKind; bytes: Uint8Array; sha256: string; accessedAt: string; collectionMethod?: CollectionMethod; publicCopy?: boolean; cataloguePublished?: string; scopedCopy?: ScopedOfficialCopy }
+  | { ok: true; url: string; finalUrl: string; kind: DocKind; bytes: Uint8Array; sha256: string; accessedAt: string; collectionMethod?: CollectionMethod; publicCopy?: boolean; cataloguePublished?: string; cataloguePublisher?: string; lookupCatalogue?: (signal: AbortSignal) => Promise<CatalogueMetadata | null>; scopedCopy?: ScopedOfficialCopy }
   | { ok: false; url: string; reason: string };
 
 /** IPv4/IPv6 주소가 공인 주소인지 */

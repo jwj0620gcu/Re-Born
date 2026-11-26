@@ -17,9 +17,16 @@ describe("서면용 작성일자", () => {
     ["2022년 6월 20일", "2022. 6. 20."],
     ["08/28/2023 at 10:35 am EDT", "2023. 8. 28."],
     ["28/08/2023", "2023. 8. 28."],
+    ["MON, 25 JAN 2021", "2021. 1. 25."],
+    ["Tue 8 Jun 2021 at 4:56am", "2021. 6. 8."],
+    ["14:45 - 20 March 2024", "2024. 3. 20."],
+    ["20 June 2020 - 19:10 GMT+2", "2020. 6. 20."],
+    ["20 August, 2021, 09:15 am", "2021. 8. 20."],
+    ["May 2, 2023 12:12 am", "2023. 5. 2."],
+    ["December 15, 2020December 15, 2020", "2020. 12. 15."],
   ])("%s → %s", (input, expected) => expect(courtDate(input)).toBe(expected));
 
   it("모호하거나 읽을 수 없는 값은 그대로 둔다", () => {
-    for (const value of ["03/05/2022", "31 February 2022", "Spring 2022", "미상", "2019-2021"]) expect(courtDate(value)).toBe(value);
+    for (const value of ["03/05/2022", "31 February 2022", "Spring 2022", "미상", "2019-2021", "20 March 2024 99:05", "December 15, 2020December 16, 2020"]) expect(courtDate(value)).toBe(value);
   });
 });

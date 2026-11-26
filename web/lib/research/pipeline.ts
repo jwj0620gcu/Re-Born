@@ -14,7 +14,7 @@ import { matchesIrbOriginal } from "./irbOriginal";
 import { embed as embedDefault, LlmError, type LlmConfig } from "./openai";
 import { buildPlan as planDefault, type ResearchPlan } from "./plan";
 import { ecoiRecord, publishedMirrorQuery, searchPublicMirrors } from "./publicMirror";
-import { archivedPublication, documentPublication, labelledPublication } from "./publication";
+import { archivedPublication, articlePublisher, documentPublication, labelledPublication, normalizePublicationDate } from "./publication";
 import { issueSupport } from "./score";
 import {
   asksProtectionAfterReporting,
@@ -79,7 +79,7 @@ export interface PipelineOptions {
 }
 
 /**
- * 모델이 본문에서 읽은 발행일과 문서 머리·표지에서 읽은 발행일 중 하나를 고른다.
+ * 본문의 명시 발행일과 문서 머리·표지에서 읽은 발행일 중 하나를 고른다.
  * 둘 다 있고 연도가 같으면 머리의 ISO 날짜를 쓴다(본문 표기는 "Monday, 25 Feb 2019 05:15"처럼 제각각이다).
  * 연도가 다르면 본문에 적힌 값을 따른다.
  */
@@ -338,7 +338,8 @@ async function runInner(
     }
   }
 
-  async function processOne(c: Candidate, token: { abandoned: boolean }, documentCfg: LlmConfig, documentDeadline: number): Promise<boolean> {
+  type DocumentProgress = { abandoned: boolean; finishPartial?: () => boolean };
+  async function processOne(c: Candidate, token: DocumentProgress, documentCfg: LlmConfig, documentDeadline: number): Promise<boolean> {
     // 시간 초과로 포기한 문서는 늦게 끝나도 기록·카드를 내보내지 않는다
     const pushRow = (row: DocRow) => {
       if (!token.abandoned) pushRowRaw(row);
@@ -363,23 +364,34 @@ async function runInner(
     }
 
     // 검색 결과가 한 단어뿐이면(예: "Iran") 페이지가 밝힌 제목으로 보완한다.
+    const html = got.kind === "html" ? new TextDecoder().decode(got.bytes) : null;
     const shortTitle = c.title.trim();
-    const pageTitle = got.kind === "html" && shortTitle && !/\s/.test(shortTitle)
-      ? htmlTitle(new TextDecoder().decode(got.bytes)) : null;
+    const pageTitle = html && shortTitle && !/\s/.test(shortTitle) ? htmlTitle(html) : null;
     const foundTitle = pageTitle && pageTitle.length > shortTitle.length && pageTitle.toLowerCase().includes(shortTitle.toLowerCase())
       ? pageTitle : c.title;
 
-    let confirmedPublication = scopedCopy?.published ?? documentPublication({ ...got, paragraphs, title: foundTitle }) ??
-      got.cataloguePublished ?? archivedPublication(c.storedPublication, got.sha256);
-    const coverPublication = got.kind === "pdf" && !confirmedPublication
+    let sourcePublication = scopedCopy?.published ?? documentPublication({ ...got, paragraphs, title: foundTitle }) ??
+      got.cataloguePublished ?? null;
+    let storedPublication = archivedPublication(c.storedPublication, got.sha256);
+    const rawCover = got.kind === "pdf" && !sourcePublication && !storedPublication
       ? pdfCoverDate(paragraphs, foundTitle, got.publicCopy) : null;
-    if (!confirmedPublication && opts.publicationForOriginal) {
-      // 날짜 조회가 늦어도 문단 선별은 계속한다.
-      void opts.publicationForOriginal(got.sha256, documentCfg.signal ?? stopSignal).then((date) => {
-        if (date && !token.abandoned) confirmedPublication = archivedPublication({ sha256: got.sha256, published: date }, got.sha256);
+    const coverPublication = rawCover && normalizePublicationDate(rawCover);
+    let sourcePublisher = scopedCopy?.publisher ?? got.cataloguePublisher ?? publisherForUrl(got.finalUrl) ??
+      (got.publicCopy ? publisherForUrl(c.url) : html && !ecoiRecord(got.finalUrl) ? articlePublisher(html) : null);
+    const metadataSignal = documentCfg.signal ?? stopSignal;
+    const catalogue = got.lookupCatalogue?.(metadataSignal).then(meta => {
+      if (!meta || token.abandoned) return;
+      sourcePublication ??= meta.published;
+      sourcePublisher ??= meta.publisher;
+    }).catch(() => undefined);
+    if (!sourcePublication && !storedPublication && opts.publicationForOriginal) {
+      // 발행일 조회 중에도 문단을 선별한다.
+      void opts.publicationForOriginal(got.sha256, metadataSignal).then((date) => {
+        if (date && !token.abandoned) storedPublication = archivedPublication({ sha256: got.sha256, published: date }, got.sha256);
       }).catch(() => undefined);
     }
-    let published = confirmedPublication ?? coverPublication;
+    let textPublication: string | null = null;
+    const publication = () => sourcePublication ?? storedPublication ?? preferStated(textPublication, coverPublication);
     const doc: CollectedDoc = {
       docId: scopedCopy?.id ?? docIdFor(got.finalUrl),
       url: c.url,
@@ -393,21 +405,21 @@ async function runInner(
       pages,
       paragraphs,
       meta: {
-        publisher: scopedCopy?.publisher ?? publisherForUrl(got.finalUrl) ?? (got.publicCopy ? publisherForUrl(c.url) : null),
+        publisher: sourcePublisher,
         title: scopedCopy?.title ?? (foundTitle || null), coverage: null,
-        published,
+        published: publication(),
       },
       seriesId: seriesForUrl(got.finalUrl)?.id ?? c.seriesId,
     };
     if (token.abandoned) return false;
     if (doc.publicCopy) publicCopies.add(doc.sha256);
     collected += 1;
-    pushRow({ url: c.url, title: doc.meta.title ?? c.title, published, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "collected" } });
+    pushRow({ url: c.url, title: doc.meta.title ?? c.title, publisher: sourcePublisher, published: publication(), issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "collected" } });
 
     // ⑧ 의미검색 — 이 문서를 찾은 쟁점뿐 아니라 모든 쟁점에 대해 순위를 매긴다(다른 쟁점 근거도 놓치지 않게)
     let ranked;
     let docVectors: DocVectors | null = null;
-    let docCards = 0;
+    const cardIndexes: number[] = [];
     try {
       ranked = await deps.rank(documentCfg, doc, issues, issueVecs, (paraIds, vectors) => { docVectors = { paraIds, vectors }; });
     } catch (error) {
@@ -423,6 +435,22 @@ async function runInner(
     let title = doc.meta.title;
     let publisher = doc.meta.publisher;
     let coverage = doc.meta.coverage;
+    const finish = () => {
+      const meta = { title, publisher: sourcePublisher ?? publisher, published: publication(), coverage };
+      for (const index of cardIndexes) {
+        allCards[index] = { ...allCards[index], meta };
+      }
+      if (cardIndexes.length) emit({ type: "doc_meta", docId: doc.docId, sha256: doc.sha256, meta });
+      pushRowRaw({ url: c.url, title: title ?? c.title, publisher: meta.publisher, published: meta.published, coverage,
+        issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId,
+        level: { kind: "read", pct: Math.round((viewed.size * 100) / paragraphs.length) } });
+      return meta;
+    };
+    token.finishPartial = () => {
+      if (!cardIndexes.length) return false;
+      finish();
+      return true;
+    };
     let selectionFailure = "문단 선별 실패";
     const annotationBatches: { cards: EvidenceCard[]; start: number; issues: readonly IssueQuery[] }[] = [];
     const annotate = async ({ cards, start, issues: batchIssues }: (typeof annotationBatches)[number]) => {
@@ -459,18 +487,11 @@ async function runInner(
       if (token.abandoned) return;
       const shownText = shown.map((id) => byId.get(id) ?? "").join("\n");
       const verified = verifyMeta(judgement.meta, { shownText, url: doc.finalUrl, searchTitle: doc.meta.title ?? c.title });
-      if (!confirmedPublication) {
-        const textPublication = labelledPublication(shownText);
-        if (textPublication) published = preferStated(textPublication, coverPublication);
-      }
-      const meta = {
-        ...verified,
-        ...(scopedCopy ? { title: doc.meta.title, publisher: doc.meta.publisher } : {}),
-        published: confirmedPublication ?? published,
-      };
-      title = meta.title ?? title;
-      publisher = meta.publisher ?? publisher;
-      coverage = meta.coverage ?? coverage;
+      textPublication ??= labelledPublication(shownText);
+      publisher ??= verified.publisher;
+      title = scopedCopy?.title ?? verified.title ?? title;
+      coverage ??= verified.coverage;
+      const meta = { title, publisher: sourcePublisher ?? publisher, published: publication(), coverage };
       const { cards, rejected } = buildCards({ ...doc, meta }, shown, judgement, batchIssues.map((i) => i.issueId), {
         period: input.period,
         regionEn: plan.regionEn,
@@ -511,8 +532,8 @@ async function runInner(
           }
           directPagesByIssue.set(card.issueId, pages);
         }
+        cardIndexes.push(allCards.length);
         allCards.push(card);
-        docCards += 1;
         emit({ type: "card", card });
       }
       if (longReport) {
@@ -543,12 +564,14 @@ async function runInner(
     await pool(annotationBatches, 2, annotate);
     if (token.abandoned) return false;
     if (viewed.size === 0) return fail("select", selectionFailure);
-    const pct = Math.round((viewed.size * 100) / paragraphs.length);
-    published = confirmedPublication ?? published;
-    pushRow({ url: c.url, title: title ?? c.title, publisher, published, coverage, issueIds: c.issueIds, seriesId: doc.seriesId, docId: doc.docId, level: { kind: "read", pct } });
-    // 근거가 나온 문서만 창고에 쌓는다 (확인된 발행 정보로)
-    if (opts.archiveDocument && docCards > 0 && docVectors) {
-      opts.archiveDocument({ ...doc, meta: { ...doc.meta, title, publisher, published, coverage } }, docVectors, ranked, plan.countryEn);
+    if (catalogue) {
+      // Give an already running lookup a short chance to finish without delaying collection.
+      await Promise.race([catalogue, new Promise<void>(resolve => setTimeout(resolve, 250))]);
+    }
+    if (token.abandoned) return false;
+    const meta = finish();
+    if (opts.archiveDocument && cardIndexes.length && docVectors) {
+      opts.archiveDocument({ ...doc, meta }, docVectors, ranked, plan.countryEn);
     }
     return true;
   }
@@ -556,7 +579,7 @@ async function runInner(
   /** 문서 하나의 예외가 전체 조사를 멈추지 않게: 그 문서만 실패로 기록한다 */
   async function safeProcess(c: Candidate): Promise<boolean> {
     if (stopSignal.aborted) return false;
-    const token = { abandoned: false };
+    const token: DocumentProgress = { abandoned: false };
     const documentStop = new AbortController();
     const documentCfg = { ...cfg, signal: AbortSignal.any([stopSignal, documentStop.signal]) };
     try {
@@ -567,7 +590,9 @@ async function runInner(
       token.abandoned = true;
       const msg = e instanceof Error ? e.message : "";
       const reason = msg === "doc_timeout" ? "문서 처리 시간 초과" : msg === "cancelled" || stopSignal.aborted ? "시간 예산 종료로 중단" : "처리 중 오류";
-      pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "failed", stage: "collect", reason } });
+      if (!token.finishPartial?.()) {
+        pushRow({ url: c.url, title: c.title, issueIds: c.issueIds, seriesId: c.seriesId, docId: null, level: { kind: "failed", stage: "collect", reason } });
+      }
       return false;
     } finally {
       documentStop.abort();

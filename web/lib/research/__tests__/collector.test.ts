@@ -322,3 +322,29 @@ it("등록된 대체 PDF 응답이 확인한 게재본과 다르면 근거로 �
   expect(request.mock.calls.map(([, opts]) => opts?.body))
     .toEqual([JSON.stringify({ url: source.url }), JSON.stringify({ url: copy.url })]);
 });
+
+
+it.each([true, false])("ecoi PDF 직링크는 같은 첨부를 가리키는 기록만 참조한다 (%s)", async sameFile => {
+  const source = "https://www.ecoi.net/en/file/local/2018176/original.pdf";
+  const record = "https://www.ecoi.net/en/document/2018176.html";
+  const linked = sameFile ? source : source.replace("original.pdf", "other-edition.pdf");
+  const html = new TextEncoder().encode(`
+    <div class="document-content"><a href="${linked}">PDF</a></div>
+    <div class="document-metadata" data-ecoi-id="2018176"><dl>
+      <dt>Published:</dt><dd>7 juin 2018</dd>
+      <dt>Source:</dt><dd><span class="doc-sources"><a href="/en/source/example">Swiss Refugee Council</a> <small>(Author)</small></span></dd>
+    </dl></div>
+  `);
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(pdf(source))
+    .mockResolvedValueOnce(new Response(html, { headers: {
+      "Content-Type": "text/html", "X-Coi-Final-Url": record, "X-Coi-Sha256": sha256(html),
+    } }));
+  vi.stubGlobal("fetch", request);
+  const collected = await researchCollector(undefined, endpoint, "test-token")(source, false);
+  expect(collected).toMatchObject({ ok: true, finalUrl: source, sha256: sha256(bytes) });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(collected.ok && await collected.lookupCatalogue?.(new AbortController().signal))
+    .toEqual(sameFile ? { published: "2018-06-07", publisher: "Swiss Refugee Council" } : null);
+  expect(request.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ url: record }));
+});
