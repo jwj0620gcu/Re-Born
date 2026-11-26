@@ -90,9 +90,12 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
         <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
         {showIssue && (
-        <p className="mb-2 flex items-baseline gap-2.5 text-base font-bold leading-relaxed text-black">
-          <span className="shrink-0 text-sm text-secondary-800">쟁점 {card.issueId}</span>
-          <span className="min-w-0 break-keep [overflow-wrap:anywhere]">{issueText}</span>
+        <p className="mb-2 break-keep text-base font-bold leading-relaxed text-black [overflow-wrap:anywhere]">
+          {/* 쟁점 줄에 형광펜 — 글자 아래쪽 절반에 노란 띠, 줄이 바뀌어도 줄마다 이어진다 */}
+          <span className="box-decoration-clone rounded-sm bg-[linear-gradient(transparent_45%,rgb(255_216_96/0.75)_45%,rgb(255_216_96/0.75)_92%,transparent_92%)] px-1">
+            <span className="mr-2.5 text-sm text-secondary-800">쟁점 {card.issueId}</span>
+            {issueText}
+          </span>
         </p>
         )}
         <h3 className="break-keep text-xl font-bold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{m.title ?? "제목 미확인"}</h3>
