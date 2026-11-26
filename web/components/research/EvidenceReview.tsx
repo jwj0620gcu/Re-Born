@@ -5,6 +5,7 @@ import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { orderForReview } from "@/lib/research/score";
 import type { EvidenceCard as Card } from "@/lib/research/types";
 import EvidenceCard, { locationText } from "./EvidenceCard";
+import IssueTabs from "./IssueTabs";
 
 export default function EvidenceReview({
   cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onExport,
@@ -111,21 +112,7 @@ export default function EvidenceReview({
       </header>
 
       {issues.length > 0 && (cards.length > 0 || hasFilters) && (
-        <div role="group" aria-label="쟁점별 보기" className="mb-3 grid auto-cols-[minmax(7.5rem,1fr)] grid-flow-col gap-2 overflow-x-auto">
-          {issueTabs.map(tab => {
-            const on = issue === tab.id || (issues.length === 1 && issue === "all");
-            return (
-              <button key={tab.id} type="button" aria-pressed={on} onClick={() => setIssue(tab.id)} title={tab.text}
-                className={`flex min-w-0 flex-col items-start rounded-xl border px-3.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 ${on ? "border-secondary-700 bg-secondary-700 text-white" : "border-gray-200 bg-white text-gray-800 hover:border-secondary-200 hover:bg-secondary-50"}`}>
-                <span className="flex items-baseline gap-2 text-sm font-bold">
-                  {tab.label}
-                  <span className={`rounded px-1.5 text-xs tabular-nums ${on ? "bg-white/20" : "bg-gray-100 text-gray-700"}`}>{tab.count}<span className="sr-only">개</span></span>
-                </span>
-                <span className={`mt-0.5 w-full truncate text-xs ${on ? "text-white/85" : "text-gray-600"}`}>{tab.text}</span>
-              </button>
-            );
-          })}
-        </div>
+        <IssueTabs tabs={issueTabs} selected={issues.length === 1 && issue === "all" ? issues[0].id : issue} onSelect={setIssue} />
       )}
 
       {(cards.length > 0 || hasFilters) && (
