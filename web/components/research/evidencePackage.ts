@@ -1,5 +1,5 @@
 import { courtDate } from "@/lib/research/courtDate";
-import { createWordDocument, type WordParagraph } from "@/lib/wordDocument";
+import { createWordDocument, type WordBlock, type WordParagraph } from "@/lib/wordDocument";
 import { createZip, type ZipEntry } from "@/lib/zip";
 import type { EvidenceCard } from "@/lib/research/types";
 import { JUDGMENT_LABEL, locationText, type Judgment } from "./EvidenceCard";
@@ -269,10 +269,6 @@ export function buildEvidenceStatementRows(items: readonly PackageItem[], edits:
 
 export type EvidenceStatementRows = ReturnType<typeof buildEvidenceStatementRows>;
 
-function htmlText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
 export function buildEvidenceStatement(
   items: readonly PackageItem[],
   edits: EvidencePurposeEdits,
@@ -286,56 +282,28 @@ export function buildEvidenceStatement(
     return { status: "incomplete" as const };
   }
   // 법원 제출 서식: 호증번호 · 증거명칭 · 작성일자 · 작성자 · 입증취지. 검토용 메모(판정·한계)는 싣지 않는다.
-  const body = rows.map(row => `<tr><th scope="row">${htmlText(row.paired ? `${row.label}의 1, 2` : row.label)}</th><td>${htmlText(row.title)}</td><td>${htmlText(row.published)}</td><td>${htmlText(row.publisher)}</td><td>${
-    row.issues.map(issue => `<section><h2>${htmlText(issue.issueLabel)}</h2><ul>${
-      issue.entries.map(entry => `<li>${htmlText(entry.purpose.trim().replace(/[.。]+$/, ""))}${entry.pages ? ` (${entry.pages})` : ""}</li>`).join("")
-    }</ul></section>`).join("")
-  }</td></tr>`).join("\n");
-  const html = `<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>증거설명서</title>
-<style>
-body { margin: 2rem auto; max-width: 62rem; padding: 0 1rem; font: 1rem/1.7 "Batang", "AppleMyungjo", "Noto Serif KR", serif; color: #111; }
-h1 { text-align: center; font-size: 1.7rem; letter-spacing: .5em; margin: 0 0 1.5rem; }
-.case { margin: 0 0 1.25rem; }
-.case div { display: flex; gap: 1em; }
-.case dt { width: 4em; font-weight: 700; }
-.case dd { margin: 0; }
-.note { margin: 1rem 0 0; font-size: .85em; color: #555; }
-table { border-collapse: collapse; width: 100%; }
-th, td { border: 1px solid #999; padding: .65rem; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
-thead th { background: #f3f4f6; text-align: center; white-space: nowrap; }
-tbody th { width: 6.5em; font-weight: 400; }
-tbody td:nth-child(2) { width: 20%; }
-tbody td:nth-child(3), tbody td:nth-child(4) { width: 11%; }
-h2 { font-size: inherit; margin: 0 0 .2em; }
-ul { margin: 0 0 .6em; padding-inline-start: 1.2em; }
-li { white-space: pre-wrap; }
-li + li { margin-top: .35em; }
-@media print { body { max-width: none; } thead { display: table-header-group; } }
-</style>
-</head>
-<body>
-<h1>증거설명서</h1>
-<dl class="case"><div><dt>사건</dt><dd></dd></div><div><dt>원고</dt><dd></dd></div><div><dt>피고</dt><dd></dd></div></dl>
-<table>
-<thead><tr><th scope="col">호증번호</th><th scope="col">증거명칭</th><th scope="col">작성일자</th><th scope="col">작성자</th><th scope="col">입증취지</th></tr></thead>
-<tbody>
-${body}
-</tbody>
-</table>
-<p class="note">초안입니다. 제출 전에 사건·당사자 표시를 채우고 입증취지를 원문과 대조하여 확인하여 주시기 바랍니다.</p>
-</body>
-</html>
-`;
+  // 변호사가 사건 표시를 채우고 입증취지를 고쳐야 하므로 편집할 수 있는 Word 문서로 낸다.
+  const blocks: WordBlock[] = [
+    { text: "증 거 설 명 서", style: "title" },
+    { text: "사 건\n원 고\n피 고" },
+    { table: {
+      widths: [13, 21, 12, 14, 40],
+      header: ["호증번호", "증거명칭", "작성일자", "작성자", "입증취지"],
+      rows: rows.map(row => [
+        row.paired ? `${row.label}의 1, 2` : row.label,
+        row.title,
+        row.published,
+        row.publisher,
+        row.issues.map(issue => [issue.issueLabel, ...issue.entries.map(entry =>
+          `- ${entry.purpose.trim().replace(/[.。]+$/, "")}${entry.pages ? ` (${entry.pages})` : ""}`)].join("\n")).join("\n"),
+      ]),
+    } },
+    { text: "초안입니다. 제출 전에 사건·당사자 표시를 채우고 입증취지를 원문과 대조하여 확인하여 주시기 바랍니다.", style: "evidence" },
+  ];
   return {
     status: "download" as const,
-    blob: new Blob([html], { type: "text/html;charset=utf-8" }),
-    filename: `COI_증거설명서_초안_${ymd(when)}.html`,
+    blob: createWordDocument(blocks, when, { left: 20, right: 20, top: 25, bottom: 20 }),
+    filename: `COI_증거설명서_초안_${ymd(when)}.docx`,
   };
 }
 
@@ -354,7 +322,7 @@ export async function buildSubmissionZip(
   const statement = buildEvidenceStatement(items, edits, when, numbering);
   if (statement.status !== "download") return statement;
   return buildExhibitZip(items, originals, when, numbering, {
-    extra: [{ name: "증거설명서_초안.html", data: await statement.blob.text() }],
+    extra: [{ name: "증거설명서_초안.docx", data: new Uint8Array(await statement.blob.arrayBuffer()) }],
     filename: `COI_제출서류_${ymd(when)}.zip`,
     pdfCopies,
   });

@@ -197,15 +197,18 @@ describe("증거설명서 초안", () => {
     const result = buildEvidenceStatement(inputs, edits, new Date("2026-11-20T09:00:00"));
     expect(result.status).toBe("download");
     if (result.status !== "download") return;
-    expect(result.filename).toBe("COI_증거설명서_초안_20261120.html");
-    const html = await result.blob.text();
-    expect(html.match(/<th scope="row">/g)).toHaveLength(2);
-    expect(html).toContain('<th scope="row">갑 제1호증의 1, 2</th>');
-    for (const value of ["A &amp; B &lt;Report&gt;", "&lt;공개 자료&gt; &amp; 검토값\n두 번째 줄 (7쪽)", "<td>2019.</td><td>Agency</td>", "작성일자", "입증취지"]) {
-      expect(html).toContain(value);
+    // 변호사가 고쳐 쓸 수 있도록 표가 들어간 Word 문서로 낸다
+    expect(result.filename).toBe("COI_증거설명서_초안_20261120.docx");
+    expect(result.blob.type).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    const docx = await result.blob.text();
+    expect(docx.match(/<w:tr>/g)).toHaveLength(3); // 머리글 + 호증 두 건
+    expect(docx.match(/<w:tblHeader\/>/g)).toHaveLength(1);
+    for (const value of ["증 거 설 명 서", "갑 제1호증의 1, 2", "갑 제2호증의 1, 2", "A &amp; B &lt;Report&gt;", "2019.", "Agency", "작성일자", "입증취지",
+      "- &lt;공개 자료&gt; &amp; 검토값</w:t><w:br/><w:t xml:space=\"preserve\">두 번째 줄 (7쪽)"]) {
+      expect(docx).toContain(value);
     }
     // 검토용 메모는 법원 제출 서식에 싣지 않는다
-    for (const value of ["판정 부분", "불리·한정 근거", "전국 일반화 어려움"]) expect(html).not.toContain(value);
+    for (const value of ["판정 부분", "불리·한정 근거", "전국 일반화 어려움"]) expect(docx).not.toContain(value);
   });
 
   it("채택을 취소한 뒤 세 산출물에서 남은 원문 번호가 같고 취소한 입증취지는 빠진다", async () => {
@@ -264,7 +267,9 @@ describe("준비서면 Word 출력과 호증 번호", () => {
       expect(await file.text()).toContain("갑 제8호증");
     }
     // 가지번호를 직접 지정한 호증은 그 번호를 그대로 쓰고, 자동 번호만 의1·의2로 나눈다
-    expect(await statement.blob.text()).toContain('<th scope="row">갑 제7호증의 2</th>');
+    expect(await statement.blob.text()).not.toContain("갑 제7호증의 2의 1, 2");
+    expect(await statement.blob.text()).toContain("갑 제8호증의 1, 2");
+    expect(await zip.blob.text()).not.toContain(".html");
     for (const name of ["갑 제7호증의 2_Report.pdf", "갑 제7호증의 2_위 발췌번역문.docx", "갑 제8호증의1_Report.pdf", "갑 제8호증의2_위 발췌번역문.docx"]) {
       expect(await zip.blob.text()).toContain(name);
     }
