@@ -46,6 +46,13 @@ body {
   to { opacity: 1; transform: none; }
 }
 .research-msg { animation: researchMsg 0.4s ease-out both; }
+/* 조사 중 문구: 천천히 떠올랐다가 다음 문구로 바뀌기 직전에 옅어진다 (길이는 화면에서 문구 간격과 같게 준다) */
+@keyframes researchMsgCycle {
+  0% { opacity: 0; transform: translateY(6px); }
+  16%, 86% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+.research-msg-cycle { animation: researchMsgCycle 3.4s ease-in-out both; }
 
 @keyframes researchShimmer {
   from { background-position: 200% 0; }
@@ -58,7 +65,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .evidence-in, .research-msg, .research-ring, .research-skeleton { animation: none; }
+  .evidence-in, .research-msg, .research-msg-cycle, .research-ring, .research-skeleton { animation: none; }
 }
 
 /* ── 평평한 버튼의 누름 반응: 색은 부드럽게 바뀌고, 누르는 동안 살짝 작아진다 ── */

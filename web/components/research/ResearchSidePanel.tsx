@@ -11,17 +11,30 @@ const STAGE_MESSAGE = {
   discover: "관련 COI 문서를 찾고 있어요",
   collect: "근거가 될 문단을 고르고 있어요",
 } as const;
-const CHEERS = [
-  "지금 열심히 찾고 있어요",
-  "조금만 기다려 주세요!",
-  "더 나은 자료가 있는지 계속 찾는 중이에요",
-  "믿을 만한 기관 자료부터 살펴보고 있어요",
-  "원문을 한 문단씩 꼼꼼히 읽고 있어요",
+/** 기다린 시간에 따라 바뀌는 응원 문구. until(초)까지 그 묶음을 돌려 가며 보여 준다 */
+const CHEERS: { until: number; lines: string[] }[] = [
+  { until: 40, lines: [
+    "지금 열심히 찾고 있어요",
+    "믿을 만한 기관 자료부터 살펴보고 있어요",
+    "쟁점마다 맞는 자료를 고르고 있어요",
+  ] },
+  { until: 120, lines: [
+    "더 나은 자료가 있는지 계속 찾는 중이에요",
+    "원문을 한 문단씩 꼼꼼히 읽고 있어요",
+    "사건 시기에 맞는 자료인지 확인하고 있어요",
+    "조금만 기다려 주세요!",
+  ] },
+  { until: Infinity, lines: [
+    "꼼꼼히 보느라 시간이 조금 걸리고 있어요",
+    "아직 읽을 문서가 남아 있어요",
+    "찾은 근거는 오른쪽에서 먼저 보실 수 있어요",
+    "끝까지 놓치지 않고 살펴볼게요",
+  ] },
 ];
 /** 쟁점 평균 진행률이 이만큼 넘으면 응원 문구 대신 보여 준다 */
-const ALMOST_DONE = "거의 다 됐어요!";
+const ALMOST_DONE = ["거의 다 됐어요!", "마지막 문서를 확인하고 있어요"];
 const ALMOST_DONE_PCT = 85;
-const MESSAGE_MS = 2600;
+const MESSAGE_MS = 3400;
 
 const LEVEL_LABEL: Record<DocLevel["kind"], { text: string; tone: string }> = {
   found: { text: "검색 결과", tone: "bg-gray-100 text-gray-500" },
@@ -71,7 +84,9 @@ export default function ResearchSidePanel({ state, running, issues, cardCounts, 
   const stageMessage = STAGE_MESSAGE[currentStage(state)];
   // 단계 문구 → 응원 문구 → 단계 문구 → 응원 문구 순서
   const progress = issues.length ? issues.reduce((sum, issue) => sum + issueProgress(state, issue.id, finished), 0) / issues.length : 0;
-  const cheer = progress >= ALMOST_DONE_PCT ? ALMOST_DONE : CHEERS[Math.floor(tick / 2) % CHEERS.length];
+  const waitedSec = (tick * MESSAGE_MS) / 1000;
+  const cheers = progress >= ALMOST_DONE_PCT ? ALMOST_DONE : (CHEERS.find(group => waitedSec < group.until) ?? CHEERS[0]).lines;
+  const cheer = cheers[Math.floor(tick / 2) % cheers.length];
   const message = tick % 2 === 0 ? stageMessage : cheer;
   const headline = running ? message
     : finished ? "조사를 마쳤어요."
@@ -89,7 +104,8 @@ export default function ResearchSidePanel({ state, running, issues, cardCounts, 
           <PersonaOrb size={92} still={running} />
         </div>
         <div aria-live="polite">
-          <p key={headline} className="research-msg text-[1.15rem] font-bold tracking-[-0.02em] text-[#0f1b3d] [word-break:keep-all]">{headline}</p>
+          <p key={running ? tick : headline} style={running ? { animationDuration: `${MESSAGE_MS}ms` } : undefined}
+            className={`${running ? "research-msg-cycle" : "research-msg"} text-[1.15rem] font-bold tracking-[-0.02em] text-[#0f1b3d] [word-break:keep-all]`}>{headline}</p>
           <p className="mt-1 text-[0.85rem] leading-relaxed text-gray-500 [word-break:keep-all]">
             {running ? "찾는 대로 오른쪽에 근거 문단이 추가돼요." : (
               <>근거 문단 {state.cards.length}개를 찾았어요.<br />오른쪽에서 채택할 문단을 골라 주세요.</>
