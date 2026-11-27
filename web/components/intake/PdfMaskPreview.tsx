@@ -492,7 +492,14 @@ export default function PdfMaskPreview({
   const textLines = useMemo(() => {
     const pg = pages[pageIdx];
     if (!pg?.textDoc) return [];
-    return lineSegments(pg.text, maskRanges(pg.text, localMasks[pageIdx] ?? []));
+    const local = localMasks[pageIdx] ?? [];
+    // 그 자리만 가린 마스킹(직접 고른 것)이 덮은 범위에는 그 마스킹 id를 달아 ×를 붙인다
+    const spots = local.filter((m) => m.enabled && isSpotMask(m.id)).map((m) => ({ id: m.id, spans: maskSpans(pg.text, m) }));
+    const ranges = maskRanges(pg.text, local).map(([s, e, ph]) => {
+      const hit = spots.find((sp) => sp.spans.some(([a, b]) => a < e && b > s));
+      return [s, e, ph, hit?.id] as const;
+    });
+    return lineSegments(pg.text, ranges);
   }, [pages, pageIdx, localMasks]);
   /** 쪽 pi의 글자 범위들 → 그 자리 낱말 (문서 전체에서 몇 번째 등장인지 붙여서) */
   const spotsOf = (pi: number, runs: [number, number][]) =>
@@ -710,7 +717,7 @@ export default function PdfMaskPreview({
                   </div>
                   <div className={done ? "pointer-events-none absolute inset-0 select-none px-5 py-4" : "scan-redact pointer-events-none absolute inset-0 px-5 py-4"}>
                     {textLines.map((segs, li) => (
-                      <Line key={li} segs={segs} redacted />
+                      <Line key={li} segs={segs} redacted removeX={done && onMaskRemove ? (id) => <RemoveX onClick={() => onMaskRemove(id)} /> : undefined} />
                     ))}
                   </div>
                   {!done && <span aria-hidden className="scan-beam pointer-events-none absolute inset-x-0" />}
