@@ -338,6 +338,7 @@ export default function DeidStep({
               onPickSpots={pickSpots}
               onBoxAdd={addBox}
               onBoxRemove={removeBox}
+              onMaskRemove={remove}
             />
           ) : (
             <ScanMaskPreview rawText={rawText} masks={masks} onRunStart={onRunStart} onDone={onDone} />

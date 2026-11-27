@@ -49,7 +49,31 @@ interface PdfMaskPreviewProps {
   onBoxAdd?: (file: File, pageNo: number, box: ScanBox, spots: { term: string; nth: number }[]) => void;
   /** 상자의 ×를 눌렀을 때 (상자와 상자로 생긴 마스킹을 같이 지운다) */
   onBoxRemove?: (file: File, pageNo: number, box: ScanBox) => void;
+  /** 글자 PDF 쪽에서 끌어 가린 자리의 ×를 눌렀을 때 — 그 마스킹을 목록에서 지운다 */
+  onMaskRemove?: (maskId: string) => void;
 }
+
+/** 끌어서 가린 자리를 실수로 그렸을 때 지우는 ×. 가림 칸 오른쪽 위에 붙는다 */
+function RemoveX({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="가림 지우기"
+      title="가림 지우기"
+      // 아래 끌기 층이 새 상자를 그리기 시작하지 않게 막는다
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={onClick}
+      className="pointer-events-auto absolute -right-2 -top-2 z-10 flex size-5 cursor-pointer items-center justify-center rounded-full bg-white text-gray-600 shadow ring-1 ring-black/10 transition-colors hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-500"
+    >
+      <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden>
+        <path d="M6 6l12 12M18 6 6 18" />
+      </svg>
+    </button>
+  );
+}
+
+/** 끌어서(또는 마우스로 골라서) 그 자리만 가린 마스킹 — makeSpotMask가 만든 것 */
+const isSpotMask = (id: string) => id.startsWith("직접::");
 
 /** 스캔 애니메이션이 자동으로 넘기는 최대 쪽 수. 그 뒤 쪽은 이전/다음으로 넘겨 본다 */
 const MAX_PAGES = 8;
@@ -212,6 +236,7 @@ export default function PdfMaskPreview({
   onPickSpots,
   onBoxAdd,
   onBoxRemove,
+  onMaskRemove,
 }: PdfMaskPreviewProps) {
   const [pages, setPages] = useState<Page[]>([]);
   const docsRef = useRef<PDFDocumentProxy[]>([]);
@@ -755,18 +780,8 @@ export default function PdfMaskPreview({
                           className="group absolute rounded-[2px] bg-[#0b1220]"
                           style={{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%`, height: `${b.h}%` }}
                         >
-                          {/* ×는 OCR 글자가 없어 왼쪽 목록에 항목이 안 생긴 상자에만 — 글자가 있으면 목록에서 지운다(상자도 같이 지워진다) */}
-                          {bi < own.length && !own[bi].maskIds?.length && (
-                            <button
-                              type="button"
-                              aria-label="가림 지우기"
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={() => onBoxRemove?.(files[pg.file], pg.pageNo, b)}
-                              className="absolute -right-2 -top-2 flex size-5 cursor-pointer items-center justify-center rounded-full bg-white text-[0.8rem] leading-none text-gray-600 shadow ring-1 ring-black/10 hover:text-red-600"
-                            >
-                              ×
-                            </button>
-                          )}
+                          {/* ×: 그린 상자를 지운다 — 상자 아래 OCR 글자로 생긴 목록 항목도 같이 지워진다 */}
+                          {bi < own.length && <RemoveX onClick={() => onBoxRemove?.(files[pg.file], pg.pageNo, b)} />}
                         </span>
                       ))}
                     </DragLayer>
@@ -776,15 +791,39 @@ export default function PdfMaskPreview({
                 {/* 글자 PDF 쪽: 끌어 그린 상자 속 글자를 그 자리만 가린다. 상자는 남기지 않고, 추가된 마스킹이 위 오버레이로 검게 보인다 */}
                 {!pg.scan && done && onPickSpots && (
                   <DragLayer onBox={(b) => pickSpots(pageIdx, boxedRuns(pg.items, pg.text, b, "x"))}>
-                    {(draft) =>
-                      draft && (
-                        <span
-                          aria-hidden
-                          className="absolute rounded-[2px] border-2 border-brand-blue bg-brand-blue/10"
-                          style={{ left: `${draft.x}%`, top: `${draft.y}%`, width: `${draft.w}%`, height: `${draft.h}%` }}
-                        />
-                      )
-                    }
+                    {(draft) => (
+                      <>
+                        {/* 끌어 가린 자리마다 첫 칸 오른쪽 위에 × — 실수로 그린 것을 바로 지운다 (자동으로 찾은 항목은 왼쪽 목록에서 푼다) */}
+                        {onMaskRemove &&
+                          (() => {
+                            const seen = new Set<string>();
+                            return pg.items.flatMap((it, ii) =>
+                              (pageRanges[pageIdx]?.[ii] ?? []).flatMap((r) => {
+                                if (!isSpotMask(r.id) || seen.has(r.id)) return [];
+                                const cx = charRangeX(it, pg.text, r.s, r.e);
+                                if (!cx) return [];
+                                seen.add(r.id);
+                                return [
+                                  <span
+                                    key={r.id}
+                                    className="pointer-events-none absolute"
+                                    style={{ left: `${cx.x}%`, top: `${it.y}%`, width: `${cx.w}%`, height: `${it.h}%` }}
+                                  >
+                                    <RemoveX onClick={() => onMaskRemove(r.id)} />
+                                  </span>,
+                                ];
+                              }),
+                            );
+                          })()}
+                        {draft && (
+                          <span
+                            aria-hidden
+                            className="absolute rounded-[2px] border-2 border-brand-blue bg-brand-blue/10"
+                            style={{ left: `${draft.x}%`, top: `${draft.y}%`, width: `${draft.w}%`, height: `${draft.h}%` }}
+                          />
+                        )}
+                      </>
+                    )}
                   </DragLayer>
                 )}
               </div>
