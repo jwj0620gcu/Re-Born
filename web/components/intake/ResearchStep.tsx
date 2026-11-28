@@ -229,16 +229,20 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [org, running, reviewSignature, saveState]);
 
-  // 채택한 근거의 원문: 방금 받은 것은 보관소에 올리고, 다시 연 결과에서는 보관소에서 받아 온다
+  // 원문 보관: 이 화면에서 조사해 받은 원문은 채택 여부와 상관없이 모두 기관 보관소에 올린다 (채택한 것부터).
+  // 원문은 조사한 화면에만 있으므로, 채택한 것만 올리면 다시 연 조사에서 나중에 채택한 근거는 원문이 없다.
+  // 다시 연 결과에서는 채택한 근거의 원문을 보관소에서 받아 온다.
   useEffect(() => {
     if (!org || running) return;
-    for (const digest of new Set(adoptedCards.map(card => card.sha256))) {
+    const adoptedDigests = new Set(adoptedCards.map(card => card.sha256));
+    for (const digest of new Set([...adoptedDigests, ...Object.keys(state.originals)])) {
       if (uploadedRef.current.has(digest)) continue;
-      uploadedRef.current.add(digest);
       const fresh = state.originals[digest];
       if (fresh) {
+        uploadedRef.current.add(digest);
         uploadOriginal(org.id, digest, fresh).catch(() => { uploadedRef.current.delete(digest); });
       } else if (!storedOriginals[digest]) {
+        uploadedRef.current.add(digest);
         downloadOriginal(org.id, digest).then(blob => {
           if (blob) setStoredOriginals(current => ({ ...current, [digest]: blob }));
         }, () => undefined);

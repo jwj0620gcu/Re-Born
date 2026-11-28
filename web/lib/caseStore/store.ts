@@ -2,7 +2,7 @@
  * 사건과 조사 결과 저장 (브라우저 → Supabase). 기관 구성원으로 들어온 경우에만 쓴다.
  *
  * 저장하는 것: 확정 쟁점(가려진 것) · 조사 조건 · 찾은 문서 목록 · 근거 카드 · 채택 여부 · 제출 정보 보완값 ·
- *              채택한 근거의 원문 파일(공개 COI 문서).
+ *              조사에서 받은 근거의 원문 파일(공개 COI 문서 — 나중에 채택해도 제출 서류에 넣을 수 있게 전부).
  * 저장하지 않는 것: 올린 사건 자료 · 가리기 전 텍스트 · 가림 설정 · 인터뷰 대화.
  * 접근은 DB의 행 단위 규칙이 같은 기관 구성원으로 제한한다.
  */
@@ -226,7 +226,7 @@ async function sha256Hex(blob: Blob): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** 채택한 근거의 원문을 기관 보관소에 올린다. 이미 있으면 그대로 둔다 */
+/** 근거의 원문을 기관 보관소에 올린다. 이미 있으면 그대로 둔다 */
 export async function uploadOriginal(orgId: string, sha256: string, blob: Blob): Promise<void> {
   const { error } = await getSupabase().storage.from(ORIGINALS).upload(originalPath(orgId, sha256), blob, {
     contentType: blob.type || "application/octet-stream",
