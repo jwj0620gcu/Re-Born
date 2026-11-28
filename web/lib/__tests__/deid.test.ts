@@ -730,3 +730,23 @@ describe("라벨 없는 이름·쉼표 이름 등 빈틈", () => {
     expect(masked("Name: Omar Hassan\nHe fled Oman.")).toContain("Oman");
   });
 });
+
+describe("실물 스캔에서 새던 결정통지서 이름 (#246)", () => {
+  // 모두 지어낸 이름이다
+  const names = (t: string) => detectMasks(t).filter((m) => m.type === "이름").map((m) => m.original);
+  it("귀하를 숫자로 읽은 꼬리·괄호 없는 라벨", () => {
+    expect(names("NOTICE ON NON-RECOGNITION OF REFUGEE STATUS\nGAJJA KIM DOE 73\n1. (Name in Full)\n2. (Date of Birth)")).toContain("GAJJA KIM DOE");
+    expect(names("NOTICE ON NON-RECOGNITION OF REFUGEE STATUS\nHONG GILDONG 2l\n1. (Name in Full)")).toContain("HONG GILDONG");
+    expect(names("DISAPPROVAL NOTICE ON APPEAL\nGAJJA KIM DOE 7\n1. Name in Full)\n2. ) (Date of Birth)")).toContain("GAJJA KIM DOE");
+  });
+  it("성명 뒤 대문자 이름(붙은 꼴 포함), 서식 낱말은 아님", () => {
+    expect(names("난민불인정사유서\n신청인성명 HONGGILDONGKIM\n신청인은 …")).toContain("HONGGILDONGKIM");
+    expect(names("성명 KIM GAJJA\n국적 가나")).toContain("KIM GAJJA");
+    expect(names("성명 NAME 국적 NATIONALITY")).toEqual([]);
+  });
+  it("법조문·OCR 라벨 오탐 없음", () => {
+    expect(names("4. 원고 국적국 정부의 박해 정황")).toEqual([]);
+    expect(names("한 종류의 박해가 가해지는지, 4. (신청인)처럼 외국에서")).toEqual([]);
+    expect(names("Authorized Name: Dato of Birth:")).toEqual([]);
+  });
+});

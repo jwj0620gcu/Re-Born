@@ -80,6 +80,8 @@ const NAME_STOPWORDS = new Set([
   "신문", "진정", "진정성", "전남편", "전처", "면담", "서면", "소명",
   // 이름 칸에 이름 대신 적는 말("성명 불상", "이름 기재 생략")
   "불상", "미상", "기재", "생략", "없음", "해당", "비공개",
+  // 법조문 인용("공포로 인하여 국적국의 보호를")·"(신청인)처럼"
+  "국적국", "처럼",
 ]);
 const isNameStopword = (w: string) =>
   NAME_STOPWORDS.has(w) || (w.length === 3 && NAME_STOPWORDS.has(w.slice(0, 2)) && "된될한할적".includes(w[2]));
@@ -191,14 +193,24 @@ const FORM_NAME_RE = new RegExp(
 );
 
 /**
+ * 이름 라벨 뒤 대문자 영문 이름 — 콜론 없이 띄우거나 낱말을 붙여 읽어도("신청인성명 KIMGAJJA", "성명 KIM GAJJA").
+ * 머리글 "성명 NAME"처럼 서식 영어 낱말은 이름이 아니다.
+ */
+const LABEL_CAPS_NAME_RE = new RegExp(
+  `(?:${labels("이름", "성명")})[ \\t]*[:：]?[ \\t]*(?!(?:NAME|FULL|DATE|SEX|GENDER|NATIONALITY|ADDRESS)\\b)([A-Z][A-Z'-]{2,}(?:[ \\t]+[A-Z][A-Z'-]*){0,4})(?![A-Za-z])`,
+  "g",
+);
+
+/**
  * 난민 불인정 결정통지서: 제목 "NOTICE ON …" 바로 다음 줄의 대문자 2~5낱말이 받는 사람 영문 이름이다("… 귀하").
  * OCR은 "귀하"를 "aaa"·"| aa"로 읽거나 낱말 사이에 "|"·"!"를 끼운다 — 그래서 귀하 대신
- * 다음 줄이 "(Name in Full)" 라벨이거나 같은 줄에 귀하가 있을 때만, 줄 끝 꼬리(대문자·숫자 없는 6자 이내)는 남기고 가린다.
+ * 다음 줄이 "(Name in Full)" 라벨(OCR이 여는 괄호를 놓친 "1. Name in Full)"도)이거나 같은 줄에 귀하가 있을 때만 가린다.
+ * 줄 끝 꼬리는 남긴다: 귀하를 숫자·소문자로 읽은 "73"·"71t"·"2l" 낱말 하나 + 대문자·숫자 없는 6자 이내.
  * 첫 낱말은 OCR이 숫자·소문자·"@"로 읽기도 한다("99999 HONG GILDONG 귀하") — 첫 낱말만 영숫자 아무거나 받는다.
  */
 const NOTICE_NAME_RE = new RegExp(
   `(?:^|\\n)[^\\n]*NOTICE[ \\t]+ON\\b[^\\n]*\\n[ \\t]*([A-Za-z0-9@][A-Za-z0-9@'-]*(?:[ \\t|!\\[\\].,:;]+[A-Z][A-Z'-]*){1,4})` +
-    `(?=[^A-Z\\d\\n]{0,6}\\n[^\\n]*[(（][ \\t]*Name\\b|[ \\t]*귀하)`,
+    `(?=(?:[ \\t]+[\\da-z][\\da-z.,'|]{0,3})?[^A-Z\\d\\n]{0,6}\\n[^\\n]*(?:[(（][ \\t]*|\\d[.,][ \\t]*)Name\\b|[ \\t]*귀하)`,
   "g",
 );
 /** "원고 아무개 가나다(이하 '원고'라 합니다)": 정의 괄호 앞 1~2낱말은 이름 — 외국인 이름 음역은 성씨 목록·3글자 제한에 안 맞는다 */
@@ -297,6 +309,7 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   // 대문자로 시작하는 영문 2~4낱말 바로 뒤 호칭("KIM GAJJA MD 귀하") — OCR은 "MD귀하"로 붙여 읽기도 한다
   { type: "이름", re: new RegExp(`(?<![A-Za-z])(${EN_NAME})(?=[ \\t]*(?:귀하|님|씨))`, "g") },
   { type: "이름", re: NOTICE_NAME_RE },
+  { type: "이름", re: LABEL_CAPS_NAME_RE },
   { type: "이름", re: ALIAS_NAME_RE },
   { type: "이름", re: LINE_NAME_RE },
   { type: "이름", re: EN_TITLE_NAME_RE },
@@ -550,11 +563,16 @@ export function detectMasks(text: string): Mask[] {
       if ((re === NAME_RE || re === BARE_NAME_LABEL_RE || re === FORM_NAME_RE || re === ALIAS_NAME_RE) && isNameStopword(m[1])) continue;
       if ((re === GLUED_NAME_RE || re === GLUED_LABEL_NAME_RE) && isGluedNameStopword(m[1])) continue;
       if (re === LINE_NAME_RE && !isLineName(m[1])) continue;
+      // OCR이 영어 라벨 "Date of Birth"를 "Dato of …"로 읽어 이름 칸 값처럼 보인다
+      if (re === LABEL_NAME_RE && /^[A-Za-z]+$/.test(m[1]) && /^[ \t]+of\b/.test(norm.slice(m.index + m[0].length))) continue;
       const valueEnd = m.index + m[0].length;
       const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
-      if (re === LABEL_NAME_RE && /^[가-힣]+[ \t]/.test(m[1])) add(type, at(valueStart, koNameValue(m[1])), valueStart, "auto");
-      else if (re === LABEL_NAME_RE) add(type, at(valueStart, cutAtNextField(m[1])), valueStart, "auto");
+      if (re === LABEL_NAME_RE) {
+        // 라벨 값이 일반어면 이름이 아니다("(신청인)처럼 …", "성명: 불상")
+        const v = /^[가-힣]+[ \t]/.test(m[1]) ? koNameValue(m[1]) : cutAtNextField(m[1]);
+        if (!isNameStopword(v)) add(type, at(valueStart, v), valueStart, "auto");
+      }
       else if (contEnd === null) add(type, at(valueStart, m[1]), valueStart, "auto");
       else add(type, text.slice(valueStart, contEnd), valueStart, "auto", true);
       if (type === "이름") {
