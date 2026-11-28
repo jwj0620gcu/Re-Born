@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "node scripts/copy-ocr.mjs",
+    "predev": "node scripts/copy-ocr.mjs && node scripts/fetch-ocria.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/copy-ocr.mjs",
+    "prebuild": "node scripts/copy-ocr.mjs && node scripts/fetch-ocria.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -15,9 +15,10 @@
     "seed:corpus": "vite-node -c vitest.config.ts scripts/seedCorpus.ts --",
     "deid:check": "vite-node -c vitest.config.ts scripts/deidCheck.ts --",
     "test:live:interview": "LIVE=1 vitest run lib/__tests__/interviewEngine.live.test.ts",
-    "postinstall": "node scripts/copy-ocr.mjs"
+    "postinstall": "node scripts/copy-ocr.mjs && node scripts/fetch-ocria.mjs"
   },
   "dependencies": {
+    "@llamaindex/liteparse-wasm": "2.21.4",
     "@sparticuz/chromium": "148.0.0",
     "@supabase/supabase-js": "^2.119.2",
     "@vercel/functions": "^3.11.4",

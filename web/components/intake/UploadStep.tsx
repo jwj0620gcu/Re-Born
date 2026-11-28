@@ -296,6 +296,17 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
             </svg>
             모든 파일은 서버에 보내기 전에 개인정보를 마스킹합니다
           </p>
+          {/* OCRia-nano-1 라이선스의 출처 표시 — 스캔본 글자는 이 기기 안에서 OCRia로 읽는다(public/ocr/NOTICE) */}
+          <p className="-mt-1 text-[0.72rem] text-gray-400 [word-break:keep-all]">
+            스캔본 글자 인식:{" "}
+            <a href="https://huggingface.co/llamaindex/OCRia-nano-1" target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
+              OCRia-nano-1 (LlamaIndex)
+            </a>{" "}
+            ·{" "}
+            <a href="/ocr/ocria/LICENSE" target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
+              라이선스
+            </a>
+          </p>
         </div>
 
         <input

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { applyMasks, boxedRuns, boxShown, carryOverMasks, detectMasks, makeManualMasks, makeSpotMask, readFileText, spotNth, spotTerms, undoEdit, type DrawnBox } from "@/lib/deid";
-import { ocrPageFromLines, type Ocr, type OcrLine, type OcrPage } from "@/lib/ocr";
+import { asciiDigits, ocrPageFromLines, type Ocr, type OcrLine, type OcrPage } from "@/lib/ocr";
 
 // node에는 createImageBitmap·canvas가 없다 — 사진 → canvas만 가짜로 (OCR 결과 변환·연결은 진짜)
 vi.mock("@/lib/ocr", async (orig) => ({
@@ -161,5 +161,18 @@ describe("OCR 글의 한·영 병기 서식", () => {
     expect(has("이름", "홍길동")).toBe(true);
     expect(ms.some((m) => m.type === "기타" && m.original.startsWith("2099") && m.original.endsWith("(Day)"))).toBe(true);
     expect(applyMasks(text, ms)).toContain("파키스탄");
+  });
+});
+
+describe("다른 꼴 숫자·전각 글자 (asciiDigits)", () => {
+  it("전각·아랍·페르시아·데바나가리 숫자를 보통 숫자로, 길이는 그대로", () => {
+    expect(asciiDigits("880721–52345６7")).toBe("880721–5234567");
+    expect(asciiDigits("۲۰۱۹ ٢٠١٩ २०१९")).toBe("2019 2019 2019");
+    expect(asciiDigits("ＡＢ：１")).toBe("AB:1");
+    expect(asciiDigits("홍길동")).toBe("홍길동");
+  });
+  it("OCR 쪽 글자에 바로 적용돼 주민번호 패턴이 맞는다", () => {
+    const line: OcrLine = { words: [{ text: "880721-52345６7", bbox: { x0: 0, y0: 0, x1: 300, y1: 30 } }] };
+    expect(ocrPageFromLines([line], 1000, 1000).text).toBe("880721-5234567");
   });
 });
