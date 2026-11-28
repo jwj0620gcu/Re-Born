@@ -354,16 +354,28 @@ export function splitWords(text: string, box: PxBox): { text: string; bbox: PxBo
   if (parts.length <= 1) return parts.map((t) => ({ text: t, bbox: box }));
   const total = parts.reduce((n, t) => n + t.length, 0) + (parts.length - 1);
   const unit = (box.x1 - box.x0) / Math.max(1, total);
-  let x = box.x0;
+  // 아랍·페르시아·히브리 문자 줄은 읽는 순서(첫 낱말)가 오른쪽 끝이다 — 상자를 오른쪽부터 나눈다
+  const rtl = isRtl(text);
+  let x = rtl ? box.x1 : box.x0;
   return parts.map((t) => {
-    const w = { text: t, bbox: { x0: x, y0: box.y0, x1: x + t.length * unit, y1: box.y1 } };
-    x += (t.length + 1) * unit;
-    return w;
+    const w = t.length * unit;
+    const bbox = rtl ? { x0: x - w, y0: box.y0, x1: x, y1: box.y1 } : { x0: x, y0: box.y0, x1: x + w, y1: box.y1 };
+    x += (rtl ? -1 : 1) * (t.length + 1) * unit;
+    return { text: t, bbox };
   });
 }
 
+const RTL_CHAR = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/gu;
+/** 오른쪽→왼쪽 문자(아랍·페르시아·우르두·히브리)가 다른 글자(한글·라틴 등)보다 많은 줄인가 */
+export function isRtl(text: string): boolean {
+  const rtl = text.match(RTL_CHAR)?.length ?? 0;
+  if (!rtl) return false;
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  return rtl > letters - rtl;
+}
+
 /** 같은 높이(세로로 반 이상 겹치는)의 줄을 한 줄로 — 표 칸마다 따로 나온 항목("성 명" | "아무개 가나다")을 라벨·값 한 줄로 잇는다 */
-export function groupRows<T extends { bbox: PxBox }>(lines: readonly T[][]): T[][] {
+export function groupRows<T extends { bbox: PxBox; text?: string }>(lines: readonly T[][]): T[][] {
   const rows: { y0: number; y1: number; words: T[] }[] = [];
   const span = (ws: readonly T[]) => ({ y0: Math.min(...ws.map((w) => w.bbox.y0)), y1: Math.max(...ws.map((w) => w.bbox.y1)) });
   for (const ws of lines) {
@@ -384,7 +396,14 @@ export function groupRows<T extends { bbox: PxBox }>(lines: readonly T[][]): T[]
       row.y1 = Math.max(row.y1, s.y1);
     } else rows.push({ ...s, words: [...ws] });
   }
-  return rows.sort((a, b) => a.y0 - b.y0).map((r) => r.words.sort((a, b) => a.bbox.x0 - b.bbox.x0));
+  // 줄 안 낱말은 읽는 순서로: 보통은 왼쪽부터, 오른쪽→왼쪽 문자 줄은 오른쪽부터
+  return rows
+    .sort((a, b) => a.y0 - b.y0)
+    .map((r) =>
+      isRtl(r.words.map((w) => w.text ?? "").join(" "))
+        ? r.words.sort((a, b) => b.bbox.x1 - a.bbox.x1)
+        : r.words.sort((a, b) => a.bbox.x0 - b.bbox.x0),
+    );
 }
 
 /** 두 글자열이 얼마나 다른지(공백 무시, 0=같음 1=전혀 다름) */

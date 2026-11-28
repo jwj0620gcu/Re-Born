@@ -6,6 +6,7 @@ import {
   encodeBmp,
   fuseLine,
   groupRows,
+  isRtl,
   joinSplitWords,
   segmentWords,
   splitWords,
@@ -117,5 +118,23 @@ describe("시트 쌓기·BMP", () => {
   });
   it("toGray: RGBA → 밝기", () => {
     expect([...toGray(new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]), 2, 1).data]).toEqual([255, 0]);
+  });
+});
+
+describe("오른쪽→왼쪽 문자 줄 (아랍·페르시아·히브리)", () => {
+  it("splitWords: 첫 낱말 상자가 오른쪽 끝", () => {
+    const out = splitWords("من کشور خود", box(0, 110));
+    expect(out.map((x) => x.text)).toEqual(["من", "کشور", "خود"]);
+    expect(out[0].bbox.x1).toBe(110);
+    expect(out[2].bbox.x0).toBe(0);
+  });
+  it("groupRows: 줄 안 낱말을 오른쪽부터 읽는 순서로 둔다", () => {
+    const at = (t: string, x0: number, x1: number) => ({ text: t, bbox: { x0, y0: 0, x1, y1: 20 } });
+    expect(groupRows([[at("کشور", 40, 80), at("من", 90, 110), at("خود", 0, 30)]]).map((r) => r.map((w) => w.text))).toEqual([["من", "کشور", "خود"]]);
+  });
+  it("isRtl: 아랍 글자가 더 많은 줄만", () => {
+    expect(isRtl("لقد غادرت 2019")).toBe(true);
+    expect(isRtl("Name: علی Hassan Mohammed")).toBe(false);
+    expect(isRtl("성명 아무개")).toBe(false);
   });
 });

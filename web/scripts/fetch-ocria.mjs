@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const BASE = "https://huggingface.co/llamaindex/OCRia-nano-1/resolve/v1.0.0";
-// 한글·영문만 쓴다 — 오른쪽→왼쪽·기타 문자 인식기와 표 모델(17MB)은 받지 않는다
+// 인식기 넷(latin·cjk·rtl·world)을 다 받는다 — 표 모델(17MB)은 받지 않는다
 const FILES = {
   "det.onnx": "70ea641d74c4d7d3acb734002cc1507350d8350ad44aeedc6f8ac6017dbcff7a",
   "det.meta.json": "ada6b3c5de0800eb43fa81dbec714d47cd2a712a22952ef23cf38c805b27350e",
@@ -17,6 +17,13 @@ const FILES = {
   "rec_latin.charset.json": "d386eea5691a4f3d9e40f48a3979cf859caf626c3ec43214c7911a713e1f4ed0",
   "rec_cjk.onnx": "ad7154b54a549dbfead48dd49142bcc76ee168cb0cd874f6efacab543f0b9262",
   "rec_cjk.charset.json": "0e48eca81c1c0afa5a3e081fdf5fcbdc669e746e7e0a7f264e85ac76c496035b",
+  // 아랍·페르시아·우르두·히브리
+  "rec_rtl.onnx": "9ccee36bb07b81ef310c6b50e707adabe8c6b92caea61105213686ea8977f4cf",
+  "rec_rtl.charset.json": "8ad9b8f6c1bdc17b42a2351948e84a73c487f5bed7f783bc5e8474efad126a80",
+  "rec_rtl.meta.json": "31fd2893cc4d48ec50b4b21a1f113f527ae9a4ac1b3ea395b0cc5969f56d46b5",
+  // 암하라·티그리냐(에티오피아 문자)·버마·데바나가리·벵골·타밀·싱할라·크메르·태국·조지아·아르메니아 등
+  "rec_world.onnx": "c57d01a945d741886d356bdedc636f0572d0810c6a7c2f26dbb9ce0466b92220",
+  "rec_world.charset.json": "ebfd39142cec3f267eda2b81b42966ac9b0f73841a52285770f4db40a016d689",
   LICENSE: "f1cee1fc810a9ba0553df347ca1238eb43efb4c9c87f590a8b17a06af6dcfd46",
 };
 

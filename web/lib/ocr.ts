@@ -37,6 +37,26 @@ const PAD_RATIO = 0.15;
 const JOIN_GAP_RATIO = 0.25;
 const HANGUL = /[가-힣]/;
 
+/** 숫자 "0" 자리: 전각(０)·아랍(٠)·페르시아(۰)·데바나가리(०)·벵골(০)·태국(๐)·버마(၀)·크메르(០) */
+const DIGIT_ZEROS = [0xff10, 0x0660, 0x06f0, 0x0966, 0x09e6, 0x0e50, 0x1040, 0x17e0];
+/**
+ * OCR이 내놓은 다른 꼴 숫자·전각 영문/기호를 보통 글자로: "52345６7" → "5234567", "۲۰۱۹" → "2019", "ＡＢ：" → "AB:".
+ * 비식별 규칙은 보통 숫자·영문만 찾는다 — 한·중 인식기는 숫자를 전각으로, 아랍 인식기는 아랍 숫자로 읽기도 한다.
+ * 한 글자를 한 글자로만 바꿔(길이 그대로) 낱말 상자와 글자 위치가 어긋나지 않는다.
+ */
+export function asciiDigits(s: string): string {
+  let out = "";
+  for (const c of s) {
+    const cp = c.codePointAt(0)!;
+    const zero = DIGIT_ZEROS.find((z) => cp >= z && cp <= z + 9);
+    if (zero !== undefined) out += String(cp - zero);
+    else if (cp >= 0xff01 && cp <= 0xff5e) out += String.fromCharCode(cp - 0xfee0);
+    else if (cp === 0x3000) out += " ";
+    else out += c;
+  }
+  return out;
+}
+
 /**
  * OCR 줄·낱말 → 쪽 글자 + 낱말 항목. 같은 줄 낱말은 " "(틈이 좁은 한글 음절은 붙여서), 줄 사이는 "\n"으로 잇는다.
  * readPdfText의 정리(공백 줄이기·trim)를 거쳐도 그대로인 글자를 만들어, 쪽 글자가 rawText의 그 쪽 부분과 같다.
@@ -45,7 +65,7 @@ export function ocrPageFromLines(lines: readonly OcrLine[], width: number, heigh
   let text = "";
   const items: OcrItem[] = [];
   for (const line of lines) {
-    const kept = line.words.map((w) => ({ ...w, text: w.text.replace(/\s+/g, "") })).filter((w) => w.text);
+    const kept = line.words.map((w) => ({ ...w, text: asciiDigits(w.text).replace(/\s+/g, "") })).filter((w) => w.text);
     // tesseract가 가끔 낱말 상자를 다음 낱말들 위까지 길게 준다("부" 상자가 "부족하다." 전체) — 오른쪽 끝을 다음 낱말 시작에서 자른다
     const words = kept.map((w, i) => {
       const next = kept[i + 1]?.bbox.x0;
