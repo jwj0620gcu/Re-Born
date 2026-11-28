@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import StepShell, { StepNavContext } from "./StepShell";
 import { PRIMARY_SM_BTN, QUIET_BTN } from "@/components/ui/outlineButton";
 import ResearchOrb from "@/components/research/ResearchOrb";
@@ -20,6 +20,7 @@ import { MAX_ISSUES } from "@/lib/research/researchApi";
 import { cardsForReview } from "@/lib/research/score";
 import type { DocRow, EvidenceCard, ResearchInput } from "@/lib/research/types";
 import { planReuse, type ResearchResult } from "@/lib/research/reuse";
+import { caseIdFromPath, casePath, HOME_PATH, issueFromSearch, setPath } from "@/lib/caseUrl";
 import { createCase, downloadOriginal, saveCard, saveReview, saveRun, uploadOriginal, type StoredRun } from "@/lib/caseStore/store";
 import { useCaseOrg } from "@/lib/caseStore/useCaseOrg";
 
@@ -105,6 +106,23 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
   const unsavedRunRef = useRef(!!reused && !reused.request && !reused.sameIds);
   const uploadedRef = useRef<Set<string>>(new Set());
   const [saveState, setSaveState] = useState<SaveState>(resume || runIdRef.current ? "saved" : "idle");
+  // ── 주소: 저장된 조사는 `/cases/<사건ID>?issue=<쟁점>`으로 다시 열거나 공유할 수 있다 ──
+  /** 지금 고른 쟁점 탭 (null = 모든 쟁점). 주소로 연 결과면 주소의 쟁점으로 시작한다 */
+  const [issueTab, setIssueTab] = useState<string | null>(() =>
+    resume && typeof window !== "undefined" && caseIdFromPath(window.location.pathname) === resume.caseId.toLowerCase()
+      ? issueFromSearch(window.location.search)
+      : null,
+  );
+  const onIssueChange = useCallback((issue: string) => setIssueTab(issue === "all" ? null : issue), []);
+  useEffect(() => {
+    // 저장이 끝난 뒤에만 사건 주소로 바꾼다 — 그 전에 새로고침하면 열 결과가 없다
+    if (saveState === "saved" && caseIdRef.current) setPath(casePath(caseIdRef.current, issueTab));
+  }, [saveState, issueTab]);
+  useEffect(() => {
+    if (resume) return; // 다시 연 결과에서 나갈 때는 IntakeFlow가 주소를 바꾼다
+    // 새 조사 화면을 떠나면(쟁점 확정·업로드로) 첫 주소로 돌린다 — 그 단계들은 주소로 되살릴 수 없다
+    return () => setPath(HOME_PATH);
+  }, [resume]);
   /** 보관소에서 다시 받은 원문 (다시 연 결과의 제출 서류용) */
   const [storedOriginals, setStoredOriginals] = useState<Record<string, Blob>>({});
   const progressRef = useRef<HTMLElement>(null);
@@ -423,7 +441,8 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
 
             <EvidenceReview key={source ? `${source.issueId}:${source.docId}` : "all-documents"} cards={cards} issues={reviewedIssues}
               running={running} source={source} adopted={adoptedIds} adoptedCount={adoptedCards.length}
-              onClearSource={() => setSource(null)} onToggle={toggle} onFill={fillCard}
+              onClearSource={() => { setSource(null); setIssueTab(null); }}
+              initialIssue={issueTab} onIssueChange={onIssueChange} onToggle={toggle} onFill={fillCard}
               onExport={() => { setExportOpenedAt(new Date()); exportDialog.current?.showModal(); }}
               bodyRef={reviewRef}
               layout={{
