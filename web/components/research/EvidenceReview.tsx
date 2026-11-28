@@ -18,6 +18,7 @@ function publishedYear(card: Card): string | null {
 
 export default function EvidenceReview({
   cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onFill, onExport, layout, bodyRef,
+  initialIssue, onIssueChange,
 }: {
   cards: Card[];
   issues: { id: string; text: string }[];
@@ -34,8 +35,13 @@ export default function EvidenceReview({
   layout?: { section?: string; head?: string; body?: string };
   /** 아랫부분(근거 카드) — 문서 목록에서 "근거 보기"를 누르면 여기로 초점을 옮긴다 */
   bodyRef?: RefObject<HTMLDivElement | null>;
+  /** 처음 열 쟁점 탭 (주소의 ?issue=) — 문서에서 들어왔으면 그 문서의 쟁점이 먼저 */
+  initialIssue?: string | null;
+  /** 쟁점 탭이 바뀔 때마다 알린다 ("all" = 모든 쟁점) — 주소에 반영한다 */
+  onIssueChange?: (issue: string) => void;
 }) {
-  const [issue, setIssue] = useState(source?.issueId ?? "all");
+  const [issue, setIssue] = useState(() => source?.issueId ?? (initialIssue && issues.some(item => item.id === initialIssue) ? initialIssue : "all"));
+  useEffect(() => { onIssueChange?.(issue); }, [issue, onIssueChange]);
   /**
    * 보여 줄 범위. 기본은 쟁점에 바로 답하는 근거(핵심)만 — 부분·배경 근거는 "전체"에서,
    * 채택한 근거는 "채택"에서 모아 보고 바로 해제한다.

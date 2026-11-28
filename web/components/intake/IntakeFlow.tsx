@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyMasks, carryOverMasks, detectMasks, extract, sameFiles, type Extracted, type Mask } from "@/lib/deid";
-import { StepNavContext, type StepKey } from "./StepShell";
+import StepShell, { PrimaryButton, StepNavContext, type StepKey } from "./StepShell";
 import UploadStep, { type UploadItem } from "./UploadStep";
 import DeidStep from "./DeidStep";
 import type { ScanBoxes } from "./PdfMaskPreview";
@@ -12,7 +12,8 @@ import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
 import ConfirmStep from "./ConfirmStep";
 import ResearchStep from "./ResearchStep";
 import SavedCases from "./SavedCases";
-import type { StoredRun } from "@/lib/caseStore/store";
+import { loadLatestRun, type StoredRun } from "@/lib/caseStore/store";
+import { caseIdFromPath, casePath, HOME_PATH, setPath } from "@/lib/caseUrl";
 import type { AnalysisSource } from "@/lib/analyzeApi";
 import { EMPTY_FACTS, type InterviewFacts } from "@/lib/interviewApi";
 
@@ -27,8 +28,11 @@ const AFTER_ANALYSIS: StepKey[] = ["analyze", "interview", "confirm"];
  * 단계 이동: 상단 진행 표시에서 "가 본 단계"(reached)로만 이동할 수 있다. 앞 단계로 돌아갔다가
  * 다시 가 본 단계로 돌아올 수 있고, 그동안 인터뷰 대화는 유지된다.
  * 자료를 새로 올리거나 가릴 내용을 바꾸면 그 뒤 단계는 다시 잠기고, 새로 분석할 때 대화가 초기화된다.
+ *
+ * 주소: 저장된 조사 결과만 주소(`/cases/<사건ID>`)를 가진다 — 새로고침·링크 공유로 다시 열 수 있다.
+ * 업로드~쟁점 확정 단계는 원문을 서버에 두지 않으므로 주소로 되살릴 수 없다. 대신 새로고침·닫기 전에 묻는다.
  */
-export default function IntakeFlow() {
+export default function IntakeFlow({ initialCaseId }: { initialCaseId?: string } = {}) {
   const [step, setStep] = useState<StepKey>("upload");
   const [reached, setReached] = useState<StepKey[]>(["upload"]);
   const [rawText, setRawText] = useState("");
@@ -45,6 +49,12 @@ export default function IntakeFlow() {
   const [uploadNote, setUploadNote] = useState("");
   /** 저장해 둔 조사 결과를 다시 연 경우 — 업로드·인터뷰 단계 없이 바로 검토 화면을 보여 준다 */
   const [resumed, setResumed] = useState<StoredRun | null>(null);
+  /** 주소로 연 사건을 불러오는 중(또는 열지 못함) */
+  const [opening, setOpening] = useState<{ caseId: string; failed: boolean } | null>(() =>
+    initialCaseId ? { caseId: initialCaseId, failed: false } : null,
+  );
+  /** 마지막 불러오기 요청 번호 — 늦게 온 응답이 그사이 바뀐 화면을 덮지 않게 한다 */
+  const loadSeq = useRef(0);
   const [masks, setMasks] = useState<Mask[]>([]);
   const [maskedText, setMaskedText] = useState("");
   /** 마지막으로 분석한 비식별 텍스트 (같으면 다시 분석해도 대화를 지우지 않는다) */
@@ -82,6 +92,74 @@ export default function IntakeFlow() {
 
 
   const nav = useMemo(() => ({ reached: navReached, go: (k: StepKey) => setStep(k) }), [navReached]);
+
+  /** 주소의 사건을 불러와 검토 화면으로 연다. 없거나 다른 기관 사건이면(행 단위 규칙이 숨긴다) 안내를 보여 준다 */
+  const openCase = useCallback((caseId: string) => {
+    const seq = ++loadSeq.current;
+    setOpening({ caseId, failed: false });
+    const fail = () => {
+      if (seq === loadSeq.current) setOpening({ caseId, failed: true });
+    };
+    if (!caseIdFromPath(casePath(caseId))) {
+      fail();
+      return;
+    }
+    loadLatestRun(caseId).then((run) => {
+      if (seq !== loadSeq.current) return;
+      if (!run) return fail();
+      setResumed(run);
+      setOpening(null);
+    }, fail);
+  }, []);
+
+  useEffect(() => {
+    if (initialCaseId) openCase(initialCaseId);
+  }, [initialCaseId, openCase]);
+
+  /** 목록에서 연 조사 — 뒤로 가기로 목록에 돌아올 수 있게 새 기록으로 주소를 바꾼다 */
+  function openSaved(run: StoredRun) {
+    loadSeq.current += 1;
+    setOpening(null);
+    setResumed(run);
+    setPath(casePath(run.caseId), "push");
+  }
+
+  /** 다시 연 조사에서 첫 화면으로 */
+  function leaveCase() {
+    loadSeq.current += 1;
+    setOpening(null);
+    setResumed(null);
+    setPath(HOME_PATH, "push");
+  }
+
+  // 브라우저 뒤로·앞으로 가기: 주소에 맞춰 화면을 바꾼다
+  const resumedCaseId = resumed?.caseId ?? null;
+  useEffect(() => {
+    function onPopState() {
+      const caseId = caseIdFromPath(window.location.pathname);
+      if (!caseId) {
+        loadSeq.current += 1;
+        setOpening(null);
+        setResumed(null);
+      } else if (caseId !== resumedCaseId) {
+        openCase(caseId);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [resumedCaseId, openCase]);
+
+  // 저장 전 단계의 자료는 브라우저 메모리에만 있다 — 새로고침·닫기 전에 한 번 묻는다
+  const unsaved = !resumed && !opening && (uploadItems.length > 0 || uploadNote.trim() !== "" || rawText !== "" || scanFiles.length > 0);
+  useEffect(() => {
+    if (!unsaved) return;
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = ""; // 예전 브라우저는 이 값이 있어야 묻는다
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [unsaved]);
 
   function render() {
     switch (step) {
@@ -212,6 +290,24 @@ export default function IntakeFlow() {
     }
   }
 
+  if (opening) {
+    return (
+      <StepShell current="confirm" hideProgress maxWidth={720} onLogo={leaveCase}
+        title={opening.failed ? "조사 기록을 열 수 없어요" : "조사 결과를 여는 중…"}>
+        {opening.failed ? (
+          <div className="flex flex-col items-start gap-6">
+            <p className="rounded-2xl border border-primary-lighter bg-primary-lightest p-5 text-sm leading-relaxed text-primary-deep break-keep">
+              이 주소의 조사 기록이 없거나 지워졌어요. 같은 기관에서 저장한 조사만 열 수 있어요.
+            </p>
+            <PrimaryButton onClick={leaveCase}>처음으로</PrimaryButton>
+          </div>
+        ) : (
+          <p role="status" className="text-sm text-slate-600">저장해 둔 조사 결과를 불러오고 있어요.</p>
+        )}
+      </StepShell>
+    );
+  }
+
   if (resumed) {
     return (
       <ResearchStep
@@ -220,7 +316,7 @@ export default function IntakeFlow() {
         exportIssues={resumed.issues}
         conditions={resumed.conditions}
         resume={resumed}
-        onBack={() => setResumed(null)}
+        onBack={leaveCase}
       />
     );
   }
@@ -228,7 +324,7 @@ export default function IntakeFlow() {
   const content = render();
   return (
     <StepNavContext.Provider value={nav}>
-      {step === "upload" ? <SavedCases onOpen={setResumed}>{content}</SavedCases> : content}
+      {step === "upload" ? <SavedCases onOpen={openSaved}>{content}</SavedCases> : content}
     </StepNavContext.Provider>
   );
 }
