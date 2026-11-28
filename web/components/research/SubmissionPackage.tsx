@@ -47,7 +47,6 @@ export default function SubmissionPackage({ items, originals, running, numbering
   const name = customName ?? fallbackName;
   const nameId = useId();
   const caseLabelId = useId();
-  const caseLabelHintId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const busy = progress !== null;
   // 시작 번호를 비워 두면 1번부터
@@ -208,15 +207,11 @@ export default function SubmissionPackage({ items, originals, running, numbering
 
       <div>
         <label htmlFor={caseLabelId} className="text-sm font-bold text-gray-900">
-          사건 구분 <span className="font-normal text-gray-500">(선택)</span>
+          사건 이름 <span className="font-normal text-gray-500">(선택)</span>
         </label>
         <input id={caseLabelId} value={caseLabel} disabled={busy} maxLength={40} spellCheck={false} autoComplete="off"
-          aria-describedby={caseLabelHintId}
           onChange={event => setCaseLabel(event.currentTarget.value)} placeholder="예: 2025구단12345 또는 사무실 관리번호"
           className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus-visible:outline-2 focus-visible:outline-brand-blue disabled:bg-gray-50 disabled:text-gray-500" />
-        <p id={caseLabelHintId} className="mt-1.5 break-keep text-xs text-gray-500">
-          파일 이름과 증거설명서의 사건 칸에 들어가요. 내 컴퓨터에서 파일을 만들 때만 쓰고 서버에 보내거나 저장하지 않아요.
-        </p>
       </div>
 
       <div>
