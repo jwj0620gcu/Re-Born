@@ -13,6 +13,7 @@
     "test:smoke": "vitest run lib/__tests__/smoke.test.ts",
     "test:live": "LIVE=1 vitest run lib/research/__tests__/live.test.ts",
     "seed:corpus": "vite-node -c vitest.config.ts scripts/seedCorpus.ts --",
+    "deid:check": "vite-node -c vitest.config.ts scripts/deidCheck.ts --",
     "test:live:interview": "LIVE=1 vitest run lib/__tests__/interviewEngine.live.test.ts",
     "postinstall": "node scripts/copy-ocr.mjs"
   },

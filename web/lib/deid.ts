@@ -75,6 +75,8 @@ const NAME_STOPWORDS = new Set([
   "박해", "박탈", "나이", "노동", "한국인", "정치적", "정권", "정신", "전쟁", "조직", "조직원", "마을", "마약",
   "신체", "신앙", "신념", "장애", "주변", "사실", "차별", "성적", "소수", "민족", "반정부", "이민", "이혼",
   "공포", "공격", "현지", "최근", "송환", "강요", "양심", "명예",
+  // 띄어쓰기 없이 읽힌 글에서 호칭 뒤에 붙는 일반어("신청인신문결과", "신청인진정성이")
+  "신문", "진정", "진정성", "전남편", "전처", "면담", "서면", "소명",
 ]);
 const isNameStopword = (w: string) =>
   NAME_STOPWORDS.has(w) || (w.length === 3 && NAME_STOPWORDS.has(w.slice(0, 2)) && "된될한할적".includes(w[2]));
@@ -84,6 +86,7 @@ const NAME_END = `(?=씨?(?:님|은|는|이|가|을|를|의|에게|과|와|도|�
 const NAME_VALUE = `(${NAME_BODY})${NAME_END}`;
 // 호칭 뒤는 띄어쓰기 또는 괄호("원고(김철수)")
 const NAME_RE = new RegExp(`(?:${HONORIFICS.join("|")})(?:[ \\t]+|[ \\t]*[(（][ \\t]*)${NAME_VALUE}`, "g");
+
 
 /** 값 자체를 찾는 패턴 (라벨 없이도 매칭) */
 const VALUE_PATTERNS: { type: MaskType; re: RegExp }[] = [
@@ -120,6 +123,28 @@ const BIRTH_DATE =
 
 /** 콜론 없는 이름 라벨("성 명 홍길동"): 값이 한글 이름 꼴일 때만 — "성명 불상의" 같은 글은 거른다 */
 const BARE_NAME_LABEL_RE = new RegExp(`(?:${labels("이름", "성명")})[ \\t]+${NAME_VALUE}`, "g");
+
+/**
+ * 띄어쓰기 없이 읽힌 글용 — OCR은 "신청인홍길동은2019년입국…"처럼 낱말을 붙여 읽는다.
+ * 붙은 글에서는 띄어쓰기로 이름 끝을 못 정하므로 이름 뒤에 조사가 와야 한다(라벨 뒤는 다음 칸 라벨·숫자·줄 끝도).
+ * - 호칭·라벨 바로 뒤 "이"는 조사로 본다("신청인이본국에서…", "이름이다") — 이 경로에서는 이씨 성을 놓친다.
+ * - 앞 두 글자가 일반어면 거른다("신청인진술서는", "원고정부는") — isGluedNameStopword.
+ */
+const NEXT_FIELD = labels(
+  "국적", "성별", "생년월일", "주소", "연락처", "전화", "직업", "나이", "여권번호", "외국인등록번호", "주민등록번호", "입국일", "종교", "민족", "출생지",
+);
+const PARTICLE = "씨?(?:님|은|는|이|가|을|를|의|에게|과|와|도|로|에)";
+const GLUED_NAME_RE = new RegExp(`(?:${HONORIFICS.join("|")})(?!이)(${NAME_BODY})(?=${PARTICLE})`, "g");
+const GLUED_LABEL_NAME_RE = new RegExp(
+  `(?:${labels("이름", "성명")})(?!이)(${NAME_BODY})(?=${PARTICLE}|${NEXT_FIELD}|[ \\t]*(?:\\d|\\r?\\n|$))`,
+  "g",
+);
+/** 호칭에 붙은 대문자 영문 이름("신청인KIMGAJJA는") — 대문자 3자 이상 한 낱말도 받는다 */
+const GLUED_EN_NAME_RE = new RegExp(
+  `(?:${HONORIFICS.join("|")})(?:[ \\t]*[:：])?[ \\t]*([A-Z][A-Z'-]{2,}(?:[ \\t]+[A-Z][A-Za-z'-]*){0,3})(?=[ \\t]*(?:${PARTICLE}|귀하))`,
+  "g",
+);
+const isGluedNameStopword = (w: string) => isNameStopword(w) || isNameStopword(w.slice(0, 2));
 
 /** 영문 이름: 대문자로 시작하는 낱말 2~4개("JOHN DOE", "Hong Gil-dong"). 한 낱말 약어("UNHCR")는 받지 않는다. */
 const EN_NAME = `[A-Z][A-Za-z'-]*(?:[ \\t]+[A-Z][A-Za-z'-]*){1,3}`;
@@ -174,6 +199,41 @@ const ALIAS_NAME_RE = new RegExp(
   "g",
 );
 
+/**
+ * 라벨 뒤 띄어 쓴 한글 이름("성명: 아무개 가나다", OCR "성명: 홍 길 동") — 2~4낱말이 그 줄 값 전체일 때만.
+ * 뒤에 줄 끝·구분 기호·다음 라벨(한 낱말 "국적:" 또는 글자를 띄운 "생 년 월 일 :")이 와야 하고, 다음 라벨 글자는 값에 넣지 않는다.
+ * 문장이 이어지면("이름: 홍길동 씨는 …") 한 낱말 패턴으로 넘긴다. 값 모양은 koNameValue가 한 번 더 본다.
+ */
+const KO_NEXT_LABEL = `(?:[가-힣A-Za-z]{2,10}|[가-힣](?:[ \\t]+[가-힣])+)[ \\t]*[:：]`;
+const KO_LABEL_NAME =
+  `[가-힣]+(?:[ \\t]+(?!${KO_NEXT_LABEL})[가-힣]+){1,3}` +
+  `(?=[ \\t]*(?:$|\\r?\\n|[,;/(（])|[ \\t]+${KO_NEXT_LABEL})`;
+
+/**
+ * KO_LABEL_NAME 값이 이름 꼴인지: 모두 한 글자(OCR이 띄운 "홍 길 동")이거나, 첫 낱말만 한 글자 성("김 철수")이고 나머지는 두 글자 이상.
+ * "알 수 없음"·"는 주장한다" 같은 글은 거른다. 아니면 첫 낱말만 쓴다(예전과 같다).
+ */
+function koNameValue(v: string): string {
+  const t = v.split(/[ \t]+/);
+  const single = (w: string) => w.length === 1;
+  const ok =
+    !t.some(isNameStopword) &&
+    !/^[은는이가을를의도와과로]$/.test(t[0]) &&
+    (t.every(single) || (t.slice(1).every((w) => !single(w)) && (!single(t[0]) || SURNAMES_1.includes(t[0]))));
+  return ok ? v : t[0];
+}
+
+/**
+ * 붙여 읽힌 라벨 값에서 다음 칸을 잘라낸다: "홍길동국적:이집트" → "홍길동", "홍길동생년월일1990…" → "홍길동".
+ * 아는 칸 이름이 없으면 콜론 앞까지만 둔다(칸 이름 글자가 함께 가려지는 쪽이 이름이 새는 쪽보다 낫다).
+ */
+function cutAtNextField(v: string): string {
+  const field = v.search(new RegExp(`(?:${NEXT_FIELD})[ \\t]*(?:[:：]|\\d)`));
+  if (field > 0) return v.slice(0, field);
+  const colon = v.search(/[:：]/);
+  return colon > 0 ? v.slice(0, colon) : v;
+}
+
 /** 라벨 낱말 — 라벨 패턴과 표 머리글(tableHeaderValues)이 같이 쓴다 */
 const NAME_LABELS = ["이름", "성명", "의뢰인", "대표자", "대표", "Name", "NAME"];
 const ADDRESS_LABELS = ["주소", "거주지", "현주소", "본적", "사업장주소", "소재지"];
@@ -182,15 +242,16 @@ const ID_LABELS = ["주민등록번호", "주민번호", "외국인등록번호"
 const BIRTH_LABELS = ["생년월일", "출생일", "생일", "출생"];
 
 /** 라벨이 붙은 값을 찾는 패턴 (예: "이름: 홍길동", "성  명 : 홍길동") — 값 그룹을 캡처 */
+const LABEL_NAME_RE = new RegExp(
+  `(?:${labels(...NAME_LABELS)}|신청인\\s*성?명?)(?:\\s*[:：)]|[ \\t]+[-–])\\s*` +
+    `(${EN_NAME}|${KO_LABEL_NAME}|[^\\s,.;()]{1,20})`,
+  "g",
+);
 const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   {
     type: "이름",
     // 구분자: 콜론·괄호 또는 띄운 대시("성명 - 김철수"). 영문은 대문자로 시작하는 낱말 2~4개("JOHN DOE")를 한 이름으로
-    re: new RegExp(
-      `(?:${labels(...NAME_LABELS)}|신청인\\s*성?명?)(?:\\s*[:：)]|[ \\t]+[-–])\\s*` +
-        `(${EN_NAME}|[^\\s,.;()]{1,20})`,
-      "g",
-    ),
+    re: LABEL_NAME_RE,
   },
   // 호칭 + 구분자 뒤 영문 이름("원고: KIM GAJJA"). 한글 이름은 NAME_RE가 맡는다.
   { type: "이름", re: new RegExp(`(?:${HONORIFICS.join("|")})(?:[ \\t]*[:：]|[ \\t]+[-–])[ \\t]*(${EN_NAME})`, "g") },
@@ -263,6 +324,9 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
     re: new RegExp(`${spaced("사건번호")}\\s*[:：)]\\s*((?:19|20)\\d{2}[ \\t]*[가-힣]{1,3}[ \\t]*\\d{1,6})(?!\\d)`, "g"),
   },
   { type: "이름", re: NAME_RE },
+  { type: "이름", re: GLUED_NAME_RE },
+  { type: "이름", re: GLUED_LABEL_NAME_RE },
+  { type: "이름", re: GLUED_EN_NAME_RE },
 ];
 
 /** 주소 다음 줄을 이어 붙일 최대 길이(앞뒤 trim 후). 더 긴 줄은 본문 문장으로 본다. */
@@ -407,7 +471,8 @@ export function detectMasks(text: string): Mask[] {
   function add(type: MaskType, raw: string, start: number, source: "auto", exact = false) {
     const original = exact ? raw.trim() : clean(raw);
     if (original.length < 2) return;
-    const key = `${type}::${original}`;
+    // 이름은 띄어쓰기·대소문자·하이픈만 다른 표기를 한 항목으로 ("홍 길 동"·"홍길동", "KIM GAJJA"·"Kim Gajja") — maskPattern이 서로를 덮는다
+    const key = type === "이름" ? `이름::${nameTokens(original).join("").toLowerCase()}` : `${type}::${original}`;
     const hit = `${key}@${start}`;
     if (hits.has(hit)) return;
     hits.add(hit);
@@ -418,7 +483,7 @@ export function detectMasks(text: string): Mask[] {
     }
     counters[type] = (counters[type] ?? 0) + 1;
     seen.set(key, {
-      id: key,
+      id: `${type}::${original}`,
       type,
       original,
       placeholder: `[${type}${counters[type]}]`,
@@ -432,10 +497,13 @@ export function detectMasks(text: string): Mask[] {
     for (const m of text.matchAll(re)) {
       if (!m[1]) continue;
       if ((re === NAME_RE || re === BARE_NAME_LABEL_RE || re === FORM_NAME_RE || re === ALIAS_NAME_RE) && isNameStopword(m[1])) continue;
+      if ((re === GLUED_NAME_RE || re === GLUED_LABEL_NAME_RE) && isGluedNameStopword(m[1])) continue;
       const valueEnd = m.index + m[0].length;
       const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
-      if (contEnd === null) add(type, m[1], valueStart, "auto");
+      if (re === LABEL_NAME_RE && /^[가-힣]+[ \t]/.test(m[1])) add(type, koNameValue(m[1]), valueStart, "auto");
+      else if (re === LABEL_NAME_RE) add(type, cutAtNextField(m[1]), valueStart, "auto");
+      else if (contEnd === null) add(type, m[1], valueStart, "auto");
       else add(type, text.slice(valueStart, contEnd), valueStart, "auto", true);
       if (type === "이름") {
         const en = text.slice(valueEnd).match(PAREN_EN_NAME_RE);
@@ -448,7 +516,26 @@ export function detectMasks(text: string): Mask[] {
     for (const m of text.matchAll(re)) add(type, m[0], m.index, "auto");
   }
 
+  // 여러 낱말 이름의 일부만 따로 쓴 곳("GAJJA 씨", 순서를 바꾼 "Gajja Kim", "아무개는")도 가린다.
+  // 온 이름과 겹치지 않는 등장이 있을 때만 항목을 더한다 — 목록에 따로 보여 변호사가 풀 수 있다
+  const names = [...seen.values()].filter((m) => m.type === "이름");
+  const whole = names.flatMap((m) => maskSpans(text, m));
+  for (const m of names) {
+    for (const t of nameTokens(m.original)) {
+      if (!isNamePart(t)) continue;
+      const part: Mask = { ...m, original: t };
+      const alone = maskSpans(text, part).filter(([s, e]) => !whole.some(([a, b]) => a < e && b > s));
+      for (const [s] of alone) add("이름", t, s, "auto");
+    }
+  }
+
   return [...seen.values()];
+}
+
+/** 따로 가릴 만한 이름 낱말: 영문 3글자 이상, 한글 2글자 이상이면서 일반어가 아닌 것. 성 한 글자("김")·OCR로 갈라진 음절은 뺀다 */
+function isNamePart(t: string): boolean {
+  if (/^[A-Za-z][A-Za-z'-]{2,}$/.test(t)) return true;
+  return /^[가-힣]{2,}$/.test(t) && !isNameStopword(t);
 }
 
 /** 라벨 뒤 값이 같은 줄의 다음 "라벨:"에서 끝난다 ("성 명 : 홍길동   생 년 월 일 : …") */
@@ -746,13 +833,33 @@ export function escapeRe(s: string): string {
  * - 자동 탐지: 공백·줄바꿈 차이만 무시한다 (탐지 원문은 공백을 하나로 줄인 값일 수 있다).
  * - 직접 추가: 글자 사이 띄어쓰기까지 무시한다 — 사용자는 문서가 글자를 띄워 쓴 줄 모른다.
  */
-export function maskPattern(m: Pick<Mask, "original" | "source">, flags = "g"): RegExp {
+export function maskPattern(m: Pick<Mask, "original" | "source"> & { type?: MaskType }, flags = "g"): RegExp {
   const o = m.original.trim();
   const src =
     m.source === "manual"
       ? [...o.replace(/\s+/g, "")].map(escapeRe).join("\\s*")
-      : o.split(/\s+/).map(escapeRe).join("\\s+");
+      : m.type === "이름"
+        ? namePattern(o)
+        : o.split(/\s+/).map(escapeRe).join("\\s+");
   return new RegExp(src, flags);
+}
+
+/** 이름 낱말 사이 구분: 띄어쓰기 여럿·붙여 쓰기·하이픈·가운뎃점·"KIM, GAJJA"의 쉼표 */
+const NAME_GAP = "[\\s\\-‐·.,]*";
+const nameTokens = (o: string) => o.split(/[\s\-‐·.,]+/).filter(Boolean);
+/**
+ * 자동으로 찾은 이름의 문서 속 다른 표기까지: "홍길동" ↔ "홍 길동"·"홍길 동"·"홍 길 동", "KIM GAJJA" ↔ "KIMGAJJA"·"Kim-Gajja".
+ * 대소문자는 maskSpans가 "gi"로 이미 무시한다.
+ * - 세 글자 이상 한글 낱말은 글자 사이 띄어쓰기 한 칸까지 받는다. 두 글자 낱말("이수")은 받지 않는다 — "이 수치" 같은 글을 덮는다.
+ * - 영문 낱말 앞뒤는 다른 영문자가 아니어야 한다("Ali" ↛ "Alimony").
+ */
+function namePattern(o: string): string {
+  const tokens = nameTokens(o).map((t) =>
+    /^[가-힣]{3,}$/.test(t) ? [...t].map(escapeRe).join("[ \\t]?") : escapeRe(t),
+  );
+  const head = /^[A-Za-z]/.test(o) ? "(?<![A-Za-z])" : "";
+  const tail = /[A-Za-z]$/.test(o) ? "(?![A-Za-z])" : "";
+  return head + tokens.join(NAME_GAP) + tail;
 }
 
 /**

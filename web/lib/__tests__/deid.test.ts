@@ -631,3 +631,71 @@ describe("목록의 ×로 항목 지우기 (removeMask)", () => {
     expect(out.boxes.get(file)?.[1]).toEqual([{ ...pair, maskIds: ["b"] }]);
   });
 });
+
+// 멘토 QA: 이름에 띄어쓰기가 다르게 들어가거나 대소문자가 다르면 가려지지 않던 문제
+describe("이름 표기 흔들림 (띄어쓰기·대소문자·일부만 쓴 이름)", () => {
+  const masked = (text: string) => applyMasks(text, detectMasks(text));
+
+  it("한 곳에서 찾은 한글 이름은 띄어쓰기가 다른 곳도 가린다", () => {
+    expect(masked("성명: 홍길동\n신청인 홍 길동은 진술하였다. 홍길 동이 말했다. 홍 길 동의 주장."))
+      .toBe("성명: [이름1]\n신청인 [이름1]은 진술하였다. [이름1]이 말했다. [이름1]의 주장.");
+  });
+  it("OCR이 글자를 띄운 라벨 값('성명: 홍 길 동')도 가리고, 붙여 쓴 곳과 한 항목으로 센다", () => {
+    const text = "성명: 홍 길 동\n신청인 홍길동은 진술하였다.";
+    expect(originals(text, "이름")).toEqual(["홍 길 동"]);
+    expect(masked(text)).toBe("성명: [이름1]\n신청인 [이름1]은 진술하였다.");
+  });
+  it("라벨 뒤 띄어 쓴 외국인 이름은 낱말을 모두 받는다 (예전엔 첫 낱말만 가려 뒷부분이 드러났다)", () => {
+    const text = "성명: 아무개 가나다\n원고 아무개가나다는, 아무개  가나다는";
+    expect(originals(text, "이름")).toEqual(["아무개 가나다"]);
+    expect(masked(text)).toBe("성명: [이름1]\n원고 [이름1]는, [이름1]는");
+    expect(originals("성명: 김 철수\n", "이름")).toEqual(["김 철수"]);
+  });
+  it("영문 이름: 대소문자·붙여 쓰기·하이픈·쉼표가 달라도 가린다", () => {
+    const text = "Name: KIM GAJJA\n원고 Kim Gajja, kim  gajja, KIMGAJJA, Kim-Gajja, KIM, GAJJA.";
+    expect(masked(text)).toBe("Name: [이름1]\n원고 [이름1], [이름1], [이름1], [이름1], [이름1].");
+    expect(originals("Name: KIM GAJJA\nKim Gajja", "이름")).toEqual(["KIM GAJJA"]);
+  });
+  it("여러 낱말 이름의 일부만 쓴 곳·순서를 바꾼 곳도 따로 항목을 만들어 가린다", () => {
+    const text = "Name: Mohammed Ali Hassan\n원고 Mohammed Hassan은, HASSAN 씨는";
+    expect(originals(text, "이름")).toEqual(["Mohammed Ali Hassan", "Mohammed", "Hassan"]);
+    expect(masked(text)).toBe("Name: [이름1]\n원고 [이름2] [이름3]은, [이름3] 씨는");
+    // 온 이름 안에서만 나오는 낱말은 항목을 더하지 않는다
+    expect(originals("Name: KIM GAJJA\nKim Gajja", "이름")).toEqual(["KIM GAJJA"]);
+  });
+  it("과하게 가리지 않는다", () => {
+    // 영문 이름 낱말은 다른 낱말 속에서 가리지 않는다
+    expect(masked("Name: Ali Reza\nAlimony and Reza")).toBe("Name: [이름1]\nAlimony and [이름2]");
+    // 두 글자 이름은 글자 사이를 띄운 글("이 수치")까지 받지 않는다
+    expect(masked("성명: 이수\n이 수치는 높다")).toBe("성명: [이름1]\n이 수치는 높다");
+    // 다음 라벨 글자를 이름에 넣지 않는다
+    expect(originals("성명: 아무개 가나다 국적: 미상", "이름")).toEqual(["아무개 가나다"]);
+    expect(originals("성 명 : 홍길동 생 년 월 일 : 1990", "이름")).toEqual(["홍길동"]);
+    // 이름 꼴이 아닌 값은 예전처럼 첫 낱말만 본다
+    expect(originals("이름: 알 수 없음\n", "이름")).toEqual([]);
+    expect(detectMasks("원고(이하 신청인)는 주장한다")).toEqual([]);
+  });
+  it("바뀐 패턴은 서버 이중 방어(hasUnmaskedPii)와도 맞는다", () => {
+    const text = "성명: 홍길동\n신청인 홍 길동은 진술하였다.";
+    expect(hasUnmaskedPii(masked(text))).toBe(false);
+  });
+});
+
+describe("띄어쓰기 없이 읽힌 글의 이름 (OCR)", () => {
+  const masked = (t: string) => applyMasks(t, detectMasks(t));
+  it("호칭에 붙은 한글 이름은 조사 앞까지 가린다", () => {
+    expect(masked("신청인홍길동은2019년입국하였다.")).toBe("신청인[이름1]은2019년입국하였다.");
+    expect(masked("참고인박철수의진술")).toBe("참고인[이름1]의진술");
+  });
+  it("호칭에 붙은 대문자 영문 이름", () => {
+    expect(masked("신청인KIMGAJJA는2019년")).toBe("신청인[이름1]는2019년");
+  });
+  it("라벨에 붙은 이름은 다음 칸 라벨 앞에서 끊는다", () => {
+    expect(masked("성명:홍길동국적:이집트")).toBe("성명:[이름1]국적:이집트");
+    expect(masked("성명홍길동생년월일:1990.1.2")).toBe("성명[이름1]생년월일:[생년월일1]");
+  });
+  it("호칭 뒤 조사·일반어는 이름으로 보지 않는다", () => {
+    const glued = "신청인이본국에서박해를받았다.신청인신문결과신청인진정성이인정된다.원고정부는신청인가족과함께신청인국적은청구인정치적의견";
+    expect(detectMasks(glued).filter((m) => m.type === "이름")).toEqual([]);
+  });
+});
