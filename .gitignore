@@ -42,3 +42,5 @@ web/out/
 web/public/ocr/worker.min.js
 web/public/ocr/worker.min.js.LICENSE.txt
 web/public/ocr/core/
+# OCRia-nano-1 WASM·모델 (copy-ocr.mjs·fetch-ocria.mjs가 node_modules·Hugging Face 고정 판에서 받는다)
+web/public/ocr/ocria/

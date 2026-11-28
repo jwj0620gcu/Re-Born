@@ -14,6 +14,9 @@ const files = [
   [mod("tesseract.js", "dist", "worker.min.js.LICENSE.txt"), out("worker.min.js.LICENSE.txt")],
   ...["", "-simd", "-relaxedsimd"].map((v) => [mod("tesseract.js-core", `tesseract-core${v}-lstm.wasm.js`), out("core", `tesseract-core${v}-lstm.wasm.js`)]),
   [mod("tesseract.js-core", "LICENSE"), out("core", "LICENSE")],
+  // OCRia-nano-1을 돌리는 LiteParse WASM — 번들러를 거치지 않고 앱 경로에서 불러온다(lib/ocria/worker.ts). 모델 파일은 fetch-ocria.mjs
+  [mod("@llamaindex", "liteparse-wasm", "pkg", "liteparse_wasm.js"), out("ocria", "liteparse_wasm.js")],
+  [mod("@llamaindex", "liteparse-wasm", "pkg", "liteparse_wasm_bg.wasm"), out("ocria", "liteparse_wasm_bg.wasm")],
 ];
 
 const missing = files.filter(([src]) => !existsSync(src)).map(([src]) => src);

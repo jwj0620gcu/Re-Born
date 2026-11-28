@@ -1,5 +1,5 @@
-// 스캔 PDF·사진의 글자를 브라우저 안에서 읽는다 (tesseract.js).
-// worker·wasm 코어·언어 데이터는 모두 앱의 public/ocr/에서 받는다 — 기본값(jsdelivr CDN)을 쓰지 않는다.
+// 스캔 PDF·사진의 글자를 브라우저 안에서 읽는다 (OCRia-nano-1, 못 쓰면 tesseract.js).
+// worker·wasm·모델·언어 데이터는 모두 앱의 public/ocr/에서 받는다 — CDN·Hugging Face에서 받지 않는다.
 // 쪽 이미지와 읽은 글자는 브라우저 메모리에만 있고 어디로도 보내지 않는다.
 
 /** 미리보기 PDF 항목과 같은 모양: 낱말 하나, 쪽 크기 대비 %, 쪽 글자(text)에서의 [start, end) */
@@ -87,7 +87,102 @@ export interface Ocr {
   end(): Promise<void>;
 }
 
+/**
+ * 스캔 OCR 엔진. 기본은 OCRia-nano-1(LlamaIndex, lib/ocria) — 표·휴대폰 사진·흐린 한글 스캔을 tesseract보다 잘 읽는다.
+ * NEXT_PUBLIC_OCR_ENGINE=tesseract면 tesseract만 쓴다. OCRia를 못 불러오거나 한 쪽을 못 읽으면 그 쪽은 tesseract로 읽는다.
+ */
+const ENGINE = process.env.NEXT_PUBLIC_OCR_ENGINE === "tesseract" ? "tesseract" : "ocria";
+/** OCRia 준비(WASM 23MB + 모델 6.5MB 첫 다운로드 포함)를 기다리는 한도 — 넘으면 tesseract로 */
+const OCRIA_INIT_MS = 120_000;
+
 export function createOcr(): Ocr {
+  const tesseract = createTesseractOcr();
+  if (ENGINE === "tesseract" || typeof Worker === "undefined") return tesseract;
+  let ocria: Promise<Ocr | null> | null = null;
+  return {
+    async read(canvas) {
+      ocria ??= createOcriaOcr().catch((err: unknown) => {
+        // 원인 파악용 (쪽 내용·파일 이름은 남기지 않음)
+        console.warn("[ocr] OCRia를 불러오지 못해 tesseract로 읽어요:", err);
+        return null;
+      });
+      const engine = await ocria;
+      if (engine) {
+        try {
+          return await engine.read(canvas);
+        } catch (err) {
+          console.warn("[ocr] OCRia가 이 쪽을 못 읽어 tesseract로 읽어요:", err);
+        }
+      }
+      return tesseract.read(canvas);
+    },
+    async end() {
+      const o = ocria;
+      ocria = null;
+      await Promise.all([o?.then((e) => e?.end()), tesseract.end()]);
+    },
+  };
+}
+
+/** OCRia-nano-1: Web Worker(lib/ocria/worker.ts)에서 돌린다. 쪽 이미지는 이 기기 안에서만 오간다 */
+async function createOcriaOcr(): Promise<Ocr> {
+  const worker = new Worker(new URL("./ocria/worker.ts", import.meta.url), { type: "module" });
+  const pending = new Map<number, { resolve: (lines: OcrLine[]) => void; reject: (err: Error) => void }>();
+  let nextId = 0;
+  type Res = import("./ocria/worker").OcriaResponse;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("OCRia 준비 시간 초과")), OCRIA_INIT_MS);
+    worker.onmessage = (e: MessageEvent<Res>) => {
+      const m = e.data;
+      if (m.type === "ready") {
+        clearTimeout(timer);
+        resolve();
+      } else if (m.type === "error" && m.id === undefined) {
+        clearTimeout(timer);
+        reject(new Error(m.message));
+      }
+    };
+    worker.onerror = (e) => {
+      clearTimeout(timer);
+      reject(new Error(e.message || "OCRia worker 오류"));
+    };
+    worker.postMessage({ type: "init", base: `${location.origin}/ocr/ocria` } satisfies import("./ocria/worker").OcriaRequest);
+  }).catch((err: unknown) => {
+    worker.terminate();
+    throw err;
+  });
+  worker.onmessage = (e: MessageEvent<Res>) => {
+    const m = e.data;
+    if (m.type === "ready" || m.id === undefined) return;
+    const p = pending.get(m.id);
+    if (!p) return;
+    pending.delete(m.id);
+    if (m.type === "lines") p.resolve(m.lines);
+    else p.reject(new Error(m.message));
+  };
+  return {
+    async read(canvas) {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("canvas 2d를 쓸 수 없어요");
+      const { width, height } = canvas;
+      const rgba = ctx.getImageData(0, 0, width, height).data.buffer;
+      const id = nextId++;
+      const lines = await new Promise<OcrLine[]>((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        // 쪽 픽셀은 복사하지 않고 worker로 넘긴다(transfer)
+        worker.postMessage({ type: "read", id, width, height, rgba } satisfies import("./ocria/worker").OcriaRequest, [rgba]);
+      });
+      return ocrPageFromLines(lines, width, height);
+    },
+    async end() {
+      for (const p of pending.values()) p.reject(new Error("OCR을 끝냈어요"));
+      pending.clear();
+      worker.terminate();
+    },
+  };
+}
+
+function createTesseractOcr(): Ocr {
   let worker: Promise<import("tesseract.js").Worker> | null = null;
   const start = async () => {
     const { createWorker, OEM } = await import("tesseract.js");

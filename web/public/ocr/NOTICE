@@ -7,3 +7,13 @@ OCR 구성 요소 고지 (브라우저 안에서만 실행, 외부로 보내지 
 - worker.min.js (tesseract.js 7.0.0), core/*.wasm.js (tesseract.js-core 7.0.0)
   npm 패키지에서 scripts/copy-ocr.mjs가 복사한다(저장소에 커밋하지 않음).
   라이선스: Apache License 2.0 — 복사 시 core/LICENSE, worker.min.js.LICENSE.txt를 함께 둔다.
+
+- ocria/*.onnx, ocria/*.json — OCRia-nano-1 v1.0.0 (LlamaIndex, Inc.)
+  출처: https://huggingface.co/llamaindex/OCRia-nano-1 (한글·영문 인식기와 줄 검출기만, 변경 없음)
+  라이선스: OCRia-nano-1 Model License — ocria/LICENSE
+  Re:Born은 LlamaIndex로부터 이 모델을 Re:Born 안에서 브라우저 측으로 운영 사용하는 허가를 받았다
+  (모델 파일을 이 도메인에서 사용자 브라우저로 보내 이 기기 안에서만 돌리는 용도. 별도 OCR 서비스·API·재배포 불가).
+  scripts/fetch-ocria.mjs가 고정 판에서 받고 sha256을 확인한다(저장소에 커밋하지 않음).
+
+- ocria/liteparse_wasm.js, ocria/liteparse_wasm_bg.wasm — @llamaindex/liteparse-wasm 2.21.4
+  라이선스: Apache License 2.0. npm 패키지에서 scripts/copy-ocr.mjs가 복사한다(저장소에 커밋하지 않음).
