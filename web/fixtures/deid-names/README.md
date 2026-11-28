@@ -11,7 +11,12 @@
 | `04_과탐지_확인.docx` | 과하게 가리지 않는지 — "그대로:" 줄은 가려지면 안 된다(이름 `Reza`만 예외) |
 | `05_알려진한계_라벨없음.docx` | 알려진 한계 — 라벨 없이 띄어 쓴 이름만 있으면 **못 찾는 게 정상** |
 
-파일을 다시 만들려면: `../../../.venv/bin/python -I make_fixtures.py` (PyMuPDF 필요)
+**먼저 문서를 만든다** — 저장소는 실제 사건 자료를 막으려고 `*.pdf`·`*.docx`·`*.png`를 모두 커밋하지 않으므로(`.gitignore`) 문서 파일은 저장소에 없다:
+
+```bash
+cd web/fixtures/deid-names
+../../../.venv/bin/python -I make_fixtures.py   # PyMuPDF 필요 → 01~05 파일이 이 폴더에 생긴다
+```
 
 ## 1. 빠른 확인 (터미널, 브라우저 없이)
 
