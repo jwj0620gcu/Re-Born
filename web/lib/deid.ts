@@ -11,6 +11,7 @@
 import { docxText, HwpLockedError, hwpText, hwpxText } from "./docText";
 import { imageCanvas, type FileOcr, type Ocr, type OcrPage } from "./ocr";
 import { findCountries, findCountry } from "./interviewCheck";
+import { FOREIGN_LETTERS, foreignValues, isForeignNamePart, toAsciiDigits } from "./deidForeign";
 
 export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "생년월일", "여권번호", "사업자번호", "사건번호", "주소", "기타", "직접"] as const;
 
@@ -540,8 +541,11 @@ export function detectMasks(text: string): Mask[] {
     });
   }
 
+  // 아랍·페르시아·전각 숫자를 0-9로 바꾼 글에서 찾는다(글자 수가 같아 위치가 원문과 같다). 가릴 값은 원문에서 잘라 온다
+  const norm = toAsciiDigits(text);
+  const at = (start: number, value: string) => text.slice(start, start + value.length);
   for (const { type, re } of LABEL_PATTERNS) {
-    for (const m of text.matchAll(re)) {
+    for (const m of norm.matchAll(re)) {
       if (!m[1]) continue;
       if ((re === NAME_RE || re === BARE_NAME_LABEL_RE || re === FORM_NAME_RE || re === ALIAS_NAME_RE) && isNameStopword(m[1])) continue;
       if ((re === GLUED_NAME_RE || re === GLUED_LABEL_NAME_RE) && isGluedNameStopword(m[1])) continue;
@@ -549,9 +553,9 @@ export function detectMasks(text: string): Mask[] {
       const valueEnd = m.index + m[0].length;
       const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
-      if (re === LABEL_NAME_RE && /^[가-힣]+[ \t]/.test(m[1])) add(type, koNameValue(m[1]), valueStart, "auto");
-      else if (re === LABEL_NAME_RE) add(type, cutAtNextField(m[1]), valueStart, "auto");
-      else if (contEnd === null) add(type, m[1], valueStart, "auto");
+      if (re === LABEL_NAME_RE && /^[가-힣]+[ \t]/.test(m[1])) add(type, at(valueStart, koNameValue(m[1])), valueStart, "auto");
+      else if (re === LABEL_NAME_RE) add(type, at(valueStart, cutAtNextField(m[1])), valueStart, "auto");
+      else if (contEnd === null) add(type, at(valueStart, m[1]), valueStart, "auto");
       else add(type, text.slice(valueStart, contEnd), valueStart, "auto", true);
       if (type === "이름") {
         const en = text.slice(valueEnd).match(PAREN_EN_NAME_RE);
@@ -560,8 +564,9 @@ export function detectMasks(text: string): Mask[] {
     }
   }
   for (const { type, value, start } of tableHeaderValues(text)) add(type, value, start, "auto");
+  for (const { type, value, start } of foreignValues(norm)) add(type, at(start, value), start, "auto");
   for (const { type, re } of VALUE_PATTERNS) {
-    for (const m of text.matchAll(re)) add(type, m[0], m.index, "auto");
+    for (const m of norm.matchAll(re)) add(type, at(m.index, m[0]), m.index, "auto");
   }
 
   // 여러 낱말 이름의 일부만 따로 쓴 곳("GAJJA 씨", 순서를 바꾼 "Gajja Kim", "아무개는")도 가린다.
@@ -604,7 +609,7 @@ function withinOneEdit(a: string, b: string): boolean {
 
 /** 따로 가릴 만한 이름 낱말: 영문 3글자 이상, 한글 2글자 이상이면서 일반어가 아닌 것. 성 한 글자("김")·OCR로 갈라진 음절은 뺀다 */
 function isNamePart(t: string): boolean {
-  if (/^[A-Za-z][A-Za-z'-]{2,}$/.test(t)) return true;
+  if (/^[A-Za-z][A-Za-z'-]{2,}$/.test(t) || isForeignNamePart(t)) return true;
   return /^[가-힣]{2,}$/.test(t) && !isNameStopword(t);
 }
 
@@ -927,8 +932,11 @@ function namePattern(o: string): string {
   const tokens = nameTokens(o).map((t) =>
     /^[가-힣]{3,}$/.test(t) ? [...t].map(escapeRe).join("[ \\t]?") : escapeRe(t),
   );
-  const head = /^[A-Za-z]/.test(o) ? "(?<![A-Za-z])" : "";
-  const tail = /[A-Za-z]$/.test(o) ? "(?![A-Za-z])" : "";
+  // 아랍·키릴 이름도 낱말 안에서는 찾지 않는다("محمد" ↛ "محمدی")
+  const foreign = new RegExp(`[${FOREIGN_LETTERS}]`);
+  const edge = `[A-Za-z${FOREIGN_LETTERS}]`;
+  const head = /^[A-Za-z]/.test(o) || foreign.test(o[0]) ? `(?<!${edge})` : "";
+  const tail = /[A-Za-z]$/.test(o) || foreign.test(o[o.length - 1]) ? `(?!${edge})` : "";
   return head + tokens.join(NAME_GAP) + tail;
 }
 
