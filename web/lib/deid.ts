@@ -11,6 +11,7 @@
 import { docxText, HwpLockedError, hwpText, hwpxText } from "./docText";
 import { imageCanvas, type FileOcr, type Ocr, type OcrPage } from "./ocr";
 import { findCountries, findCountry } from "./interviewCheck";
+import { transliteratedNames } from "./deidTranslit";
 import { FOREIGN_LETTERS, foreignValues, isForeignNamePart, toAsciiDigits } from "./deidForeign";
 
 export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "생년월일", "여권번호", "사업자번호", "사건번호", "주소", "기타", "직접"] as const;
@@ -599,6 +600,10 @@ export function detectMasks(text: string): Mask[] {
       for (const [s] of alone) add("이름", t, s, "auto");
     }
   }
+
+  // 찾은 영문 이름을 한글로 적은 곳("MOHAMMED" → 인터뷰 기록의 "모하메드는") — 라벨·호칭이 없어 위 규칙이 못 잡는다
+  const latinNameTokens = [...new Set(names.flatMap((m) => nameTokens(m.original)).filter((t) => /^[A-Za-z]{4,}$/.test(t)))];
+  for (const { value, start } of transliteratedNames(text, latinNameTokens, isNameStopword)) add("이름", value, start, "auto");
 
   // OCR이 영문 이름 글자 하나를 잘못 읽은 표기("GAJJA" → "Gaja"·"GAJA")도 가린다:
   // 찾은 이름의 영문 낱말과 한 글자만 다른, 대문자로 시작하는 낱말. 목록에 있는 나라 이름은 두고 간다
