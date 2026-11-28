@@ -75,6 +75,8 @@ const NAME_STOPWORDS = new Set([
   "박해", "박탈", "나이", "노동", "한국인", "정치적", "정권", "정신", "전쟁", "조직", "조직원", "마을", "마약",
   "신체", "신앙", "신념", "장애", "주변", "사실", "차별", "성적", "소수", "민족", "반정부", "이민", "이혼",
   "공포", "공격", "현지", "최근", "송환", "강요", "양심", "명예",
+  // 띄어쓰기 없이 읽힌 글에서 호칭 뒤에 붙는 일반어("신청인신문결과", "신청인진정성이")
+  "신문", "진정", "진정성", "전남편", "전처", "면담", "서면", "소명",
 ]);
 const isNameStopword = (w: string) =>
   NAME_STOPWORDS.has(w) || (w.length === 3 && NAME_STOPWORDS.has(w.slice(0, 2)) && "된될한할적".includes(w[2]));
@@ -84,6 +86,7 @@ const NAME_END = `(?=씨?(?:님|은|는|이|가|을|를|의|에게|과|와|도|�
 const NAME_VALUE = `(${NAME_BODY})${NAME_END}`;
 // 호칭 뒤는 띄어쓰기 또는 괄호("원고(김철수)")
 const NAME_RE = new RegExp(`(?:${HONORIFICS.join("|")})(?:[ \\t]+|[ \\t]*[(（][ \\t]*)${NAME_VALUE}`, "g");
+
 
 /** 값 자체를 찾는 패턴 (라벨 없이도 매칭) */
 const VALUE_PATTERNS: { type: MaskType; re: RegExp }[] = [
@@ -120,6 +123,28 @@ const BIRTH_DATE =
 
 /** 콜론 없는 이름 라벨("성 명 홍길동"): 값이 한글 이름 꼴일 때만 — "성명 불상의" 같은 글은 거른다 */
 const BARE_NAME_LABEL_RE = new RegExp(`(?:${labels("이름", "성명")})[ \\t]+${NAME_VALUE}`, "g");
+
+/**
+ * 띄어쓰기 없이 읽힌 글용 — OCR은 "신청인홍길동은2019년입국…"처럼 낱말을 붙여 읽는다.
+ * 붙은 글에서는 띄어쓰기로 이름 끝을 못 정하므로 이름 뒤에 조사가 와야 한다(라벨 뒤는 다음 칸 라벨·숫자·줄 끝도).
+ * - 호칭·라벨 바로 뒤 "이"는 조사로 본다("신청인이본국에서…", "이름이다") — 이 경로에서는 이씨 성을 놓친다.
+ * - 앞 두 글자가 일반어면 거른다("신청인진술서는", "원고정부는") — isGluedNameStopword.
+ */
+const NEXT_FIELD = labels(
+  "국적", "성별", "생년월일", "주소", "연락처", "전화", "직업", "나이", "여권번호", "외국인등록번호", "주민등록번호", "입국일", "종교", "민족", "출생지",
+);
+const PARTICLE = "씨?(?:님|은|는|이|가|을|를|의|에게|과|와|도|로|에)";
+const GLUED_NAME_RE = new RegExp(`(?:${HONORIFICS.join("|")})(?!이)(${NAME_BODY})(?=${PARTICLE})`, "g");
+const GLUED_LABEL_NAME_RE = new RegExp(
+  `(?:${labels("이름", "성명")})(?!이)(${NAME_BODY})(?=${PARTICLE}|${NEXT_FIELD}|[ \\t]*(?:\\d|\\r?\\n|$))`,
+  "g",
+);
+/** 호칭에 붙은 대문자 영문 이름("신청인KIMGAJJA는") — 대문자 3자 이상 한 낱말도 받는다 */
+const GLUED_EN_NAME_RE = new RegExp(
+  `(?:${HONORIFICS.join("|")})(?:[ \\t]*[:：])?[ \\t]*([A-Z][A-Z'-]{2,}(?:[ \\t]+[A-Z][A-Za-z'-]*){0,3})(?=[ \\t]*(?:${PARTICLE}|귀하))`,
+  "g",
+);
+const isGluedNameStopword = (w: string) => isNameStopword(w) || isNameStopword(w.slice(0, 2));
 
 /** 영문 이름: 대문자로 시작하는 낱말 2~4개("JOHN DOE", "Hong Gil-dong"). 한 낱말 약어("UNHCR")는 받지 않는다. */
 const EN_NAME = `[A-Z][A-Za-z'-]*(?:[ \\t]+[A-Z][A-Za-z'-]*){1,3}`;
@@ -196,6 +221,17 @@ function koNameValue(v: string): string {
     !/^[은는이가을를의도와과로]$/.test(t[0]) &&
     (t.every(single) || (t.slice(1).every((w) => !single(w)) && (!single(t[0]) || SURNAMES_1.includes(t[0]))));
   return ok ? v : t[0];
+}
+
+/**
+ * 붙여 읽힌 라벨 값에서 다음 칸을 잘라낸다: "홍길동국적:이집트" → "홍길동", "홍길동생년월일1990…" → "홍길동".
+ * 아는 칸 이름이 없으면 콜론 앞까지만 둔다(칸 이름 글자가 함께 가려지는 쪽이 이름이 새는 쪽보다 낫다).
+ */
+function cutAtNextField(v: string): string {
+  const field = v.search(new RegExp(`(?:${NEXT_FIELD})[ \\t]*(?:[:：]|\\d)`));
+  if (field > 0) return v.slice(0, field);
+  const colon = v.search(/[:：]/);
+  return colon > 0 ? v.slice(0, colon) : v;
 }
 
 /** 라벨 낱말 — 라벨 패턴과 표 머리글(tableHeaderValues)이 같이 쓴다 */
@@ -288,6 +324,9 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
     re: new RegExp(`${spaced("사건번호")}\\s*[:：)]\\s*((?:19|20)\\d{2}[ \\t]*[가-힣]{1,3}[ \\t]*\\d{1,6})(?!\\d)`, "g"),
   },
   { type: "이름", re: NAME_RE },
+  { type: "이름", re: GLUED_NAME_RE },
+  { type: "이름", re: GLUED_LABEL_NAME_RE },
+  { type: "이름", re: GLUED_EN_NAME_RE },
 ];
 
 /** 주소 다음 줄을 이어 붙일 최대 길이(앞뒤 trim 후). 더 긴 줄은 본문 문장으로 본다. */
@@ -458,10 +497,12 @@ export function detectMasks(text: string): Mask[] {
     for (const m of text.matchAll(re)) {
       if (!m[1]) continue;
       if ((re === NAME_RE || re === BARE_NAME_LABEL_RE || re === FORM_NAME_RE || re === ALIAS_NAME_RE) && isNameStopword(m[1])) continue;
+      if ((re === GLUED_NAME_RE || re === GLUED_LABEL_NAME_RE) && isGluedNameStopword(m[1])) continue;
       const valueEnd = m.index + m[0].length;
       const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
       if (re === LABEL_NAME_RE && /^[가-힣]+[ \t]/.test(m[1])) add(type, koNameValue(m[1]), valueStart, "auto");
+      else if (re === LABEL_NAME_RE) add(type, cutAtNextField(m[1]), valueStart, "auto");
       else if (contEnd === null) add(type, m[1], valueStart, "auto");
       else add(type, text.slice(valueStart, contEnd), valueStart, "auto", true);
       if (type === "이름") {

@@ -680,3 +680,22 @@ describe("이름 표기 흔들림 (띄어쓰기·대소문자·일부만 쓴 이
     expect(hasUnmaskedPii(masked(text))).toBe(false);
   });
 });
+
+describe("띄어쓰기 없이 읽힌 글의 이름 (OCR)", () => {
+  const masked = (t: string) => applyMasks(t, detectMasks(t));
+  it("호칭에 붙은 한글 이름은 조사 앞까지 가린다", () => {
+    expect(masked("신청인홍길동은2019년입국하였다.")).toBe("신청인[이름1]은2019년입국하였다.");
+    expect(masked("참고인박철수의진술")).toBe("참고인[이름1]의진술");
+  });
+  it("호칭에 붙은 대문자 영문 이름", () => {
+    expect(masked("신청인KIMGAJJA는2019년")).toBe("신청인[이름1]는2019년");
+  });
+  it("라벨에 붙은 이름은 다음 칸 라벨 앞에서 끊는다", () => {
+    expect(masked("성명:홍길동국적:이집트")).toBe("성명:[이름1]국적:이집트");
+    expect(masked("성명홍길동생년월일:1990.1.2")).toBe("성명[이름1]생년월일:[생년월일1]");
+  });
+  it("호칭 뒤 조사·일반어는 이름으로 보지 않는다", () => {
+    const glued = "신청인이본국에서박해를받았다.신청인신문결과신청인진정성이인정된다.원고정부는신청인가족과함께신청인국적은청구인정치적의견";
+    expect(detectMasks(glued).filter((m) => m.type === "이름")).toEqual([]);
+  });
+});
