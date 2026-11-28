@@ -77,6 +77,8 @@ const NAME_STOPWORDS = new Set([
   "공포", "공격", "현지", "최근", "송환", "강요", "양심", "명예",
   // 띄어쓰기 없이 읽힌 글에서 호칭 뒤에 붙는 일반어("신청인신문결과", "신청인진정성이")
   "신문", "진정", "진정성", "전남편", "전처", "면담", "서면", "소명",
+  // 이름 칸에 이름 대신 적는 말("성명 불상", "이름 기재 생략")
+  "불상", "미상", "기재", "생략", "없음", "해당", "비공개",
 ]);
 const isNameStopword = (w: string) =>
   NAME_STOPWORDS.has(w) || (w.length === 3 && NAME_STOPWORDS.has(w.slice(0, 2)) && "된될한할적".includes(w[2]));
@@ -117,9 +119,13 @@ function spaced(word: string): string {
 const labels = (...words: string[]) => words.map(spaced).join("|");
 
 /** 생년월일 값: 2004년 5월 18일 · 2004 년 05 월 18 일 · 2004.05.18 · 2004-05-18 · 18/05/2004 */
+const BIRTH_MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?";
 const BIRTH_DATE =
   "(?:19|20)\\d{2}[ \\t]*(?:년|[.\\-/])[ \\t]*\\d{1,2}[ \\t]*(?:월|[.\\-/])[ \\t]*\\d{1,2}(?:[ \\t]*일)?" +
-  "|\\d{1,2}[ \\t]*[.\\-/][ \\t]*\\d{1,2}[ \\t]*[.\\-/][ \\t]*(?:19|20)\\d{2}";
+  "|\\d{1,2}[ \\t]*[.\\-/][ \\t]*\\d{1,2}[ \\t]*[.\\-/][ \\t]*(?:19|20)\\d{2}" +
+  // 영문 날짜 "15 March 1990"·"March 15, 1990"·"15-Mar-1990"
+  `|\\d{1,2}(?:st|nd|rd|th)?[ \\t.\\-/]+${BIRTH_MONTH}[ \\t.,\\-/]+(?:19|20)\\d{2}` +
+  `|${BIRTH_MONTH}[ \\t.]+\\d{1,2}(?:st|nd|rd|th)?,?[ \\t]+(?:19|20)\\d{2}`;
 
 /** 콜론 없는 이름 라벨("성 명 홍길동"): 값이 한글 이름 꼴일 때만 — "성명 불상의" 같은 글은 거른다 */
 const BARE_NAME_LABEL_RE = new RegExp(`(?:${labels("이름", "성명")})[ \\t]+${NAME_VALUE}`, "g");
@@ -147,9 +153,10 @@ const GLUED_EN_NAME_RE = new RegExp(
 const isGluedNameStopword = (w: string) => isNameStopword(w) || isNameStopword(w.slice(0, 2));
 
 /** 영문 이름: 대문자로 시작하는 낱말 2~4개("JOHN DOE", "Hong Gil-dong"). 한 낱말 약어("UNHCR")는 받지 않는다. */
-const EN_NAME = `[A-Z][A-Za-z'-]*(?:[ \\t]+[A-Z][A-Za-z'-]*){1,3}`;
-/** 이미 잡힌 이름 바로 뒤 괄호 속 영문 이름("김가짜 (KIM GAJJA)") — 앞에 이름이 잡혔을 때만 본다 */
-const PAREN_EN_NAME_RE = new RegExp(`^[ \\t]*[(（][ \\t]*(${EN_NAME})[ \\t]*[)）]`);
+// 성 뒤 쉼표("HASSAN, Mohammed Ali")도 받는다 — 영문 서식은 성을 먼저 쓰고 쉼표로 나눈다
+const EN_NAME = `[A-Z][A-Za-z'-]*,?(?:[ \\t]+[A-Z][A-Za-z'-]*){1,3}`;
+/** 이미 잡힌 이름 바로 뒤 괄호 속 다른 표기: 영문("김가짜 (KIM GAJJA)") 또는 한글 음역("(무함마드 알리 하산)"). "(이하 …)"·일반어는 거른다 */
+const PAREN_EN_NAME_RE = new RegExp(`^[ \\t]*[(（][ \\t]*(${EN_NAME}|[가-힣]{2,}(?:[ \\t]+[가-힣]{2,}){0,4})[ \\t]*[)）]`);
 
 /**
  * 한·영 병기 서식("1. 성명(Name in Full) 홍길동", "4. 대한민국 내 주소(Address in Korea)" 다음 줄 "인천…").
@@ -234,6 +241,35 @@ function cutAtNextField(v: string): string {
   return colon > 0 ? v.slice(0, colon) : v;
 }
 
+/**
+ * 콜론 없는 이름 라벨 뒤 줄 전체가 한글 낱말 1~4개("성 명 아무개 가나다") — 외국인 이름 음역은 성씨 목록에 없어 NAME_VALUE가 못 잡는다.
+ * 줄 끝까지가 값이어야 하고, 낱말이 일반어·다른 칸 이름이면 거른다(표 머리글 "성명 국적 생년월일") — isLineName.
+ */
+const LINE_NAME_RE = new RegExp(`(?:^|\\n)[ \\t]*(?:${labels("이름", "성명")})[ \\t]+([가-힣]{2,}(?:[ \\t]+[가-힣]{2,}){0,3})[ \\t]*(?=\\r?\\n|$)`, "g");
+const FIELD_WORDS = new Set(["국적", "성별", "생년월일", "주소", "연락처", "전화", "직업", "나이", "여권번호", "등록번호", "입국일", "종교", "민족", "출생지", "소속", "직위", "비고", "서명", "날짜", "번호"]);
+// 문장("성명 불상의 남성이 찾아왔다")도 거른다: 일반어로 시작하는 낱말("불상의"), 네 글자 넘는 서술어("찾아왔다")
+const isLineName = (v: string) =>
+  !v.split(/[ \t]+/).some((w) => isGluedNameStopword(w) || FIELD_WORDS.has(w) || (w.length >= 4 && /[다요음함됨]$/.test(w)));
+/** 영문 호칭 뒤 이름 "Mr. GAJJA KIM", "Dr. Hassan" — 한 낱말도 받는다 */
+const EN_ONE_OR_MORE = `[A-Z][A-Za-z'-]{1,}(?:,?[ \\t]+[A-Z][A-Za-z'-]*){0,3}`;
+const EN_TITLE_NAME_RE = new RegExp(`(?<![A-Za-z])(?:Mr|Mrs|Ms|Miss|Dr)\\.?[ \\t]+(${EN_ONE_OR_MORE})`, "g");
+/**
+ * 영어 본문의 가족·관계 낱말 뒤 이름 "My brother Omar Hassan was …". 라벨이 없어 다른 규칙이 못 잡는다.
+ * 대소문자 무시(i)를 쓰면 [A-Z]가 소문자까지 받아 "fled to Turkey"를 잡으므로 관계 낱말 첫 글자만 둘 다 받는다.
+ * "named·called"는 단체 이름("a group called …")까지 가려 조사 질문을 망가뜨려서 넣지 않았다.
+ * 뒤 낱말이 대명사·관사 등이면("brother He …") 이름이 아니다.
+ */
+const EN_KIN_NAME_RE = new RegExp(
+  `(?<![A-Za-z])(?:[Bb]rother|[Ss]ister|[Ff]ather|[Mm]other|[Ss]on|[Dd]aughter|[Ww]ife|[Hh]usband|[Uu]ncle|[Aa]unt|[Cc]ousin|[Nn]ephew|[Nn]iece|[Ff]riend)[ \\t]+` +
+    `(?!(?:The|He|She|His|Her|They|Their|It|I|We|And|But|Was|Is|Who|In|On|At|To|Of)\\b)(${EN_ONE_OR_MORE})`,
+  "g",
+);
+
+const KO_KIN_EN_NAME_RE = new RegExp(
+  `(?:동생|남동생|여동생|형|오빠|누나|언니|아버지|어머니|부친|모친|아들|딸|남편|아내|배우자|삼촌|사촌|조카|친구)[ \\t]*(${EN_ONE_OR_MORE})(?![A-Za-z])`,
+  "g",
+);
+
 /** 라벨 낱말 — 라벨 패턴과 표 머리글(tableHeaderValues)이 같이 쓴다 */
 const NAME_LABELS = ["이름", "성명", "의뢰인", "대표자", "대표", "Name", "NAME"];
 const ADDRESS_LABELS = ["주소", "거주지", "현주소", "본적", "사업장주소", "소재지"];
@@ -261,6 +297,16 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   { type: "이름", re: new RegExp(`(?<![A-Za-z])(${EN_NAME})(?=[ \\t]*(?:귀하|님|씨))`, "g") },
   { type: "이름", re: NOTICE_NAME_RE },
   { type: "이름", re: ALIAS_NAME_RE },
+  { type: "이름", re: LINE_NAME_RE },
+  { type: "이름", re: EN_TITLE_NAME_RE },
+  { type: "이름", re: EN_KIN_NAME_RE },
+  // 한글 가족·관계 낱말에 붙은 영문 이름 "동생Omar Hassan이", "아버지 Ahmed는"
+  { type: "이름", re: KO_KIN_EN_NAME_RE },
+  {
+    type: "주민번호",
+    // 외국 신분증 번호 "Identity Card No. AT-4471902", "National ID: 1234567" — 숫자가 하나는 있어야 한다
+    re: /(?:\b(?:Identity|National[ \t]+ID|ID|Residen(?:ce|t))(?:[ \t]+Card)?[ \t]*(?:No\.?|Number|#)|신분증[ \t]*번호)[ \t]*[:：]?[ \t]*((?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{4,19})(?![A-Za-z0-9])/g,
+  },
   {
     type: "주소",
     re: new RegExp(`(?:${labels(...ADDRESS_LABELS)})\\s*[:：)]\\s*([^\\n;]{2,70})`, "g"),
@@ -286,9 +332,10 @@ const LABEL_PATTERNS: { type: MaskType; re: RegExp }[] = [
   },
   {
     type: "생년월일",
-    // 콜론은 없어도 된다("생년월일 1990년 1월 2일") — 값이 날짜 꼴이어야 하고 라벨은 여전히 필요하다
+    // 콜론은 없어도 된다("생년월일 1990년 1월 2일") — 값이 날짜 꼴이어야 하고 라벨은 여전히 필요하다.
+    // OCR이 영어 괄호를 덜 닫아도("생년월일(Date of Brt 1990.03.15") 받는다
     re: new RegExp(
-      `(?:${labels(...BIRTH_LABELS)}|DOB|Date[ \\t]+of[ \\t]+Birth)[ \\t]*[:：)]?[ \\t]*(${BIRTH_DATE})(?!\\d)`,
+      `(?:${labels(...BIRTH_LABELS)}|DOB|Date[ \\t]+of[ \\t]+Birth|\\b[Bb]orn(?:[ \\t]+on)?)(?:[ \\t]*[(（][A-Za-z .]{0,25}[)）]?)?[ \\t]*[:：)]?[ \\t]*(${BIRTH_DATE})(?!\\d)`,
       "g",
     ),
   },
@@ -498,6 +545,7 @@ export function detectMasks(text: string): Mask[] {
       if (!m[1]) continue;
       if ((re === NAME_RE || re === BARE_NAME_LABEL_RE || re === FORM_NAME_RE || re === ALIAS_NAME_RE) && isNameStopword(m[1])) continue;
       if ((re === GLUED_NAME_RE || re === GLUED_LABEL_NAME_RE) && isGluedNameStopword(m[1])) continue;
+      if (re === LINE_NAME_RE && !isLineName(m[1])) continue;
       const valueEnd = m.index + m[0].length;
       const valueStart = valueEnd - m[1].length;
       const contEnd = type === "주소" ? addressContinuationEnd(text, valueEnd) : null;
@@ -507,7 +555,7 @@ export function detectMasks(text: string): Mask[] {
       else add(type, text.slice(valueStart, contEnd), valueStart, "auto", true);
       if (type === "이름") {
         const en = text.slice(valueEnd).match(PAREN_EN_NAME_RE);
-        if (en) add("이름", en[1], valueEnd + en[0].indexOf(en[1]), "auto");
+        if (en && !en[1].split(/[ \t]+/).some(isNameStopword)) add("이름", en[1], valueEnd + en[0].indexOf(en[1]), "auto");
       }
     }
   }
@@ -529,7 +577,29 @@ export function detectMasks(text: string): Mask[] {
     }
   }
 
+  // OCR이 영문 이름 글자 하나를 잘못 읽은 표기("GAJJA" → "Gaja"·"GAJA")도 가린다:
+  // 찾은 이름의 영문 낱말과 한 글자만 다른, 대문자로 시작하는 낱말. 목록에 있는 나라 이름은 두고 간다
+  const nameWords = [...new Set(names.flatMap((m) => nameTokens(m.original)).filter((t) => /^[A-Za-z]{4,}$/.test(t)).map((t) => t.toLowerCase()))];
+  if (nameWords.length) {
+    for (const w of text.matchAll(/(?<![A-Za-z])[A-Z][A-Za-z]{3,}(?![A-Za-z])/g)) {
+      const lw = w[0].toLowerCase();
+      // 4글자 낱말은 짧아서 한 글자 바꿈이 흔한 다른 낱말이 된다("Omar"↔"Oman") — 찾은 이름이 한 글자 빠진 꼴("GAJA"→"GAJJA")만 받는다
+      const close = (n: string) => withinOneEdit(n, lw) && (n.length >= 5 || lw.length === n.length + 1);
+      if (nameWords.includes(lw) || !nameWords.some(close) || findCountry(w[0])) continue;
+      add("이름", w[0], w.index, "auto");
+    }
+  }
+
   return [...seen.values()];
+}
+
+/** 두 낱말이 글자 하나(바꿈·빠짐·더함)만 다른가 */
+function withinOneEdit(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : b.slice(i + 1) === a.slice(i);
 }
 
 /** 따로 가릴 만한 이름 낱말: 영문 3글자 이상, 한글 2글자 이상이면서 일반어가 아닌 것. 성 한 글자("김")·OCR로 갈라진 음절은 뺀다 */

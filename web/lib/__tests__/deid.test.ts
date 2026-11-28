@@ -699,3 +699,34 @@ describe("띄어쓰기 없이 읽힌 글의 이름 (OCR)", () => {
     expect(detectMasks(glued).filter((m) => m.type === "이름")).toEqual([]);
   });
 });
+
+describe("라벨 없는 이름·쉼표 이름 등 빈틈", () => {
+  const masked = (t: string) => applyMasks(t, detectMasks(t));
+  it("쉼표로 성을 나눈 영문 이름과, 순서를 바꾼 같은 이름", () => {
+    const out = masked("성명 (Name in Full) HASSAN, Mohammed Ali\nMohammed Ali Hassan stated that");
+    expect(out).not.toMatch(/HASSAN|Hassan|Mohammed/);
+  });
+  it("이름 뒤 괄호 속 한글 음역, 단 (이하 …)는 아니다", () => {
+    expect(masked("신청인: KIM GAJJA (무함마드 알리 하산)")).not.toContain("무함마드");
+    expect(detectMasks("원고 김가자 (이하 원고)").map((m) => m.original)).toEqual(["김가자"]);
+  });
+  it("콜론 없는 라벨 뒤 줄 전체가 성씨 목록에 없는 한글 이름", () => {
+    expect(masked("성 명 아무개 가나다\n신청인 아무개 가나다는 입국하였다")).not.toContain("아무개");
+    expect(detectMasks("성명 국적 생년월일\n성명 불상\n이름 기재 생략").filter((m) => m.type === "이름")).toEqual([]);
+  });
+  it("영어 본문의 호칭·가족 낱말 뒤 이름, 한글 가족 낱말에 붙은 영문 이름", () => {
+    expect(masked("To: Mr. GAJJA KIM, born 15 March 1990")).toBe("To: Mr. [이름1], born [생년월일1]");
+    expect(masked("My brother Omar Hassan was arrested.")).toBe("My brother [이름1] was arrested.");
+    expect(masked("답변:동생Omar Hassan이 체포되었습니다.")).toBe("답변:동생[이름1]이 체포되었습니다.");
+    expect(detectMasks("My brother was arrested. My mother and sister fled to Turkey. A group called Hezbollah attacked.")).toEqual([]);
+  });
+  it("영문 신분증 번호, 덜 닫힌 영어 괄호 뒤 생년월일", () => {
+    expect(masked("Identity Card No. AT-4471902")).toBe("Identity Card No. [주민번호1]");
+    expect(masked("2.생년월일(Date of Brt 1990.03.15")).toBe("2.생년월일(Date of Brt [생년월일1]");
+    expect(detectMasks("The Identity Card No. field was left blank.")).toEqual([]);
+  });
+  it("OCR이 한 글자 잘못 읽은 영문 이름도 가린다, 나라 이름은 두고", () => {
+    expect(masked("Name: KIM GAJJA\nThe applicant Km Gaja stated")).not.toContain("Gaja");
+    expect(masked("Name: Omar Hassan\nHe fled Oman.")).toContain("Oman");
+  });
+});
