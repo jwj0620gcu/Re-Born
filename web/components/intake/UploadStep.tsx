@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import StepShell from "./StepShell";
 import { readFileText } from "@/lib/deid";
 import { createOcr, type FileOcr, type Ocr } from "@/lib/ocr";
@@ -80,6 +80,14 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
   }, []);
   const [drag, setDrag] = useState(false);
   const pickRef = useRef<HTMLInputElement>(null);
+  // 입력창은 글 길이만큼 늘어나다가 20줄(max-h)에서 멈추고, 그 뒤는 스크롤로 본다
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = noteRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [note]);
 
   function patch(id: string, next: Partial<UploadItem>) {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...next } : it)));
@@ -155,6 +163,7 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
         {/* 입력창 — 사건 개요를 직접 적는 길 */}
         <div className="rise-in [--rise-delay:90ms] rounded-[1.75rem] border-[1.5px] border-brand-blue bg-white px-5 pb-3 pt-4 shadow-[0_10px_40px_-18px_rgb(37_99_235/0.35)] transition-shadow focus-within:shadow-[0_0_0_4px_rgb(37_99_235/0.12)]">
           <textarea
+            ref={noteRef}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => {
@@ -167,7 +176,7 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
             rows={2}
             aria-label="사건 개요"
             placeholder="사건을 한두 문장으로 적어주세요 (예: 출신국, 박해 사유, 겪은 일)"
-            className="block w-full resize-none bg-transparent text-[1rem] leading-relaxed text-[#0f1b3d] [word-break:keep-all] placeholder:text-gray-400 focus:outline-none"
+            className="block max-h-[calc(1.625em*20)] w-full resize-none overflow-y-auto bg-transparent text-[1rem] leading-relaxed text-[#0f1b3d] [word-break:keep-all] placeholder:text-gray-400 focus:outline-none"
           />
           <div className="mt-2 flex items-center justify-end gap-3">
             <button
