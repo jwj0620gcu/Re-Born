@@ -80,7 +80,7 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
   }, []);
   const [drag, setDrag] = useState(false);
   const pickRef = useRef<HTMLInputElement>(null);
-  // 입력창은 글 길이만큼 늘어나다가 20줄(max-h)에서 멈추고, 그 뒤는 스크롤로 본다
+  // 입력창은 글 길이만큼 늘어나다가 15줄(max-h)에서 멈추고, 그 뒤는 스크롤로 본다
   const noteRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = noteRef.current;
@@ -176,7 +176,7 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
             rows={2}
             aria-label="사건 개요"
             placeholder="사건을 한두 문장으로 적어주세요 (예: 출신국, 박해 사유, 겪은 일)"
-            className="block max-h-[calc(1.625em*20)] w-full resize-none overflow-y-auto bg-transparent text-[1rem] leading-relaxed text-[#0f1b3d] [word-break:keep-all] placeholder:text-gray-400 focus:outline-none"
+            className="block max-h-[calc(1.625em*15)] w-full resize-none overflow-y-auto bg-transparent text-[1rem] leading-relaxed text-[#0f1b3d] [word-break:keep-all] placeholder:text-gray-400 focus:outline-none"
           />
           <div className="mt-2 flex items-center justify-end gap-3">
             <button
