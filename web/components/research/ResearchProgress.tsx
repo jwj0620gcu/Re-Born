@@ -19,14 +19,41 @@ function unreadNote(running: boolean): string {
   return running ? "읽을 차례를 기다리는 중" : "링크에서 원문을 직접 확인할 수 있어요";
 }
 
-function DocumentRow({ row, running, note, evidence, onReview }: { row: DocRow; running: boolean; note?: string; evidence?: number; onReview?: () => void }) {
-  const source = sourceUrl(row.url);
+function documentMeta(row: DocRow, running: boolean, source: URL | null) {
   const pendingDate = running && (row.level.kind === "found" || row.level.kind === "collected");
-  const meta = [
+  return [
     row.publisher ?? source?.hostname,
     `발행일 ${row.published?.trim() ? courtDate(row.published) : pendingDate ? "확인 중" : "미상"}`,
     ...(row.coverage ? [`다루는 시기 ${row.coverage}`] : []),
   ].filter(Boolean).join(" · ");
+}
+
+/**
+ * 근거가 나온 문서: 칸 전체가 버튼 하나다 — 어디를 눌러도 오른쪽에 이 문서의 근거 카드(요약)가 뜬다.
+ * 원문은 오른쪽 근거 카드의 "원문 열기"로 들어간다(요약 → 상세).
+ */
+function EvidenceDocument({ row, running, evidence, selected, onReview }: { row: DocRow; running: boolean; evidence: number; selected: boolean; onReview: () => void }) {
+  const source = sourceUrl(row.url);
+  const meta = documentMeta(row, running, source);
+  return (
+    <li className="research-msg">
+      <button type="button" onClick={onReview} aria-pressed={selected}
+        className={`w-full cursor-pointer rounded-xl border px-3.5 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary-700 motion-reduce:transition-none ${selected ? "border-secondary-300 bg-secondary-50" : "border-gray-200 bg-white hover:border-secondary-200 hover:bg-gray-50"}`}>
+        <span className="block break-keep text-sm font-semibold text-gray-900 [overflow-wrap:anywhere]">{row.title || source?.hostname || "제목 미상"}</span>
+        {meta && <span className="mt-1 block text-xs text-gray-600 [overflow-wrap:anywhere]">{meta}</span>}
+        <span className="mt-2 flex items-center justify-between text-sm font-bold text-secondary-700">
+          근거 {evidence}개
+          <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m8 5 5 5-5 5" /></svg>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** 근거가 나오지 않은(읽지 않은) 문서: 오른쪽에 보여 줄 근거가 없으므로 제목 링크로 원문을 직접 연다 */
+function DocumentRow({ row, running, note }: { row: DocRow; running: boolean; note?: string }) {
+  const source = sourceUrl(row.url);
+  const meta = documentMeta(row, running, source);
   return (
     <li className="research-msg space-y-1 py-3">
       <div className="min-w-0">
@@ -40,12 +67,6 @@ function DocumentRow({ row, running, note, evidence, onReview }: { row: DocRow; 
         {meta && <p className="mt-1 text-xs text-gray-600 [overflow-wrap:anywhere]">{meta}</p>}
         {note && <p className="mt-1 break-keep text-xs text-gray-500">{note}</p>}
       </div>
-      {evidence !== undefined && evidence > 0 && (
-        <button type="button" onClick={onReview}
-          className="rounded-md py-1 text-sm font-bold text-secondary-700 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-secondary-700">
-          근거 {evidence}개 보기
-        </button>
-      )}
     </li>
   );
 }
@@ -59,11 +80,13 @@ function Folded({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function ResearchProgress({ documents, cards, issues, running, onReviewSource }: {
+export default function ResearchProgress({ documents, cards, issues, running, selected, onReviewSource }: {
   documents: DocRow[];
   cards: readonly Pick<EvidenceCard, "issueId" | "docId" | "url" | "meta">[];
   issues: { id: string; text: string }[];
   running: boolean;
+  /** 지금 오른쪽에 근거를 보여 주고 있는 문서 */
+  selected?: { docId: string; issueId: string } | null;
   onReviewSource: (row: DocRow, issueId: string) => void;
 }) {
   const rowsById = new Map<string, DocRow>();
@@ -116,9 +139,11 @@ export default function ResearchProgress({ documents, cards, issues, running, on
               {withEvidence.length === 0 ? (
                 <p className="mt-2 text-sm text-gray-600">{running ? "근거를 찾으면 여기에 표시됩니다." : matches.length ? "이 쟁점에서 근거가 나온 문서가 없습니다." : "이 쟁점에서 찾은 문서가 없습니다."}</p>
               ) : (
-                <ul className="mt-2 divide-y divide-gray-100">
+                <ul className="mt-2 flex flex-col gap-2">
                   {withEvidence.map(({ row, count }) => (
-                    <DocumentRow key={row.docId ?? row.url} row={row} running={running} evidence={count} onReview={() => onReviewSource(row, issue.id)} />
+                    <EvidenceDocument key={row.docId ?? row.url} row={row} running={running} evidence={count}
+                      selected={!!row.docId && selected?.docId === row.docId && selected.issueId === issue.id}
+                      onReview={() => onReviewSource(row, issue.id)} />
                   ))}
                 </ul>
               )}

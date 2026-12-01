@@ -439,7 +439,7 @@ export default function ResearchStep({ issues: rawIssues, exportIssues: rawExpor
             </div>
             {(state.docs.length > 0 || !running) && (
               <ResearchProgress documents={state.docs} cards={cards} issues={reviewedIssues}
-                running={running} onReviewSource={reviewSource} />
+                running={running} selected={source} onReviewSource={reviewSource} />
             )}
           </aside>
 
