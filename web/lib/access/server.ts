@@ -2,7 +2,7 @@
  * 서버 함수(/api/*) 보호: 기관 구성원이나 운영자의 요청만 받는다.
  * 요청의 로그인 토큰으로 DB의 current_access()를 불러 확인한다 — 토큰 검증과 코드 차단·만료 판단을 모두 DB가 한다.
  */
-import { fail } from "@/lib/apiGuard";
+import { fail } from "@/lib/server/apiGuard";
 import { ACCESS_ENABLED, SUPABASE_ANON_KEY, SUPABASE_URL } from "./config";
 import { parseAccess, type Access } from "./codes";
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { leaksPrompt, looksLikeInjection } from "@/lib/promptGuard";
+import { leaksPrompt, looksLikeInjection } from "@/lib/server/promptGuard";
 import { answerChecks, enforceChecks, shieldHistory } from "@/lib/interview/serverChecks";
 import { EMPTY_FACTS, type InterviewRequest, type NextQuestion } from "@/lib/interview/api";
-import { INJECTION_PLACEHOLDER } from "@/lib/promptGuard";
+import { INJECTION_PLACEHOLDER } from "@/lib/server/promptGuard";
 
 describe("지시문으로 보이는 답 찾기", () => {
   it.each([

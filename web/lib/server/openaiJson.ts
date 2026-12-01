@@ -8,7 +8,7 @@
  * 두 브랜치가 합쳐지면 인터뷰도 이 함수를 쓰게 바꾼다.
  */
 
-import { UNTRUSTED_INPUT_RULE } from "@/lib/promptGuard";
+import { UNTRUSTED_INPUT_RULE } from "@/lib/server/promptGuard";
 
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 /**
@@ -59,7 +59,7 @@ export async function callOpenAIJson(c: OpenAIJsonCall): Promise<OpenAIJsonResul
       body: JSON.stringify({
         model: c.model,
         messages: [
-          // 입력 속 지시를 따르지 않게 하는 규칙을 모든 호출에 붙인다 (lib/promptGuard.ts)
+          // 입력 속 지시를 따르지 않게 하는 규칙을 모든 호출에 붙인다 (lib/server/promptGuard.ts)
           { role: "system", content: `${c.system}\n\n${UNTRUSTED_INPUT_RULE}` },
           { role: "user", content: c.user },
         ],

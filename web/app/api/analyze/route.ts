@@ -5,10 +5,10 @@
  * - 서버는 원문을 받지 않는다: 받은 글에 개인정보 후보가 남아 있으면 400, OpenAI로 보내지 않는다.
  * - 로그를 남기지 않는다(키·사건 내용 보호). 오류는 일반 코드로만 응답한다.
  */
-import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
+import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/server/apiGuard";
 import { requireAccess } from "@/lib/access/server";
 import { hasUnmaskedPii } from "@/lib/deid";
-import { callOpenAIJson } from "@/lib/openaiJson";
+import { callOpenAIJson } from "@/lib/server/openaiJson";
 import {
   ANALYZE_SCHEMA,
   MAX_ANALYZE_BODY_BYTES,
@@ -48,7 +48,7 @@ const SYSTEM_PROMPT = `너는 난민 사건을 맡은 변호사를 돕는 COI(�
 
 모든 값은 한국어로. 이름·사건번호·생년월일·정확한 날짜·주소·연락처는 어디에도 넣지 않는다.`;
 
-// IP당 10분 10회 (메모리 방식 — 한계는 lib/apiGuard.ts 주석 참고)
+// IP당 10분 10회 (메모리 방식 — 한계는 lib/server/apiGuard.ts 주석 참고)
 const rateLimited = createRateLimiter(10 * 60 * 1000, 10);
 
 export async function POST(request: Request): Promise<Response> {

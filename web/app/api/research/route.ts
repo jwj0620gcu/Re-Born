@@ -7,7 +7,7 @@
  * - 화면에서 중지하면(연결이 끊기면) 조사도 멈춘다. Vercel은 vercel.json의 supportsCancellation을 켠 경로에만 끊김을 알려 준다.
  */
 import { waitUntil } from "@vercel/functions";
-import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
+import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/server/apiGuard";
 import { accessOf, requireAccess } from "@/lib/access/server";
 import { archiveDocument, corpusCandidates, corpusConfig, corpusPublication } from "@/lib/research/corpus";
 import { llmConfigFromEnv } from "@/lib/research/openai";
@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 800;
 const BUDGET_MS = 720_000;
 
-// 조사는 비용이 크다: IP당 1시간 6회 (메모리 방식 — 한계는 lib/apiGuard.ts 주석 참고)
+// 조사는 비용이 크다: IP당 1시간 6회 (메모리 방식 — 한계는 lib/server/apiGuard.ts 주석 참고)
 const rateLimited = createRateLimiter(60 * 60 * 1000, 6);
 
 export async function POST(request: Request): Promise<Response> {
