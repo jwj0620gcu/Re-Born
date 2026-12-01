@@ -114,13 +114,13 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
               <span aria-hidden="true">🔎</span>자료가 보여주는 점
               {card.annotationReview?.notes && <span className="font-medium text-gray-600">확인 필요</span>}
             </dt>
-            <dd className="mt-1">{card.relevance || "쟁점 설명 확인이 필요해요."}</dd>
+            <dd className="mt-1 font-bold">{card.relevance || "쟁점 설명 확인이 필요해요."}</dd>
           </div>
           <div className="rounded-xl bg-amber-50/70 px-4 py-3">
             <dt className="flex items-center gap-2 text-xs font-bold text-amber-900">
               <span aria-hidden="true">⚠️</span>인용할 때 유의할 점
             </dt>
-            <dd className="mt-1">{card.limits || "인용할 때의 유의점을 원문에서 확인해 주세요."}</dd>
+            <dd className="mt-1 font-bold">{card.limits || "인용할 때의 유의점을 원문에서 확인해 주세요."}</dd>
           </div>
         </dl>
         <div className="mt-4 flex flex-wrap items-center gap-2">
