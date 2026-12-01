@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyMasks, detectMasks } from "@/lib/deid";
-import { hangulVariants } from "@/lib/deidTranslit";
+import { hangulVariants } from "@/lib/deid/translit";
 
 // 모두 지어낸 이름이다
 const names = (t: string) => detectMasks(t).filter((m) => m.type === "이름").map((m) => m.original);
