@@ -125,3 +125,51 @@ describe("reduce — 바뀐 쟁점만 조사", () => {
     expect(s.carriedIds).toEqual([]);
   });
 });
+
+describe("reduce — 추가 조사 (지금 결과를 깔고 모든 쟁점을 다시 조사)", () => {
+  const idle = { status: "idle" } as ResearchState;
+  const start = () => reduce(idle, { type: "start", base: result });
+
+  it("이전 카드를 남기고 새로 찾은 근거만 더한다", () => {
+    let s = start();
+    s = reduce(s, { type: "event", e: { type: "card", card: card("d", "1", "conscription") } });
+    s = reduce(s, { type: "event", e: { type: "done", cards: 1, docs: 1, elapsedMs: 5, keptIds: ["d:1:p1"] } });
+    expect(s.cards.map((c) => c.id)).toEqual(["a:1:p1", "b:2:p1", "c:2:p1", "d:1:p1"]);
+  });
+
+  it("다른 출처에서 같은 문단(쟁점·원문이 같음)이 다시 나오면 이전 카드만 남긴다", () => {
+    const again = { ...card("e", "1", "Arrest"), id: "e:1:p9" };
+    let s = reduce(start(), { type: "event", e: { type: "card", card: again } });
+    s = reduce(s, { type: "event", e: { type: "done", cards: 1, docs: 1, elapsedMs: 5, keptIds: [again.id] } });
+    expect(s.cards.map((c) => c.id)).toEqual(["a:1:p1", "b:2:p1", "c:2:p1"]);
+  });
+
+  it("쟁점별 지지도는 이전 값과 새 값 중 높은 쪽을 남긴다", () => {
+    let s = start();
+    // 조사 시작 때 서버는 모든 쟁점을 0으로 알린다 — 이전 값을 지우면 안 된다
+    s = reduce(s, { type: "event", e: { type: "support", support: [
+      { issueId: "1", supportPct: 0, publishers: 0, counterCards: 0, cards: 0 },
+      { issueId: "2", supportPct: 0, publishers: 0, counterCards: 0, cards: 0 },
+    ] } });
+    s = reduce(s, { type: "event", e: { type: "support", support: [
+      { issueId: "1", supportPct: 80, publishers: 3, counterCards: 0, cards: 4 },
+      { issueId: "2", supportPct: 30, publishers: 1, counterCards: 0, cards: 1 },
+    ] } });
+    expect(Object.fromEntries(s.support.map((x) => [x.issueId, x.supportPct]))).toEqual({ "1": 80, "2": 70 });
+  });
+
+  it("이전 카드가 나온 문서는 이번에 받지 못해도 받은 상태로 두고 쟁점만 합친다", () => {
+    const failed: DocRow = { ...doc("a", ["2"]), level: { kind: "failed", stage: "collect", reason: "시간 초과" } };
+    const s = reduce(start(), { type: "event", e: { type: "doc", row: failed } });
+    const row = s.docs.find((d) => d.docId === "a")!;
+    expect(row.level.kind).toBe("collected");
+    expect(row.issueIds.sort()).toEqual(["1", "2"]);
+  });
+
+  it("이전 카드가 없는 문서는 이번 조사 상태를 따른다", () => {
+    const found: DocRow = { ...doc("z", ["1"]), level: { kind: "found" } };
+    let s = reduce(start(), { type: "event", e: { type: "doc", row: found } });
+    s = reduce(s, { type: "event", e: { type: "doc", row: doc("z", ["1"]) } });
+    expect(s.docs.find((d) => d.docId === "z")?.level.kind).toBe("collected");
+  });
+});

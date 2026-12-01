@@ -7,6 +7,7 @@ import type { DocRow, EvidenceCard, IssueSupport, ResearchEvent, ResearchInput, 
 import type { ResearchResult } from "@/lib/research/reuse";
 import { authFetch } from "@/lib/access/client";
 import { ANNOTATE_ENDPOINT, annotateRequestFor, type AnnotatePatch } from "@/lib/research/annotateApi";
+import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 
 export type StageStatus = "wait" | "run" | "done";
 
@@ -78,13 +79,26 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
       return { ...s, plans: { ...s.plans, [e.issueId]: { caseTypes: e.caseTypes, queries: e.queries, editions: e.editions } } };
     case "doc": {
       const i = s.docs.findIndex(d => (d.key ?? d.url) === (e.row.key ?? e.row.url));
-      // 같은 문서가 이전 결과(다른 쟁점)에도 있으면 관련 쟁점을 합친다
+      // 같은 문서가 이전 결과(다른 쟁점)에도 있으면 관련 쟁점을 합친다.
+      // 이전 결과의 카드가 나온 문서는 이번에 받지 못했거나 찾기만 했어도 받은 상태로 둔다(그 카드의 원문이다)
       const docs = i === -1 ? [...s.docs, e.row]
-        : s.docs.map((d, k) => (k === i ? { ...d, ...e.row, issueIds: [...new Set([...d.issueIds, ...e.row.issueIds])] } : d));
+        : s.docs.map((d, k) => {
+          if (k !== i) return d;
+          const issueIds = [...new Set([...d.issueIds, ...e.row.issueIds])];
+          return keepsCarriedDoc(s, d, e.row) ? { ...d, issueIds } : { ...d, ...e.row, issueIds };
+        });
       return { ...s, docs };
     }
-    case "card":
-      return s.cards.some((c) => c.id === e.card.id) ? s : { ...s, cards: [...s.cards, e.card] };
+    case "card": {
+      // 이전 결과에서 가져온 카드와 같은 근거(쟁점·원문이 같음)는 다시 넣지 않는다 — 채택 표시가 걸린 이전 카드를 남긴다
+      if (s.cards.some((c) => c.id === e.card.id)) return s;
+      if (s.carriedIds.length > 0) {
+        const carried = new Set(s.carriedIds);
+        const identity = evidenceIdentity(e.card);
+        if (s.cards.some((c) => carried.has(c.id) && evidenceIdentity(c) === identity)) return s;
+      }
+      return { ...s, cards: [...s.cards, e.card] };
+    }
     case "doc_meta":
       return { ...s, cards: s.cards.map(card => card.docId === e.docId && card.sha256 === e.sha256
         ? { ...card, meta: e.meta } : card) };
@@ -92,9 +106,15 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
       return { ...s, cards: s.cards.map(card => card.id === e.id && card.sha256 === e.sha256
         ? { ...card, purpose: undefined, annotationReview: undefined, ...e.annotations } : card) };
     case "support": {
-      // 이번에 조사한 쟁점의 지지도만 바꾸고, 이전 결과에서 가져온 쟁점의 지지도는 둔다
-      const updated = new Set(e.support.map((x) => x.issueId));
-      return { ...s, support: [...s.support.filter((x) => !updated.has(x.issueId)), ...e.support] };
+      // 이번에 조사한 쟁점의 지지도만 바꾸고, 이전 결과에서 가져온 쟁점의 지지도는 둔다.
+      // 같은 쟁점을 다시 조사했으면 더 높은 쪽을 남긴다 — 이전 카드가 그대로 남아 있으므로 지지도가 내려갈 까닭이 없다
+      const previous = new Map(s.support.map((x) => [x.issueId, x]));
+      const next = e.support.map((x) => {
+        const before = previous.get(x.issueId);
+        return before && before.supportPct > x.supportPct ? before : x;
+      });
+      const updated = new Set(next.map((x) => x.issueId));
+      return { ...s, support: [...s.support.filter((x) => !updated.has(x.issueId)), ...next] };
     }
     case "log":
       return { ...s, logs: [...s.logs.slice(-49), e.message] };
@@ -117,6 +137,14 @@ export function reduce(s: ResearchState, a: Action): ResearchState {
  * 조사가 끝나면(완료·중지·오류) 끝내 못 채운 카드도 "확인 필요"로 보인다 — 찾은 근거를 버리지 않는다.
  * 이전 조사에서 가져온 카드는 이번 조사에서 더 채워지지 않으므로 그대로 보인다.
  */
+/** 이전 결과의 카드가 나온 문서(받은 상태)를 이번 조사의 "찾음"·"실패" 줄로 덮지 않는가 */
+function keepsCarriedDoc(s: ResearchState, before: DocRow, row: DocRow): boolean {
+  const received = before.level.kind === "collected" || before.level.kind === "read";
+  if (!received || row.level.kind === "collected" || row.level.kind === "read") return false;
+  const carried = new Set(s.carriedIds);
+  return s.cards.some((c) => carried.has(c.id) && c.docId === before.docId);
+}
+
 export function reviewCards(s: Pick<ResearchState, "status" | "cards" | "carriedIds">): EvidenceCard[] {
   const filling = s.status === "running";
   return s.cards.filter(card => card.assessment.issue_fit !== "background"
@@ -144,7 +172,8 @@ export function useResearch(
 
   /**
    * 조사를 시작한다. partial이 있으면 바뀐 쟁점(request)만 조사하고, 그대로인 쟁점의 결과(base)는 이어 쓴다.
-   * partial 없이 부르면 처음부터 모든 쟁점을 조사한다("다시 조사하기").
+   * partial 없이 부르면 이전 결과 없이 처음부터 모든 쟁점을 조사한다.
+   * "추가 조사하기"는 모든 쟁점을 request로, 지금 결과를 base로 넘겨 새로 찾은 근거만 더한다.
    */
   const start = useCallback(async (partial?: { request: ResearchInput; base: ResearchResult }) => {
     if (!input) return;

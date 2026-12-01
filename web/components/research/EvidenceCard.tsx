@@ -57,12 +57,14 @@ function ScoreRing({ pct, label }: { pct: number; label: string }) {
   );
 }
 
-export default function EvidenceCard({ card, issueText, showIssue = true, adopted, running, onToggle, fill, onFill }: {
+export default function EvidenceCard({ card, issueText, showIssue = true, adopted, fresh = false, running, onToggle, fill, onFill }: {
   card: Card;
   issueText?: string;
   /** 카드 위 "쟁점 N 문장" 줄. 화면 위에 같은 쟁점 문장이 이미 있으면 끈다 */
   showIssue?: boolean;
   adopted: boolean;
+  /** 추가 조사에서 새로 찾은 근거인가 — 제목 위에 "새로 찾음"을 단다 */
+  fresh?: boolean;
   running?: boolean;
   onToggle: () => void;
   /** 조사 뒤에도 번역·설명이 빈 카드를 다시 채우는 중인지, 방금 실패했는지 */
@@ -91,6 +93,9 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
             {issueText}
           </span>
         </p>
+        )}
+        {fresh && (
+          <p className="mb-1.5"><span className="inline-flex rounded-full bg-secondary-50 px-2.5 py-0.5 text-xs font-bold text-secondary-800">새로 찾음</span></p>
         )}
         <h3 className="break-keep text-lg font-bold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{m.title ?? "제목 미확인"}</h3>
         <p className="mt-2 break-keep text-sm leading-relaxed text-gray-700 [overflow-wrap:anywhere]">
