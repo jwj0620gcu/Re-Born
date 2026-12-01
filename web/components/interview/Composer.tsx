@@ -14,8 +14,10 @@ export interface ComposerProps {
 /** 글자 수가 상한의 이 비율을 넘으면 남은 글자 수를 보여 준다 */
 const COUNT_FROM = 0.8;
 
-/** 입력칸이 늘어날 수 있는 최대 높이(px) — 6줄쯤(줄 높이 24px × 6 + 위아래 여백 16px). 넘으면 칸 안에서 스크롤 */
-const MAX_INPUT_PX = 160;
+/** 입력칸이 늘어날 수 있는 최대 높이(px) — 15줄(줄 높이 24px × 15 + 위아래 여백 16px). 사건 개요 입력칸과 같은 줄 수. 넘으면 칸 안에서 스크롤 */
+const MAX_INPUT_PX = 376;
+/** 낮은 화면에서는 입력칸이 대화를 다 덮지 않게 화면 높이의 이 비율에서 멈춘다 */
+const MAX_INPUT_VIEWPORT = 0.4;
 
 /**
  * 답변 입력. 인터뷰에서는 파일을 받지 않는다(자료는 업로드 단계에서 올린다).
@@ -41,9 +43,10 @@ export default function Composer({
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
+    const max = Math.min(MAX_INPUT_PX, Math.round(window.innerHeight * MAX_INPUT_VIEWPORT));
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_PX)}px`;
-    el.style.overflowY = el.scrollHeight > MAX_INPUT_PX ? "auto" : "hidden";
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+    el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
   }, [value]);
 
 
