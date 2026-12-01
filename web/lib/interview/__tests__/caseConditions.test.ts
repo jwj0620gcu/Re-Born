@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { askMissing, buildCaseConditions, type ConditionAnswer } from "@/lib/caseConditions";
-import { checkAnswer } from "@/lib/interviewCheck";
+import { askMissing, buildCaseConditions, type ConditionAnswer } from "@/lib/interview/caseConditions";
+import { checkAnswer } from "@/lib/interview/questionCheck";
 
 // 가짜 데이터만 쓴다
 const unknownCountry: ConditionAnswer = { kind: "country", a: "모름" };

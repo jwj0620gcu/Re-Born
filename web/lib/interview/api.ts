@@ -15,10 +15,10 @@
  * 답 하나에 국가·시기·박해가 함께 들어 있어도 칸마다 다시 묻지 않게 하려는 것. 말하지 않은 값은 null(미상).
  */
 import { maskForAi, type Mask } from "@/lib/deid";
-import { VERDICTS, isVerdict, type Verdict } from "@/lib/answerCheck";
-export { VERDICTS, REJECTED_VERDICTS, isRejected, isVerdict, type Verdict } from "@/lib/answerCheck";
-import { ASK_KEYS, type AskKey, type CaseConditions } from "@/lib/caseConditions";
-import { QUESTION_KINDS, isQuestionKind, isUnknownAnswer, type QuestionKind } from "@/lib/interviewCheck";
+import { VERDICTS, isVerdict, type Verdict } from "@/lib/interview/answerCheck";
+export { VERDICTS, REJECTED_VERDICTS, isRejected, isVerdict, type Verdict } from "@/lib/interview/answerCheck";
+import { ASK_KEYS, type AskKey, type CaseConditions } from "@/lib/interview/caseConditions";
+import { QUESTION_KINDS, isQuestionKind, isUnknownAnswer, type QuestionKind } from "@/lib/interview/questionCheck";
 import { authFetch } from "@/lib/access/client";
 
 export const INTERVIEW_ENDPOINT = "/api/interview";

@@ -10,7 +10,7 @@
 
 import { docxText, HwpLockedError, hwpText, hwpxText } from "@/lib/docText";
 import { imageCanvas, type FileOcr, type Ocr, type OcrPage } from "@/lib/ocr";
-import { findCountries, findCountry } from "@/lib/interviewCheck";
+import { findCountries, findCountry } from "@/lib/interview/questionCheck";
 import { transliteratedNames } from "./translit";
 import { FOREIGN_LETTERS, foreignValues, isForeignNamePart, toAsciiDigits } from "./foreign";
 

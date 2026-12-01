@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { answerWarnings, impossibleYears, isRejected } from "@/lib/answerCheck";
-import { answerChecks, enforceChecks } from "@/lib/interviewChecks";
-import { buildCaseConditions, askMissing, normalizePeriod, type ConditionAnswer } from "@/lib/caseConditions";
+import { answerWarnings, impossibleYears, isRejected } from "@/lib/interview/answerCheck";
+import { answerChecks, enforceChecks } from "@/lib/interview/serverChecks";
+import { buildCaseConditions, askMissing, normalizePeriod, type ConditionAnswer } from "@/lib/interview/caseConditions";
 import {
   EMPTY_FACTS,
   NEXT_QUESTION_SCHEMA,
@@ -11,7 +11,7 @@ import {
   mergeFacts,
   type InterviewRequest,
   type NextQuestion,
-} from "@/lib/interviewApi";
+} from "@/lib/interview/api";
 
 // 가짜 데이터만 쓴다. 기준일은 2026년으로 고정
 const NOW = new Date("2026-06-01T00:00:00Z");
@@ -78,7 +78,7 @@ describe("판정 형식", () => {
   });
 });
 
-describe("서버의 코드 검사 (interviewChecks)", () => {
+describe("서버의 코드 검사 (serverChecks)", () => {
   it("마지막 답의 문제와 연달아 걸린 답 수를 센다", () => {
     const c = answerChecks(
       req([

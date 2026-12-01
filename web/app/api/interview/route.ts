@@ -9,7 +9,7 @@
 import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
 import { requireAccess } from "@/lib/access/server";
 import { hasUnmaskedPii } from "@/lib/deid";
-import { answerChecks, enforceChecks, shieldHistory, type AnswerChecks } from "@/lib/interviewChecks";
+import { answerChecks, enforceChecks, shieldHistory, type AnswerChecks } from "@/lib/interview/serverChecks";
 import { UNTRUSTED_INPUT_RULE, leaksPrompt } from "@/lib/promptGuard";
 import {
   MAX_BODY_BYTES,
@@ -22,7 +22,7 @@ import {
   parseNextQuestion,
   type InterviewRequest,
   type NextQuestion,
-} from "@/lib/interviewApi";
+} from "@/lib/interview/api";
 
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 /** 추천 답변 칩 한 개의 권장 길이(프롬프트용 — 넘으면 parseSuggestions가 뺀다) */

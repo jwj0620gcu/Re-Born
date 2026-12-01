@@ -26,7 +26,7 @@ export function isQuestionKind(v: unknown): v is QuestionKind {
 
 /**
  * AI를 못 쓸 때 내는 고정 쟁점 질문(ISSUE_Q)의 예시 문구.
- * 추천 답변 칩은 고정 목록이 아니라 AI가 대화·자료를 보고 만든다(interviewApi suggestions).
+ * 추천 답변 칩은 고정 목록이 아니라 AI가 대화·자료를 보고 만든다(api.ts의 suggestions).
  */
 export const ISSUE_EXAMPLES = ["국가 보호의 실효성", "내부 이주 가능성", "귀국 시 재박해 위험"];
 

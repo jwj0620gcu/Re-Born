@@ -7,8 +7,8 @@
  * facts가 앞서는 이유: "투발루"라고 답한 뒤 "투발루가 아니라 키리바시"로 정정하면 정정이 이겨야 한다.
  */
 import type { Extracted } from "@/lib/deid";
-import type { InterviewFacts } from "@/lib/interviewApi";
-import { isPossibleYear, isRejected, type Verdict } from "@/lib/answerCheck";
+import type { InterviewFacts } from "@/lib/interview/api";
+import { isPossibleYear, isRejected, type Verdict } from "@/lib/interview/answerCheck";
 import {
   findCountries,
   findCountry,
@@ -19,7 +19,7 @@ import {
   trimAnswer,
   withoutCountry,
   type QuestionKind,
-} from "@/lib/interviewCheck";
+} from "@/lib/interview/questionCheck";
 
 export type ConditionKey = "country" | "region" | "period" | "profile" | "issues";
 
@@ -35,7 +35,7 @@ export interface CaseConditions {
   missing: ConditionKey[];
 }
 
-/** 조건 계산에 필요한 답변 필드만 (InterviewStep의 QA, interviewApi의 HistoryItem 모두 맞는다) */
+/** 조건 계산에 필요한 답변 필드만 (InterviewStep의 QA, api.ts의 HistoryItem 모두 맞는다) */
 export interface ConditionAnswer {
   a: string;
   kind: QuestionKind;
