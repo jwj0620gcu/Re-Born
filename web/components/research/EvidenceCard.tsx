@@ -6,17 +6,6 @@ import { pctTone } from "@/lib/research/score";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import type { EvidenceCard as Card, TextRange } from "@/lib/research/types";
 
-export type Judgment = "equivalent" | "partial" | "irrelevant";
-export const JUDGMENT_LABEL: Record<Judgment, string> = { equivalent: "동등", partial: "부분", irrelevant: "무관" };
-
-export function locationText(c: Card): string {
-  const pages = c.original.flatMap((o) => (o.page ? [o.page, o.pageEnd ?? o.page] : []));
-  const lo = pages.length ? Math.min(...pages) : null;
-  const hi = pages.length ? Math.max(...pages) : null;
-  const where = lo === null ? "HTML 문서(쪽 없음)" : lo === hi ? `p.${lo}` : `pp.${lo}–${hi}`;
-  return `${where} · 문단 ${c.paraIds.map((i) => `#${i}`).join(", ")}`;
-}
-
 function ExternalIcon() {
   return (
     <svg className="size-3.5 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

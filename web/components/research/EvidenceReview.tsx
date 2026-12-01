@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState, type RefObject } from "react";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { orderForReview } from "@/lib/research/score";
 import type { EvidenceCard as Card } from "@/lib/research/types";
-import EvidenceCard, { locationText } from "./EvidenceCard";
+import EvidenceCard from "./EvidenceCard";
+import { locationText } from "@/lib/submission/evidencePackage";
 import IssueTabs from "./IssueTabs";
 
 /** 발행연도·출처를 알 수 없는 근거를 고르는 값 */

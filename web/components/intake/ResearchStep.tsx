@@ -6,7 +6,7 @@ import { PRIMARY_SM_BTN, QUIET_BTN } from "@/components/ui/outlineButton";
 import ResearchOrb from "@/components/research/ResearchOrb";
 import EvidenceReview from "@/components/research/EvidenceReview";
 import ResearchProgress from "@/components/research/ResearchProgress";
-import { DEFAULT_EXHIBIT_NUMBERING, type ExhibitNumbering } from "@/components/research/evidencePackage";
+import { DEFAULT_EXHIBIT_NUMBERING, type ExhibitNumbering } from "@/lib/submission/evidencePackage";
 import SubmissionPackage from "@/components/research/SubmissionPackage";
 import { withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import { reviewCards, useResearch } from "@/components/research/useResearch";
