@@ -67,15 +67,41 @@ describe("카드 게이트 (⑪)", () => {
     const selection = sel({ para_ids: [4, 3], translation: [translated, "번역3"] });
     const build = (highlight: typeof selection.highlight) =>
       buildCards(doc, [3, 4, 5], { meta: doc.meta, selections: [{ ...selection, highlight }] }, ["1"], ctx).cards[0];
-    const card = build({ para_id: 4, original_sentence: 2, translation_sentence: 2 });
+    const card = build({ para_id: 4, original_quote: "Detainees were held without charge.", translation_quote: "피구금자는 기소 없이 구금되었다." });
     const mark = card.highlight!;
     expect(mark.paraId).toBe(4);
     expect(card.original[1].text).toBe(text);
     expect(card.translation[1]).toBe(translated);
     expect(text.slice(mark.original.start, mark.original.end)).toBe("Detainees were held without charge.");
     expect(translated.slice(mark.translation.start, mark.translation.end)).toBe("피구금자는 기소 없이 구금되었다.");
-    expect(build({ para_id: 5, original_sentence: 1, translation_sentence: 1 }).highlight).toBeUndefined();
-    expect(build({ para_id: 4, original_sentence: 2, translation_sentence: 3 }).highlight).toBeUndefined();
+    expect(build({ para_id: 5, original_quote: "The report covers the province.", translation_quote: "보고서는 해당 주를 다루었다." }).highlight).toBeUndefined();
+    expect(build({ para_id: 4, original_quote: "Detainees were held without charge.", translation_quote: "번역에 없는 문장이다." }).highlight).toBeUndefined();
+    expect(build({ para_id: 4, original_quote: "Not in the original.", translation_quote: "피구금자는 기소 없이 구금되었다." }).highlight).toBeUndefined();
+  });
+
+  it("하이라이트는 문장 순서가 아니라 옮겨 준 글로 찾는다 — 문장 나누기가 어긋나는 문단", () => {
+    // MVP QA(이다): 원문은 14.1.6 문장인데 번역은 앞의 인용문이 칠해졌다(원문 5문장·번역 4문장으로 나뉨).
+    // 로컬 재현에서는 문단 번호("31.")·약어("Feb.")에서 원문이 잘못 끊겨 원문 쪽도 한 칸 밀렸다.
+    const text = "31. resolved.'[234] The MoJ report stated that proceedings had been initiated against 19 police officers (UK Feb. 2020, para. 2.4)[235]. 14.1.4 The ACHPR report noted that: 'The Commission notes with satisfaction that the EHRC is mandated to visit all places of detention.'[236] 14.1.5 The MoJ monitored approximately 112,000 detainees[237]. 14.1.6 The OMCT 2025 report noted that victims of torture had limited access to effective remedies.";
+    const doc = { ...DOC, paragraphs: DOC.paragraphs.map(p => p.paraId === 4 ? { ...p, text } : p) };
+    const translated = "31. 해결되었다.'[234] 법무부 보고서는 경찰관 19명에 대해 절차가 개시되었다고 밝혔다(영국 2020년 2월, 문단 2.4)[235]. 14.1.4 ACHPR 보고서는 다음과 같이 밝혔다. “위원회는 에티오피아인권위원회가 모든 구금 장소를 방문할 권한을 부여받은 점을 만족스럽게 여긴다.”[236] 14.1.5 법무부는 약 112,000명의 구금자를 모니터링했다[237]. 14.1.6 세계고문방지기구(OMCT)의 2025년 보고서는 고문 피해자가 효과적인 구제 수단을 제한적으로 이용할 수 있었다고 밝혔다.";
+    const selection = sel({ para_ids: [4, 3], translation: [translated, "번역3"] });
+    const build = (highlight: typeof selection.highlight) =>
+      buildCards(doc, [3, 4, 5], { meta: doc.meta, selections: [{ ...selection, highlight }] }, ["1"], ctx).cards[0];
+    const omct = "14.1.6 세계고문방지기구(OMCT)의 2025년 보고서는 고문 피해자가 효과적인 구제 수단을 제한적으로 이용할 수 있었다고 밝혔다.";
+    const mark = build({ para_id: 4, original_quote: "14.1.6 The OMCT 2025 report noted that victims of torture had limited access to effective remedies.", translation_quote: omct }).highlight!;
+    expect(text.slice(mark.original.start, mark.original.end)).toBe("14.1.6 The OMCT 2025 report noted that victims of torture had limited access to effective remedies.");
+    expect(translated.slice(mark.translation.start, mark.translation.end)).toBe(omct);
+    // 약어 마침표가 든 문장도 통째로 찾는다
+    const abbr = build({ para_id: 4, original_quote: "The MoJ report stated that proceedings had been initiated against 19 police officers (UK Feb. 2020, para. 2.4)[235].", translation_quote: "법무부 보고서는 경찰관 19명에 대해 절차가 개시되었다고 밝혔다(영국 2020년 2월, 문단 2.4)[235]." }).highlight!;
+    expect(text.slice(abbr.original.start, abbr.original.end)).toMatch(/^The MoJ report .*para\. 2\.4\)\[235\]\.$/);
+    // AI가 각주를 빼거나 공백을 다르게 옮겨도 같은 자리를 찾는다
+    const loose = build({ para_id: 4, original_quote: "14.1.5 The MoJ monitored approximately 112,000 detainees.", translation_quote: "14.1.5  법무부는 약 112,000명의 구금자를 모니터링했다." }).highlight!;
+    expect(text.slice(loose.original.start, loose.original.end)).toBe("14.1.5 The MoJ monitored approximately 112,000 detainees[237].");
+    expect(translated.slice(loose.translation.start, loose.translation.end)).toBe("14.1.5 법무부는 약 112,000명의 구금자를 모니터링했다[237].");
+    // 두 군데 이상 나오는 짧은 글은 어느 쪽인지 몰라 칠하지 않는다
+    expect(build({ para_id: 4, original_quote: "The MoJ", translation_quote: omct }).highlight).toBeUndefined();
+    expect(build({ para_id: 4, original_quote: "14.1.6 The OMCT 2025 report noted that victims of torture had limited access to effective remedies.", translation_quote: "보고서는" }).highlight).toBeUndefined();
   });
 
   it("원문과 같은 각주는 보존하고, 검증되지 않은 번역만 제외한다", () => {
