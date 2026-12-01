@@ -26,17 +26,6 @@ const MAX_SHOWN = 60;
 const HEAD_PARAS = 6;
 const CONTEXT_BATCH_LIMIT = HEAD_PARAS + CONTEXT_PER_ISSUE * 3;
 const MAX_PARAS_PER_CARD = 8;
-const ORIGINAL_SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
-
-function sentenceRanges(text: string, segmenter: Intl.Segmenter): TextRange[] {
-  // [123] 각주를 문장 시작으로 오인하지 않도록 경계를 찾을 때만 같은 길이의 공백으로 본다.
-  const forSegmentation = text.replace(/\[\d{1,4}\]/g, marker => " ".repeat(marker.length));
-  return Array.from(segmenter.segment(forSegmentation), ({ segment, index }) => ({
-    start: index + segment.length - segment.trimStart().length,
-    end: index + segment.trimEnd().length,
-  })).filter(({ start, end }) => start < end);
-}
-
 /** 판정·임베딩에 넘기는 쟁점. 쟁점 원문(한국어 사건 문장)은 외부로 보내지 않으려고 영문 명제만 둔다. */
 export interface IssueQuery {
   issueId: string;
@@ -178,10 +167,10 @@ const SELECT_SCHEMA = {
           highlight: {
             type: ["object", "null"],
             additionalProperties: false,
-            required: ["para_id", "original_sentence", "translation_quote"],
+            required: ["para_id", "original_quote", "translation_quote"],
             properties: {
               para_id: { type: "integer" },
-              original_sentence: { type: "integer" },
+              original_quote: { type: "string" },
               translation_quote: { type: "string" },
             },
           },
@@ -222,7 +211,7 @@ const ORIGINAL_SELECTION_SCHEMA = {
 export const TRANSLATION_PROMPT_VERSION = "select-2";
 
 const SELECT_ANNOTATION_INSTRUCTIONS = ` - translation: 고른 문단마다 1:1 국문 번역(평어체 "~하였다", "~이다"). 고유명사는 첫 등장 시 로마자 병기, 예: 켐 소카(Kem Sokha). 문단 수와 번역 수가 같아야 한다. 요약·생략 금지.
- - highlight: 쟁점과 가장 직접적으로 관련된 문장 한 개를 고른다. para_id는 선택한 문단 번호, original_sentence는 그 문단의 [S숫자] 숫자, translation_quote는 같은 문단의 국문 번역에서 그 원문 문장을 옮긴 부분을 한 글자도 바꾸지 않고 그대로 복사한 글이다(문장 순서를 세지 않는다). 번역에 [S숫자] 표지를 옮기지 않는다. 문장이 잘렸거나 명확히 대응하지 않으면 null.
+ - highlight: 쟁점과 가장 직접적으로 관련된 문장 한 개를 고른다. para_id는 선택한 문단 번호, original_quote는 그 문단 원문에서 그 문장을 한 글자도 바꾸지 않고 그대로 복사한 글, translation_quote는 같은 문단의 국문 번역에서 그 문장을 옮긴 부분을 그대로 복사한 글이다. 두 글은 같은 내용이어야 한다. 문장이 잘렸거나 명확히 대응하지 않으면 null.
  - relevance: 이 자료에서 쟁점과 관련해 무엇을 확인할 수 있는지 해요체로 한두 문장. "자료를 제시해요" 대신 자료에 적힌 사실과 출처의 진술을 구분해 구체적으로 쓴다.
  - purpose: 증거설명서에 적을 입증취지. relevance와 같은 내용을 법원 서면 문체로 한 문장, "~한 사실"처럼 명사형으로 끝낸다. 예: "당국이 가정교회 참석자를 체포하여 기소한 사실", 출처의 진술이면 "~라고 보고한 사실". 해요체·합니다체를 쓰지 않고 마침표를 찍지 않는다. 선택한 문단에 적힌 내용만 쓰고 평가·결론을 더하지 않는다.
  - limits: 인용 전에 확인할 점이나 적용 범위의 한계를 해요체로 쓴다. 일치 항목을 반복하지 않는다. 뚜렷한 한계가 없다면 "인용하기 전에 원문 맥락을 확인해 주세요."처럼 쓴다. relevance와 limits에만 해요체를 쓴다.`;
@@ -255,7 +244,7 @@ interface RawSelection {
   issue_id: string;
   para_ids: number[];
   translation: string[];
-  highlight?: { para_id: number; original_sentence: number; translation_quote: string };
+  highlight?: { para_id: number; original_quote: string; translation_quote: string };
   relevance: string;
   purpose?: string;
   limits: string;
@@ -276,10 +265,11 @@ const positiveInt = (v: unknown): v is number => typeof v === "number" && Number
 
 function parseHighlight(v: unknown): RawSelection["highlight"] {
   if (!isRecord(v)) return;
-  const { para_id, original_sentence, translation_quote } = v;
-  const quote = strOrNull(translation_quote);
-  if (positiveInt(para_id) && positiveInt(original_sentence) && quote) {
-    return { para_id, original_sentence, translation_quote: quote };
+  const { para_id } = v;
+  const original = strOrNull(v.original_quote);
+  const translation = strOrNull(v.translation_quote);
+  if (positiveInt(para_id) && original && translation) {
+    return { para_id, original_quote: original, translation_quote: translation };
   }
 }
 
@@ -326,8 +316,7 @@ export async function judgeDocument(
     const p = byId.get(id)!;
     const where = p.page ? ` p.${p.page}${p.pageEnd && p.pageEnd !== p.page ? `-${p.pageEnd}` : ""}` : "";
     const tag = p.heading ? " [소제목]" : p.footnote ? " [각주]" : "";
-    const numbered = hints.deferAnnotations ? p.text : numberOriginalSentences(p.text);
-    return `#${id}${where}${tag}\n${numbered}`;
+    return `#${id}${where}${tag}\n${p.text}`;
   });
   const input = [
     `문서 URL: ${doc.finalUrl}`,
@@ -353,12 +342,6 @@ export async function judgeDocument(
     parse: parseJudgement,
   });
   return value;
-}
-
-function numberOriginalSentences(text: string): string {
-  const ranges = sentenceRanges(text, ORIGINAL_SENTENCES);
-  return text.slice(0, ranges[0]?.start ?? text.length) + ranges
-    .map(({ start }, index) => `[S${index + 1}] ${text.slice(start, ranges[index + 1]?.start)}`).join("");
 }
 
 // ── 게이트·카드 (결정적) ─────────────────────────────────────
@@ -520,11 +503,11 @@ export async function repairAnnotations(
   const { value } = await structured(cfg, {
     name: "evidence_annotation_repair",
     schema: REPAIR_SCHEMA,
-    instructions: "제공된 원문 발췌와 쟁점만 사용하세요. id를 그대로 사용하고 문단마다 한국어 번역을 한 개 작성하세요. 요약·생략 없이 평어체로 번역하고 고유명사는 첫 등장 시 로마자를 병기하세요. relevance와 limits는 해요체로, purpose는 서면의 입증취지를 명사형으로 쓰세요. pending에서 true인 항목만 작성하고 나머지는 빈 값으로 두세요. 번역에서 [S숫자]는 빼고 각주·식별자·자리표시자를 새로 넣지 마세요. 번역을 작성했으면 쟁점에 가장 가까운 문장의 para_id, 원문의 [S숫자] 숫자, 그 문장을 옮긴 번역 부분을 글자 그대로 복사한 글(translation_quote)을 highlight에 지정하세요. 대응이 분명하지 않으면 null로 두세요.",
+    instructions: "제공된 원문 발췌와 쟁점만 사용하세요. id를 그대로 사용하고 문단마다 한국어 번역을 한 개 작성하세요. 요약·생략 없이 평어체로 번역하고 고유명사는 첫 등장 시 로마자를 병기하세요. relevance와 limits는 해요체로, purpose는 서면의 입증취지를 명사형으로 쓰세요. pending에서 true인 항목만 작성하고 나머지는 빈 값으로 두세요. 번역에 각주·식별자·자리표시자를 새로 넣지 마세요. 번역을 작성했으면 쟁점에 가장 가까운 문장의 para_id, 그 원문 문장을 글자 그대로 복사한 글(original_quote), 그 문장을 옮긴 번역 부분을 글자 그대로 복사한 글(translation_quote)을 highlight에 지정하세요. 대응이 분명하지 않으면 null로 두세요.",
     input: JSON.stringify(pending.map(card => ({
       id: card.id, pending: card.annotationReview, issue: issues.find(issue => issue.issueId === card.issueId)?.englishIssue,
       original: card.original.map(para => ({
-        para_id: para.paraId, text: card.annotationReview?.translation ? numberOriginalSentences(para.text) : para.text,
+        para_id: para.paraId, text: para.text,
       })),
     }))),
     effort: "low",
@@ -656,13 +639,13 @@ function resolveHighlight(
   const index = paragraphs.findIndex(p => p.paraId === choice.para_id);
   const paragraph = paragraphs[index];
   if (!paragraph || paragraph.heading || paragraph.footnote) return;
-  const original = sentenceRanges(paragraph.text, ORIGINAL_SENTENCES)[choice.original_sentence - 1];
+  const original = findQuote(paragraph.text, choice.original_quote);
   const translation = findQuote(translations[index] ?? "", choice.translation_quote);
   if (!original || !translation || (paragraph.fragment && original.end === paragraph.text.length)) return;
   return { paraId: paragraph.paraId, original, translation };
 }
 
-/** 번역 하이라이트로 받은 글이 이보다 짧으면 엉뚱한 곳과 겹칠 수 있어 칠하지 않는다 */
+/** 하이라이트로 받은 글이 이보다 짧으면 엉뚱한 곳과 겹칠 수 있어 칠하지 않는다 */
 const MIN_QUOTE_CHARS = 4;
 const FOOTNOTE = /^\[\d{1,4}\]/;
 
@@ -686,12 +669,12 @@ function comparable(text: string): { text: string; at: number[] } {
 }
 
 /**
- * 번역 하이라이트는 AI가 번역에서 그대로 옮겨 준 글을 번역문에서 찾아 정한다.
- * 문장 순서로 받으면 원문·번역을 나누는 방식이 달라(각주·절 번호가 섞인 문단) 다른 문장이 칠해졌다.
+ * 하이라이트는 AI가 원문·번역에서 그대로 옮겨 준 글을 각각 찾아 정한다.
+ * 문장 순서로 받으면 문장 나누기가 원문·번역에서 다르거나(각주·절 번호), 문단 번호("31.")·약어("Feb.")에서 잘못 끊겨 다른 문장이 칠해졌다.
  * 각주 표시와 공백 차이는 봐주고, 못 찾거나 두 군데 이상이면 칠하지 않는다.
  */
-function findQuote(translation: string, quote: string): TextRange | undefined {
-  const haystack = comparable(translation);
+function findQuote(text: string, quote: string): TextRange | undefined {
+  const haystack = comparable(text);
   const needle = comparable(quote).text.trim();
   if (needle.length < MIN_QUOTE_CHARS) return;
   const first = haystack.text.indexOf(needle);
