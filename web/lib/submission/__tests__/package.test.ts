@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, checkExhibitNumbering, defaultPackageName, numberExhibits, packageFilename } from "@/components/research/evidencePackage";
-import { buildSubmissionCitationReview, buildSubmissionDraft } from "@/components/research/submissionDraft";
-import { checkSubmissionMetadata, withSubmissionCorrection } from "../submissionMetadata";
-import type { EvidenceCard } from "../types";
+import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, checkExhibitNumbering, defaultPackageName, numberExhibits, packageFilename } from "@/lib/submission/evidencePackage";
+import { buildSubmissionCitationReview, buildSubmissionDraft } from "@/lib/submission/submissionDraft";
+import { checkSubmissionMetadata, withSubmissionCorrection } from "@/lib/research/submissionMetadata";
+import type { EvidenceCard } from "@/lib/research/types";
 
 const card: EvidenceCard = {
   id: "d:1:3",

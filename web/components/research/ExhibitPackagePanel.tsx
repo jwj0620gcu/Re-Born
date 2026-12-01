@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { downloadBlob } from "@/lib/zip";
+import { downloadBlob } from "@/lib/submission/zip";
 import { PRIMARY_SM_BTN } from "@/components/ui/outlineButton";
 import SubmissionStep from "./SubmissionStep";
-import { buildExhibitZip, numberExhibits, type ExhibitNumbering, type ExhibitProblem, type PackageItem } from "./evidencePackage";
+import { buildExhibitZip, numberExhibits, type ExhibitNumbering, type ExhibitProblem, type PackageItem } from "@/lib/submission/evidencePackage";
 
 export default function ExhibitPackagePanel({ items, originals, running, numbering }: {
   items: readonly PackageItem[];

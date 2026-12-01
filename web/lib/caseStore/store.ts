@@ -7,7 +7,7 @@
  * 접근은 DB의 행 단위 규칙이 같은 기관 구성원으로 제한한다.
  */
 import { getSupabase } from "@/lib/access/client";
-import type { ExhibitNumbering } from "@/components/research/evidencePackage";
+import type { ExhibitNumbering } from "@/lib/submission/evidencePackage";
 import type { SubmissionCorrection } from "@/lib/research/submissionMetadata";
 import type { DocRow, EvidenceCard } from "@/lib/research/types";
 

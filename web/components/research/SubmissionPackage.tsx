@@ -3,11 +3,11 @@
 import { courtDate } from "@/lib/research/courtDate";
 import { useEffect, useId, useRef, useState } from "react";
 import { PRIMARY_SM_BTN } from "@/components/ui/outlineButton";
-import { downloadBlob } from "@/lib/zip";
+import { downloadBlob } from "@/lib/submission/zip";
 import {
   buildSubmissionZip, checkExhibitNumbering, defaultPackageName, numberExhibits, packageFilename,
   type ExhibitNumbering, type ExhibitProblem, type PackageItem, type PdfCopy,
-} from "./evidencePackage";
+} from "@/lib/submission/evidencePackage";
 import { authFetch } from "@/lib/access/client";
 
 type Done = { filename: string; exhibits: number; notes: string[] };

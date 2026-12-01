@@ -1,7 +1,7 @@
 "use client";
 
-import { PLEADING_FIELDS, type PleadingDraft, type SubmissionCitationReview } from "./submissionDraft";
-import type { Exhibit, ExhibitNumbering } from "./evidencePackage";
+import { PLEADING_FIELDS, type PleadingDraft, type SubmissionCitationReview } from "@/lib/submission/submissionDraft";
+import type { Exhibit, ExhibitNumbering } from "@/lib/submission/evidencePackage";
 import SubmissionStep from "./SubmissionStep";
 
 const inputClass = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm font-normal text-gray-900 focus-visible:outline-2 focus-visible:outline-brand-blue";

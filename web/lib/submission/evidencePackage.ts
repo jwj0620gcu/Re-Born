@@ -1,8 +1,18 @@
 import { courtDate } from "@/lib/research/courtDate";
-import { createWordDocument, type WordBlock, type WordParagraph } from "@/lib/wordDocument";
-import { createZip, type ZipEntry } from "@/lib/zip";
+import { createWordDocument, type WordBlock, type WordParagraph } from "./wordDocument";
+import { createZip, type ZipEntry } from "./zip";
 import type { EvidenceCard } from "@/lib/research/types";
-import { JUDGMENT_LABEL, locationText, type Judgment } from "./EvidenceCard";
+
+export type Judgment = "equivalent" | "partial" | "irrelevant";
+export const JUDGMENT_LABEL: Record<Judgment, string> = { equivalent: "동등", partial: "부분", irrelevant: "무관" };
+
+export function locationText(c: EvidenceCard): string {
+  const pages = c.original.flatMap((o) => (o.page ? [o.page, o.pageEnd ?? o.page] : []));
+  const lo = pages.length ? Math.min(...pages) : null;
+  const hi = pages.length ? Math.max(...pages) : null;
+  const where = lo === null ? "HTML 문서(쪽 없음)" : lo === hi ? `p.${lo}` : `pp.${lo}–${hi}`;
+  return `${where} · 문단 ${c.paraIds.map((i) => `#${i}`).join(", ")}`;
+}
 
 /** 파일 이름에 쓸 수 없는 문자를 바꾼다 */
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 60);
