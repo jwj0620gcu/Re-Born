@@ -97,9 +97,11 @@ export default function ResearchProgress({ documents, cards, issues, running, on
           // 쟁점마다 접어 두고(토글), 제목 줄에 문서·근거 수만 보여 준다 — 펼치면 문서 목록
           return (
             <details key={issue.id} className="group">
-              <summary className="flex cursor-pointer list-none items-start gap-2.5 px-4 py-3 hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-secondary-700 sm:px-6 [&::-webkit-details-marker]:hidden">
+              {/* 쟁점 줄은 모든 쟁점이 같은 파란 띠(배경 #EEF3FF·왼쪽 선 #2F5BD3) — 아래 문서 줄과 한눈에 갈린다.
+                  펼쳐서 문서를 내리는 동안 목록 맨 위에 붙어 있고(sticky), 다음 쟁점 줄이 올라오면 그 쟁점으로 바뀐다 */}
+              <summary className="sticky top-0 z-10 flex cursor-pointer list-none items-start gap-2.5 border-b border-[#2F5BD3]/15 bg-[#EEF3FF] px-4 py-3 shadow-[inset_4px_0_0_#2F5BD3] hover:bg-[#E3EBFF] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-secondary-700 sm:px-6 [&::-webkit-details-marker]:hidden">
                 {/* "쟁점 N"과 쟁점 문장은 같은 글씨 크기(14px). 긴 문장은 줄을 바꾼다 */}
-                <span className="shrink-0 whitespace-nowrap rounded-md bg-secondary-50 px-2 py-0.5 text-sm font-bold leading-5 text-secondary-800">쟁점 {issue.id}</span>
+                <span className="shrink-0 whitespace-nowrap rounded-md bg-white px-2 py-0.5 text-sm font-bold leading-5 text-[#2F5BD3]">쟁점 {issue.id}</span>
                 <div className="min-w-0 flex-1">
                   <h3 className="break-keep text-sm font-bold leading-5 text-black [overflow-wrap:anywhere] pt-0.5">{issue.text}</h3>
                   <span className="mt-0.5 block text-xs text-gray-500">
