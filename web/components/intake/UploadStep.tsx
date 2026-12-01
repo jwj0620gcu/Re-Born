@@ -2,8 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import StepShell from "./StepShell";
-import { readFileText } from "@/lib/deid";
-import { createOcr, type FileOcr, type Ocr } from "@/lib/ocr";
+import { materialOf, readUploads, UPLOAD_ACCEPT, type Material, type UploadItem } from "./uploadItems";
 import ArrowButton from "@/components/ui/ArrowButton";
 import { HEADLINE_ACCENT_ID, HEADLINE_LEAD_ID, pickHeadline, type Headline } from "@/lib/headline";
 
@@ -17,30 +16,8 @@ interface UploadStepProps {
   /** 입력창에 적은 사건 개요 — 파일 목록처럼 IntakeFlow가 보관한다 */
   note: string;
   setNote: (note: string) => void;
-  /**
-   * text = 글자를 읽은 문서(OCR로 읽은 스캔본·사진 포함)를 올린 순서 그대로 잇고, 입력창에 적은 글을 맨 뒤에 붙인 것. files = 그 문서들. scanFiles = 스캔본·사진 전부(쪽 이미지에서 끌어서 가린다).
-   * ocrPages = OCR로 읽은 스캔본의 쪽 글자·낱말 상자 — 미리보기가 다시 읽지 않고 그대로 쓴다
-   */
-  onText: (text: string, fileName: string, files: File[], scanFiles: File[], ocrPages: Map<File, FileOcr>) => void;
-}
-
-const MAX_BYTES = 25 * 1024 * 1024; // 25MB
-
-export interface UploadItem {
-  id: string;
-  name: string;
-  size: number;
-  status: "reading" | "ready" | "error";
-  pct: number;
-  text: string;
-  file?: File;
-  /** 스캔 PDF·사진 — pages가 없으면(OCR로도 못 읽음) 준비됨으로 두되 분석하지 않는다 */
-  scan?: boolean;
-  /** OCR로 읽은 쪽들 (스캔본은 모든 쪽, 글자 PDF에 섞인 이미지 쪽은 그 쪽만) */
-  pages?: FileOcr;
-  /** OCR 진행 — n/m쪽째 읽는 중 */
-  ocrAt?: [number, number];
-  reason?: string;
+  /** 다 읽은 파일과 적은 글 (materialOf) */
+  onText: (material: Material) => void;
 }
 
 function fmtSize(bytes: number): string {
@@ -89,35 +66,8 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
     el.style.height = `${el.scrollHeight}px`;
   }, [note]);
 
-  function patch(id: string, next: Partial<UploadItem>) {
-    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...next } : it)));
-  }
-
-  async function addFiles(files: File[]) {
-    // OCR worker는 이 묶음에 하나 — 스캔본·사진이 나올 때 처음 만들고, 다 읽으면 끝낸다
-    const ocr = createOcr();
-    try {
-      await readAll(files, ocr);
-    } finally {
-      await ocr.end();
-    }
-  }
-
-  async function readAll(files: File[], ocr: Ocr) {
-    for (const file of files) {
-      const id = `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      if (file.size > MAX_BYTES) {
-        setItems((prev) => [
-          ...prev,
-          { id, name: file.name, size: file.size, status: "error", pct: 0, text: "", reason: "파일이 25MB를 넘어요. 용량을 줄이거나 나눠서 다시 올려 주세요." },
-        ]);
-        continue;
-      }
-      setItems((prev) => [...prev, { id, name: file.name, size: file.size, status: "reading", pct: 0, text: "", file }]);
-      const res = await readFileText(file, (pct) => patch(id, { pct }), { ocr, onPage: (n, m) => patch(id, { ocrAt: [n, m] }) });
-      if (res.supported) patch(id, { status: "ready", pct: 100, text: res.text, scan: res.scan, pages: res.pages, ocrAt: undefined });
-      else patch(id, { status: "error", reason: res.reason ?? "이 파일을 읽지 못했어요. 글자를 선택할 수 있는 PDF·HWP·HWPX·DOCX인지 확인하고 다시 올려 주세요." });
-    }
+  function addFiles(files: File[]) {
+    readUploads(files, setItems);
   }
 
   const ready = items.filter((i) => i.status === "ready");
@@ -127,13 +77,7 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
 
   function proceed() {
     if (!canProceed) return;
-    const texts = ready.filter((i) => !i.scan || i.pages);
-    // 적은 글은 맨 뒤에 — 비식별 미리보기가 "문서에서 n번째 등장"으로 자리를 세므로, 앞에 붙이면 파일 쪽 순번이 밀린다
-    const text = [...texts.map((i) => i.text), typed].filter(Boolean).join("\n\n");
-    const name = ready.length === 0 ? "직접 입력" : ready.length === 1 ? ready[0].name : `${ready.length}개 문서`;
-    const filesOf = (list: UploadItem[]) => list.map((i) => i.file).filter((f): f is File => !!f);
-    const ocrPages = new Map(ready.flatMap((i) => (i.file && i.pages ? [[i.file, i.pages] as const] : [])));
-    onText(text, name, filesOf(texts), filesOf(ready.filter((i) => i.scan)), ocrPages);
+    onText(materialOf(items, note));
   }
 
   return (
@@ -323,7 +267,7 @@ export default function UploadStep({ items, setItems, note, setNote, onText }: U
           type="file"
           hidden
           multiple
-          accept=".pdf,application/pdf,.hwp,.hwpx,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.jpg,.jpeg,.png,image/jpeg,image/png"
+          accept={UPLOAD_ACCEPT}
           onChange={(e) => {
             addFiles(Array.from(e.target.files ?? []));
             e.target.value = "";

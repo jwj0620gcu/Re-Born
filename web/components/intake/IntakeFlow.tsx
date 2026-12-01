@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyMasks, carryOverMasks, detectMasks, extract, sameFiles, type Extracted, type Mask } from "@/lib/deid";
 import StepShell, { PrimaryButton, StepNavContext, type StepKey } from "./StepShell";
-import UploadStep, { type UploadItem } from "./UploadStep";
+import UploadStep from "./UploadStep";
+import { materialOf, readUploads, type Material, type UploadItem } from "./uploadItems";
 import DeidStep from "./DeidStep";
 import type { ScanBoxes } from "./PdfMaskPreview";
 import type { FileOcr } from "@/lib/ocr";
 import AnalyzeStep from "./AnalyzeStep";
-import InterviewStep, { type InterviewState, type QA } from "./InterviewStep";
+import InterviewStep, { MATERIAL_CHANGED_DONE_TEXT, MATERIAL_CHANGED_TEXT, type InterviewState, type QA } from "./InterviewStep";
 import ConfirmStep from "./ConfirmStep";
 import ResearchStep from "./ResearchStep";
 import SavedCases from "./SavedCases";
@@ -27,7 +28,8 @@ const AFTER_ANALYSIS: StepKey[] = ["analyze", "interview", "confirm"];
  *
  * 단계 이동: 상단 진행 표시에서 "가 본 단계"(reached)로만 이동할 수 있다. 앞 단계로 돌아갔다가
  * 다시 가 본 단계로 돌아올 수 있고, 그동안 인터뷰 대화는 유지된다.
- * 자료를 새로 올리거나 가릴 내용을 바꾸면 그 뒤 단계는 다시 잠기고, 새로 분석할 때 대화가 초기화된다.
+ * 자료를 새로 올리거나 가릴 내용을 바꾸면 그 뒤 단계는 다시 잠기고 새로 분석한다. 이미 나눈 인터뷰 대화는 남기고,
+ * AI는 바뀐 자료까지 읽고 이어서 묻는다. 인터뷰 화면에서도 파일을 더 올릴 수 있다(읽은 뒤 비식별 → 분석 → 인터뷰로 돌아온다).
  *
  * 주소: 저장된 조사 결과만 주소(`/cases/<사건ID>`)를 가진다 — 새로고침·링크 공유로 다시 열 수 있다.
  * 업로드~쟁점 확정 단계는 원문을 서버에 두지 않으므로 주소로 되살릴 수 없다. 대신 새로고침·닫기 전에 묻는다.
@@ -47,6 +49,8 @@ export default function IntakeFlow({ initialCaseId }: { initialCaseId?: string }
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
   /** 업로드 화면 입력창에 적은 사건 개요 — 파일 목록처럼 단계를 오가도 남는다 */
   const [uploadNote, setUploadNote] = useState("");
+  /** 인터뷰 화면에서 올린 파일의 목록 id — 다 읽으면 비식별 화면으로 넘어간다 */
+  const [attachIds, setAttachIds] = useState<string[]>([]);
   /** 저장해 둔 조사 결과를 다시 연 경우 — 업로드·인터뷰 단계 없이 바로 검토 화면을 보여 준다 */
   const [resumed, setResumed] = useState<StoredRun | null>(null);
   /** 주소로 연 사건을 불러오는 중(또는 열지 못함) */
@@ -82,13 +86,68 @@ export default function IntakeFlow({ initialCaseId }: { initialCaseId?: string }
     setStep(k);
   }
 
-  function clearDownstream() {
+  /**
+   * 업로드 화면(또는 인터뷰 중에 올린 파일)에서 다 읽은 자료를 받는다.
+   * 자료가 바뀌면 비식별 설정은 이어받고 분석은 새로 한다. 인터뷰 대화는 지우지 않는다.
+   */
+  function applyMaterial({ text, name, files, scans, ocrPages: ocr }: Material) {
+    setFileName(name);
+    // 파일 없이 글만 적은 경우: 비식별·분석 화면을 건너뛰고 바로 인터뷰로 간다
+    const typedOnly = files.length === 0 && scans.length === 0;
+    if (text === rawText && sameFiles([...pdfFiles, ...scanFiles], [...files, ...scans])) {
+      // 파일도 적은 글도 바꾸지 않고 돌아온 것뿐 → 비식별 설정과 이후 단계를 그대로 둔다
+      advance(typedOnly ? "interview" : "deid");
+      return;
+    }
+    // 자료가 바뀜(파일 추가·삭제, 적은 글 수정) → 비식별 설정은 이어받고, 분석은 새로 한다
+    setPdfFiles(files);
+    setScanFiles(scans);
+    setOcrPages(ocr);
+    // 남아 있는 스캔본에 그린 상자만 이어받는다 — 마스킹이 연결된 상자는 그 위치 마스킹을 버리므로(carryOverMasks) 같이 버린다
+    setScanBoxes(
+      (prev) =>
+        new Map(
+          [...prev]
+            .filter(([f]) => scans.includes(f) || ocr.has(f))
+            .map(([f, pages]) => [f, Object.fromEntries(Object.entries(pages).map(([p, bs]) => [p, bs.filter((b) => !b.maskIds?.length)]))]),
+        ),
+    );
+    setRawText(text);
     setExtracted(null);
     setAnalyzedText(null);
-    setQa([]);
-    setFacts(EMPTY_FACTS);
-    setInterview(null);
+    if (typedOnly) {
+      // 직접 적은 글은 마스킹하지 않고 그대로 쓴다 — 인터뷰 요청도 원문 그대로 보낸다(raw).
+      // 분석 화면을 거치지 않으므로 규칙 추출(extract)로 국가·쟁점 후보만 잡아 둔다.
+      setMasks([]);
+      setMaskedText(text);
+      setAnalyzedText(text);
+      setExtracted(extract(text));
+      setAnalysisSource("rules");
+      setReached(["upload", "interview"]);
+      setStep("interview");
+      return;
+    }
+    setMasks(carryOverMasks(detectMasks(text), masks, text));
+    setReached(["upload", "deid"]);
+    setStep("deid");
   }
+
+  /** 인터뷰 중에 고른 파일 — 업로드 목록에 넣어 읽기 시작한다 (전에 읽지 못한 파일 안내는 지운다) */
+  function attachFiles(files: File[]) {
+    setAttachIds(readUploads(files, setUploadItems));
+  }
+
+  // 인터뷰 중에 올린 파일을 다 읽었으면, 업로드 목록 전체(+적은 글)를 새 자료로 비식별 화면에 넘긴다.
+  // 하나도 읽지 못했으면 인터뷰 화면에 이유를 남겨 둔다
+  useEffect(() => {
+    const attached = uploadItems.filter((it) => attachIds.includes(it.id));
+    if (attached.length === 0 || attached.some((it) => it.status === "reading")) return;
+    if (!attached.some((it) => it.status === "ready")) return;
+    setAttachIds(attached.filter((it) => it.status === "error").map((it) => it.id));
+    applyMaterial(materialOf(uploadItems, uploadNote));
+    // 읽기 상태가 바뀔 때만 — applyMaterial은 그때의 자료로 부른다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uploadItems, attachIds]);
 
 
   const nav = useMemo(() => ({ reached: navReached, go: (k: StepKey) => setStep(k) }), [navReached]);
@@ -170,46 +229,7 @@ export default function IntakeFlow({ initialCaseId }: { initialCaseId?: string }
             setItems={setUploadItems}
             note={uploadNote}
             setNote={setUploadNote}
-            onText={(text, name, files, scans, ocr) => {
-              setFileName(name);
-              // 파일 없이 글만 적은 경우: 비식별·분석 화면을 건너뛰고 바로 인터뷰로 간다
-              const typedOnly = files.length === 0 && scans.length === 0;
-              if (text === rawText && sameFiles([...pdfFiles, ...scanFiles], [...files, ...scans])) {
-                // 파일도 적은 글도 바꾸지 않고 돌아온 것뿐 → 비식별 설정과 이후 단계를 그대로 둔다
-                advance(typedOnly ? "interview" : "deid");
-                return;
-              }
-              // 자료가 바뀜(파일 추가·삭제, 적은 글 수정) → 비식별 설정은 이어받고, 분석 이후는 새로 시작
-              setPdfFiles(files);
-              setScanFiles(scans);
-              setOcrPages(ocr);
-              // 남아 있는 스캔본에 그린 상자만 이어받는다 — 마스킹이 연결된 상자는 그 위치 마스킹을 버리므로(carryOverMasks) 같이 버린다
-              setScanBoxes(
-                (prev) =>
-                  new Map(
-                    [...prev]
-                      .filter(([f]) => scans.includes(f) || ocr.has(f))
-                      .map(([f, pages]) => [f, Object.fromEntries(Object.entries(pages).map(([p, bs]) => [p, bs.filter((b) => !b.maskIds?.length)]))]),
-                  ),
-              );
-              setRawText(text);
-              clearDownstream();
-              if (typedOnly) {
-                // 직접 적은 글은 마스킹하지 않고 그대로 쓴다 — 인터뷰 요청도 원문 그대로 보낸다(raw).
-                // 분석 화면을 거치지 않으므로 규칙 추출(extract)로 국가·쟁점 후보만 잡아 둔다.
-                setMasks([]);
-                setMaskedText(text);
-                setAnalyzedText(text);
-                setExtracted(extract(text));
-                setAnalysisSource("rules");
-                setReached(["upload", "interview"]);
-                setStep("interview");
-                return;
-              }
-              setMasks(carryOverMasks(detectMasks(text), masks, text));
-              setReached(["upload", "deid"]);
-              setStep("deid");
-            }}
+            onText={applyMaterial}
           />
         );
 
@@ -246,13 +266,16 @@ export default function IntakeFlow({ initialCaseId }: { initialCaseId?: string }
             previous={maskedText === analyzedText && extracted ? { extracted, source: analysisSource } : null}
             onDone={({ extracted: ex, source }) => {
               if (maskedText !== analyzedText) {
-                // 가린 내용이 달라졌으면 새로 분석한 결과로 인터뷰를 처음부터
+                // 가린 내용이 달라졌으면 새로 분석한 결과로 인터뷰를 잇는다. 나눈 대화는 남기고,
+                // 자료가 바뀌었다고 먼저 말한다 — AI는 다음 질문부터 바뀐 자료(docText)를 읽는다
                 setExtracted(ex);
                 setAnalysisSource(source);
                 setAnalyzedText(maskedText);
-                setQa([]);
-                setFacts(EMPTY_FACTS);
-                setInterview(null);
+                setInterview((prev) => {
+                  if (!prev || prev.messages.length === 0) return prev;
+                  const text = prev.done ? MATERIAL_CHANGED_DONE_TEXT : MATERIAL_CHANGED_TEXT;
+                  return prev.messages.at(-1)?.text === text ? prev : { ...prev, messages: [...prev.messages, { role: "ai", text }] };
+                });
                 setReached(["upload", "deid", "analyze", "interview"]);
                 setStep("interview");
               } else {
@@ -279,6 +302,8 @@ export default function IntakeFlow({ initialCaseId }: { initialCaseId?: string }
               advance("confirm");
             }}
             onBack={() => setStep(!typedOnly && (extracted || scanFiles.length) ? "deid" : "upload")}
+            onAttach={attachFiles}
+            attachments={uploadItems.filter((it) => attachIds.includes(it.id))}
           />
         );
 

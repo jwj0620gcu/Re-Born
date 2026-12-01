@@ -6,6 +6,7 @@ import ArrowButton from "@/components/ui/ArrowButton";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { STEP_BTN } from "@/components/ui/outlineButton";
 import Composer from "@/components/interview/Composer";
+import type { UploadItem } from "./uploadItems";
 import PersonaOrb from "@/components/interview/PersonaOrb";
 import ThinkingDots from "@/components/interview/ThinkingDots";
 import TypingText from "@/components/interview/TypingText";
@@ -89,6 +90,10 @@ interface InterviewStepProps {
   onSave: (state: InterviewState) => void;
   onFinish: (qa: QA[], facts: InterviewFacts) => void;
   onBack?: () => void;
+  /** 인터뷰 중에 고른 파일 — 다 읽으면 비식별 확인을 거쳐 이 대화로 돌아온다 */
+  onAttach?: (files: File[]) => void;
+  /** 인터뷰 중에 올려 읽고 있는(또는 읽지 못한) 파일 */
+  attachments?: UploadItem[];
 }
 
 const EXTRA_Q = "추가로 알려 주신 내용";
@@ -113,6 +118,9 @@ const GREETING_MS = 2600;
 const LIST_TOP_FADE = "linear-gradient(to bottom, transparent, #000 24px)";
 const MEANINGLESS_TEXT = "답변을 이해하지 못했어요. 문장으로 다시 적어 주세요.";
 const WELCOME_BACK_TEXT = "다시 오셨네요. 더 알려 주실 내용이 있으면 이어서 적어 주세요. 다 됐으면 ‘다음 단계’를 눌러 주세요.";
+/** 자료가 바뀌어 다시 분석한 뒤 돌아왔을 때 AI가 먼저 하는 말 — 질문 중이면 이어서 묻고, 다 마쳤으면 덧붙일 말을 기다린다 */
+export const MATERIAL_CHANGED_TEXT = "자료가 바뀌어 다시 읽었어요. 바뀐 자료까지 보고 이어서 여쭤볼게요.";
+export const MATERIAL_CHANGED_DONE_TEXT = "자료가 바뀌어 다시 읽었어요. 더 알려 주실 내용이 있으면 이어서 적어 주세요. 다 됐으면 ‘다음 단계’를 눌러 주세요.";
 const EXTRA_OFF_TOPIC_TEXT = "이 대화는 사건 조사를 위한 것이라 그 이야기는 반영하지 않았어요. 사건에 대해 더 알려 주실 내용이 있으면 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
 const EXTRA_IMPLAUSIBLE_TEXT = "방금 내용은 앞뒤가 맞지 않아 반영하지 않았어요. 다시 한 번 적어 주시거나, 없으면 ‘다음 단계’를 눌러 주세요.";
 const EXTRA_DONE_TEXT = "덧붙여 주신 내용도 반영했어요. 더 있으면 이어서 적어 주시고, 없으면 ‘다음 단계’를 눌러 주세요.";
@@ -183,7 +191,7 @@ function buildQuestions(ex: Extracted | null): Question[] {
 }
 
 /** ⑤ 파일 기반 인터뷰. AI 페르소나가 먼저 말을 걸고, 한 번에 하나씩 문서 맥락을 덧붙여 묻는다. */
-export default function InterviewStep({ extracted, masks, docText, raw = false, saved, onSave, onFinish, onBack }: InterviewStepProps) {
+export default function InterviewStep({ extracted, masks, docText, raw = false, saved, onSave, onFinish, onBack, onAttach, attachments = [] }: InterviewStepProps) {
   // 규칙 기반 질문: AI를 못 쓸 때의 예비 질문
   const ruleQuestions = useMemo(() => buildQuestions(extracted), [extracted]);
   // 첫 질문도 AI가 만든다 — 처음엔 비어 있고, 화면이 뜨면 produceNext가 채운다
@@ -199,7 +207,8 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
     if (!saved) return [];
     // 확정 화면에서 돌아왔다면 이어서 말을 건다.
     // 이 말풍선도 대화와 함께 저장되므로, 마지막이 이미 그 말이면 또 붙이지 않는다(돌아올 때마다 한 줄씩 늘지 않게)
-    if (saved.done && saved.messages.at(-1)?.text !== WELCOME_BACK_TEXT)
+    const last = saved.messages.at(-1)?.text;
+    if (saved.done && last !== WELCOME_BACK_TEXT && last !== MATERIAL_CHANGED_DONE_TEXT)
       return [...saved.messages, { role: "ai", text: WELCOME_BACK_TEXT }];
     return saved.messages;
   });
@@ -491,6 +500,28 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
               ))}
             </div>
           )}
+          {attachments.length > 0 && (
+            // 인터뷰 중에 올린 파일 — 다 읽으면 가릴 내용을 확인하는 화면으로 넘어간다
+            <ul role="status" className="mb-3 flex flex-col gap-1.5 text-[0.82rem] [word-break:keep-all]">
+              {attachments.map((it) => (
+                <li key={it.id} className="flex items-start gap-2 rounded-[12px] border border-gray-200 bg-white px-3 py-2 text-[#0f1b3d]">
+                  <span className="min-w-0 flex-1">
+                    <span className="font-semibold">{it.name}</span>
+                    <span className={it.status === "error" ? " text-red-600" : " text-gray-500"}>
+                      {" · "}
+                      {it.status === "error"
+                        ? it.reason
+                        : it.status === "ready"
+                          ? "다 읽었어요"
+                          : it.ocrAt
+                            ? `글자 읽는 중 ${it.ocrAt[0]}/${it.ocrAt[1]}쪽`
+                            : `읽는 중 ${it.pct}%`}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           <Composer
             value={value}
             onChange={setValue}
@@ -500,6 +531,8 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
             onSend={send}
             // 답 하나는 MAX_TEXT자까지 AI에 간다 — 넘으면 보내지 않고 나눠 보내라고 안내한다
             maxLength={MAX_TEXT}
+            onAttach={onAttach}
+            attachBusy={attachments.some((it) => it.status === "reading")}
           />
         </>
       }
