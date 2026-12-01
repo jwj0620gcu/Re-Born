@@ -5,13 +5,13 @@
  */
 import { answerWarnings, impossibleYears, isRejected } from "@/lib/interview/answerCheck";
 import type { InterviewRequest, NextQuestion } from "@/lib/interview/api";
-import { INJECTION_PLACEHOLDER, looksLikeInjection } from "@/lib/promptGuard";
+import { INJECTION_PLACEHOLDER, looksLikeInjection } from "@/lib/server/promptGuard";
 
 /** 코드가 마지막 답을 따진 결과 — AI에 함께 넘긴다 */
 export interface AnswerChecks {
   lastAnswer: string[];
   rejectedInARow: number;
-  /** 마지막 답이 사건 진술이 아니라 AI에게 내리는 지시문으로 보인다 (lib/promptGuard.ts) */
+  /** 마지막 답이 사건 진술이 아니라 AI에게 내리는 지시문으로 보인다 (lib/server/promptGuard.ts) */
   injection?: boolean;
 }
 
