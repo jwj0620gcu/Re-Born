@@ -36,9 +36,17 @@ export default function SubmissionPackage({ items, originals, running, numbering
   const [progress, setProgress] = useState<{ label: string; ratio: number } | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [failure, setFailure] = useState<Failure>();
-  const fallbackName = defaultPackageName(country, openedAt);
-  const [name, setName] = useState(fallbackName);
+  /**
+   * 사건 구분값(사건번호·사무실 관리번호 등) — 여러 사건의 서류를 내려받아도 구분되게 파일 이름과 증거설명서 "사 건" 칸에 넣는다.
+   * 사람을 특정할 수 있는 값이라 이 창의 메모리에만 두고, 서버로 보내거나 저장하지 않는다.
+   */
+  const [caseLabel, setCaseLabel] = useState("");
+  const fallbackName = defaultPackageName(country, openedAt, caseLabel);
+  /** 파일 이름을 직접 고쳤으면 그 이름, 아니면 기본 이름(사건 구분값을 따라 바뀐다) */
+  const [customName, setCustomName] = useState<string | null>(null);
+  const name = customName ?? fallbackName;
   const nameId = useId();
+  const caseLabelId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const busy = progress !== null;
   // 시작 번호를 비워 두면 1번부터
@@ -89,7 +97,7 @@ export default function SubmissionPackage({ items, originals, running, numbering
         copies[exhibit.digest] = await pdfCopy(exhibit);
       }
       setProgress({ label: "서류를 ZIP 하나로 묶는 중", ratio: Math.max(0.5, pages.length / steps) });
-      const output = await buildSubmissionZip(items, originals, {}, undefined, numbering, copies);
+      const output = await buildSubmissionZip(items, originals, {}, undefined, numbering, copies, caseLabel);
       if (output.status === "download") {
         const filename = packageFilename(name, fallbackName);
         setProgress({ label: "내려받는 중", ratio: 1 });
@@ -198,10 +206,19 @@ export default function SubmissionPackage({ items, originals, running, numbering
       </ul>
 
       <div>
+        <label htmlFor={caseLabelId} className="text-sm font-bold text-gray-900">
+          사건 이름 <span className="font-normal text-gray-500">(선택)</span>
+        </label>
+        <input id={caseLabelId} value={caseLabel} disabled={busy} maxLength={40} spellCheck={false} autoComplete="off"
+          onChange={event => setCaseLabel(event.currentTarget.value)} placeholder="예: 2025구단12345 또는 사무실 관리번호"
+          className="mt-1.5 w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus-visible:outline-2 focus-visible:outline-brand-blue disabled:bg-gray-50 disabled:text-gray-500" />
+      </div>
+
+      <div>
         <label htmlFor={nameId} className="text-sm font-bold text-gray-900">파일 이름</label>
         <div className="mt-1.5 flex items-center rounded-xl border border-gray-300 bg-white pr-3.5 focus-within:outline-2 focus-within:outline-brand-blue has-disabled:bg-gray-50">
           <input id={nameId} value={name} disabled={busy} maxLength={60} spellCheck={false} autoComplete="off"
-            onChange={event => setName(event.currentTarget.value)} placeholder={fallbackName}
+            onChange={event => setCustomName(event.currentTarget.value)} placeholder={fallbackName}
             className="min-w-0 flex-1 rounded-xl bg-transparent px-3.5 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400 disabled:text-gray-500" />
           <span className="shrink-0 text-sm text-gray-500">.zip</span>
         </div>
