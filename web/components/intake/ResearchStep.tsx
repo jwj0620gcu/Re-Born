@@ -12,7 +12,7 @@ import { withSubmissionCorrection, type SubmissionCorrection } from "@/lib/resea
 import { reviewCards, useResearch } from "@/components/research/useResearch";
 import ResearchMeter from "@/components/research/ResearchMeter";
 import { useWaitingMessage } from "@/components/research/useWaitingMessage";
-import { researchIssues } from "@/lib/caseConditions";
+import { researchIssues } from "@/lib/interview/caseConditions";
 import { countryFlagCode } from "@/lib/countryFlags";
 import "flag-icons/css/flag-icons.min.css";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";

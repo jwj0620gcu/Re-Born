@@ -20,7 +20,7 @@ import {
   mentionsRegion,
   nextRuleIndex,
   type QuestionKind,
-} from "@/lib/interviewCheck";
+} from "@/lib/interview/questionCheck";
 import {
   EMPTY_FACTS,
   MAX_QUESTIONS,
@@ -30,14 +30,14 @@ import {
   fetchNextQuestion,
   mergeFacts,
   type InterviewFacts,
-} from "@/lib/interviewApi";
-import { askMissing, buildCaseConditions, type CaseConditions } from "@/lib/caseConditions";
-import { isRejected, type Verdict } from "@/lib/answerCheck";
+} from "@/lib/interview/api";
+import { askMissing, buildCaseConditions, type CaseConditions } from "@/lib/interview/caseConditions";
+import { isRejected, type Verdict } from "@/lib/interview/answerCheck";
 
 interface Question {
   q: string;
   ctx?: string;
-  /** 답변 확인 규칙 (lib/interviewCheck.ts) */
+  /** 답변 확인 규칙 (lib/interview/questionCheck.ts) */
   kind: QuestionKind;
   /** kind="confirm"일 때 제안한 조사 쟁점 (확정 화면 정리에 쓴다) */
   issue?: string;

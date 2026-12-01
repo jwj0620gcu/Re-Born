@@ -6,7 +6,7 @@ import {
   interviewProgress,
   researchIssues,
   type ConditionAnswer,
-} from "@/lib/caseConditions";
+} from "@/lib/interview/caseConditions";
 import {
   checkAnswer,
   displayAnswer,
@@ -15,8 +15,8 @@ import {
   isUnknownAnswer,
   mentionsRegion,
   isMeaningless,
-} from "@/lib/interviewCheck";
-import { parseSuggestions } from "@/lib/interviewApi";
+} from "@/lib/interview/questionCheck";
+import { parseSuggestions } from "@/lib/interview/api";
 
 // 가짜 데이터만 쓴다
 describe("연속 모름", () => {
