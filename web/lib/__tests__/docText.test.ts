@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createZip } from "@/lib/zip";
+import { createZip } from "@/lib/submission/zip";
 import { DOC_EMPTY, DOC_PASSWORD, DOC_UNREADABLE, DOC_WRONG_FORMAT, readFileText } from "@/lib/deid";
 
 const enc = new TextEncoder();

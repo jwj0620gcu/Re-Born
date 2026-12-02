@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState, type RefObject } from "react";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import { orderForReview } from "@/lib/research/score";
 import type { EvidenceCard as Card } from "@/lib/research/types";
-import EvidenceCard, { locationText } from "./EvidenceCard";
+import EvidenceCard from "./EvidenceCard";
+import { locationText } from "@/lib/submission/evidencePackage";
 import IssueTabs from "./IssueTabs";
 
 /** 발행연도·출처를 알 수 없는 근거를 고르는 값 */
@@ -17,7 +18,7 @@ function publishedYear(card: Card): string | null {
 }
 
 export default function EvidenceReview({
-  cards, issues, source, running, adopted, adoptedCount, onClearSource, onToggle, onFill, onExport, layout, bodyRef,
+  cards, issues, source, running, adopted, adoptedCount, fresh, onClearSource, onToggle, onFill, onExport, layout, bodyRef,
   initialIssue, onIssueChange,
 }: {
   cards: Card[];
@@ -26,6 +27,8 @@ export default function EvidenceReview({
   running: boolean;
   adopted: ReadonlySet<string>;
   adoptedCount: number;
+  /** 추가 조사에서 새로 찾은 카드 id — 있으면 "새로 찾음" 범위 버튼과 카드 표시가 나온다 */
+  fresh?: ReadonlySet<string>;
   onClearSource: () => void;
   onToggle: (id: string) => void;
   /** 조사 뒤에도 번역·설명이 빈 카드를 다시 채운다. 채웠으면 true */
@@ -46,8 +49,11 @@ export default function EvidenceReview({
    * 보여 줄 범위. 기본은 쟁점에 바로 답하는 근거(핵심)만 — 부분·배경 근거는 "전체"에서,
    * 채택한 근거는 "채택"에서 모아 보고 바로 해제한다.
    */
-  const [scope, setScope] = useState<"direct" | "all" | "adopted">(source ? "all" : "direct");
+  const [scope, setScope] = useState<"direct" | "all" | "adopted" | "fresh">(source ? "all" : "direct");
   const adoptedOnly = scope === "adopted";
+  const freshCount = fresh?.size ?? 0;
+  // 새로 찾은 근거가 없어졌으면(다음 추가 조사 시작 등) "새로 찾음" 범위를 풀어 둔다
+  const freshOnly = scope === "fresh" && freshCount > 0;
   const [query, setQuery] = useState("");
   /** 고르는 필터 (QA #30, 시험용): 발행연도·출처. null이면 전체, UNKNOWN이면 "미상"만 */
   const [yearFilter, setYearFilter] = useState<string | null>(null);
@@ -96,7 +102,10 @@ export default function EvidenceReview({
     });
   }, [cards, source, query, yearFilter, publisherFilter]);
   /** 쟁점을 뺀 나머지 조건(검색·채택·문서)에 맞는 근거 — 쟁점 탭마다 개수를 세는 데도 쓴다 */
-  const filtered = useMemo(() => adoptedOnly ? searched.filter(card => adopted.has(card.id)) : searched, [searched, adoptedOnly, adopted]);
+  const filtered = useMemo(
+    () => adoptedOnly ? searched.filter(card => adopted.has(card.id)) : freshOnly ? searched.filter(card => fresh?.has(card.id)) : searched,
+    [searched, adoptedOnly, adopted, freshOnly, fresh],
+  );
   /** 범위 버튼에 적을 수 — 지금 쟁점 탭 안에서 (채택 여부와 상관없이) 센다 */
   const searchedHere = issue === "all" ? searched : searched.filter(card => card.issueId === issue);
   const scopeCounts = {
@@ -104,6 +113,7 @@ export default function EvidenceReview({
     all: searchedHere.length,
   };
   const adoptedHere = searchedHere.filter(card => adopted.has(card.id)).length;
+  const freshHere = searchedHere.filter(card => fresh?.has(card.id)).length;
   const matched = useMemo(() => issue === "all" ? filtered : filtered.filter(card => card.issueId === issue), [filtered, issue]);
   const direct = useMemo(() => matched.filter(card => card.assessment.issue_fit === "direct"), [matched]);
   // 핵심(직접) 근거가 하나도 없으면 빈 화면 대신 전체를 보여 준다. 채택한 근거만 볼 때는 범위를 좁히지 않는다.
@@ -115,7 +125,7 @@ export default function EvidenceReview({
   ];
   const visible = useMemo(() => orderForReview(directOnly ? direct : matched), [directOnly, direct, matched]);
   /** 실제로 켜진 범위 버튼 — 핵심 근거가 없으면 "전체"로 보여 준다 */
-  const shownScope = scope === "direct" && !directOnly ? "all" : scope;
+  const shownScope = (scope === "direct" && !directOnly) || (scope === "fresh" && !freshOnly) ? "all" : scope;
 
   const exactIndex = visible.findIndex(card => card.id === selection?.id);
   const equivalentIndex = exactIndex < 0 && selection ? visible.findIndex(card => evidenceIdentity(card) === selection.identity) : -1;
@@ -150,7 +160,7 @@ export default function EvidenceReview({
     ...(yearFilter !== null ? [{ key: "year", label: `발행연도 ${optionLabel(yearFilter, "미상")}`, clear: () => setYearFilter(null) }] : []),
     ...(publisherFilter !== null ? [{ key: "publisher", label: `출처 ${optionLabel(publisherFilter, "미상")}`, clear: () => setPublisherFilter(null) }] : []),
   ];
-  const hasFilters = issue !== "all" || adoptedOnly || Boolean(query.trim()) || Boolean(source) || chips.length > 0;
+  const hasFilters = issue !== "all" || adoptedOnly || freshOnly || Boolean(query.trim()) || Boolean(source) || chips.length > 0;
 
   const showToolbar = cards.length > 0 || hasFilters;
 
@@ -185,6 +195,7 @@ export default function EvidenceReview({
                 ["direct", "핵심 근거", scopeCounts.direct, "쟁점에 바로 답하는 문단만"],
                 ["all", "전체", scopeCounts.all, "부분·배경 근거까지"],
                 ["adopted", "채택", adoptedHere, "채택한 근거만 모아 보고 바로 해제"],
+                ...(freshCount > 0 ? [["fresh", "새로 찾음", freshHere, "추가 조사에서 새로 찾은 근거만"] as const] : []),
               ] as const).map(([value, label, count, hint]) => {
                 const on = value === shownScope;
                 return (
@@ -258,7 +269,7 @@ export default function EvidenceReview({
 
       <div ref={bodyRef} tabIndex={bodyRef ? -1 : undefined} className={`min-w-0 scroll-mt-5 rounded-2xl ${layout?.body ?? ""}`}>
       {selected ? (
-        <EvidenceCard card={selected} issueText={issueDetail?.text} adopted={adopted.has(selected.id)} running={running}
+        <EvidenceCard card={selected} issueText={issueDetail?.text} adopted={adopted.has(selected.id)} fresh={fresh?.has(selected.id)} running={running}
           onToggle={() => onToggle(selected.id)} fill={fills[selected.id]} onFill={onFill ? () => fillCard(selected) : undefined} />
       ) : (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 break-keep">

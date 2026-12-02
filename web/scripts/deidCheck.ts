@@ -1,6 +1,6 @@
 /**
  * 자동 비식별(마스킹)을 브라우저 없이 바로 확인한다 — 무엇을 찾았고, 문서가 어떻게 가려지는지.
- * 웹 화면과 같은 코드(lib/deid.ts의 detectMasks·applyMasks)와 같은 글자 추출(lib/docText.ts)을 쓴다.
+ * 웹 화면과 같은 코드(lib/deid의 detectMasks·applyMasks)와 같은 글자 추출(lib/docText.ts)을 쓴다.
  * 외부로 아무것도 보내지 않는다.
  *
  *   npm run deid:check -- fixtures/deid-names/01_한글이름_띄어쓰기.docx

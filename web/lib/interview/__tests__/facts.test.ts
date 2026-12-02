@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askMissing, buildCaseConditions, interviewProgress, type ConditionAnswer } from "@/lib/caseConditions";
+import { askMissing, buildCaseConditions, interviewProgress, type ConditionAnswer } from "@/lib/interview/caseConditions";
 import {
   EMPTY_FACTS,
   NEXT_QUESTION_SCHEMA,
@@ -9,7 +9,7 @@ import {
   parseInterviewRequest,
   parseNextQuestion,
   type InterviewFacts,
-} from "@/lib/interviewApi";
+} from "@/lib/interview/api";
 
 // 가짜 데이터만 쓴다
 const facts = (f: Partial<InterviewFacts>): InterviewFacts => ({ ...EMPTY_FACTS, issues: [], ...f });

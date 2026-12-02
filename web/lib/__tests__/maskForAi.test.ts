@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyMasks, detectMasks, hasUnmaskedPii } from "@/lib/deid";
 import { buildAnalyzeRequest } from "@/lib/analyzeApi";
-import { buildInterviewRequest } from "@/lib/interviewApi";
+import { buildInterviewRequest } from "@/lib/interview/api";
 
 // 가짜 데이터만 쓴다
 const text = "성명: 홍길동  국적: 에티오피아\n홍길동 씨는 2019년 경찰에 체포되었다.";

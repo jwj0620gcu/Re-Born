@@ -1,21 +1,39 @@
 import { courtDate } from "@/lib/research/courtDate";
-import { createWordDocument, type WordBlock, type WordParagraph } from "@/lib/wordDocument";
-import { createZip, type ZipEntry } from "@/lib/zip";
+import { createWordDocument, type WordBlock, type WordParagraph } from "./wordDocument";
+import { createZip, type ZipEntry } from "./zip";
 import type { EvidenceCard } from "@/lib/research/types";
-import { JUDGMENT_LABEL, locationText, type Judgment } from "./EvidenceCard";
+
+export type Judgment = "equivalent" | "partial" | "irrelevant";
+export const JUDGMENT_LABEL: Record<Judgment, string> = { equivalent: "동등", partial: "부분", irrelevant: "무관" };
+
+export function locationText(c: EvidenceCard): string {
+  const pages = c.original.flatMap((o) => (o.page ? [o.page, o.pageEnd ?? o.page] : []));
+  const lo = pages.length ? Math.min(...pages) : null;
+  const hi = pages.length ? Math.max(...pages) : null;
+  const where = lo === null ? "HTML 문서(쪽 없음)" : lo === hi ? `p.${lo}` : `pp.${lo}–${hi}`;
+  return `${where} · 문단 ${c.paraIds.map((i) => `#${i}`).join(", ")}`;
+}
 
 /** 파일 이름에 쓸 수 없는 문자를 바꾼다 */
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 60);
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** 변호사가 적은 사건 구분값(사건번호·관리번호)을 파일 이름 조각으로: 쓸 수 없는 문자를 바꾸고 띄어쓰기를 없앤다 */
+export function caseLabelPart(label: string | null | undefined) {
+  return safe((label ?? "").replace(/[\u0000-\u001f]/g, "")).replace(/\s+/g, "").slice(0, 40);
+}
+
 export function ymd(d: Date) {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 }
 
-/** 제출 서류 ZIP의 기본 이름(확장자 제외): 국가와 내보낸 시각으로 구분한다. 개인 식별 정보는 넣지 않는다 */
-export function defaultPackageName(country: string | null, when: Date) {
+/**
+ * 제출 서류 ZIP의 기본 이름(확장자 제외): 사건 구분값·국가·내보낸 시각으로 구분한다.
+ * 사건 구분값은 변호사가 내보내기 창에 직접 적은 것만 쓴다 — 브라우저에서 파일을 만들 때만 쓰고 서버로 보내지 않는다.
+ */
+export function defaultPackageName(country: string | null, when: Date, caseLabel?: string | null) {
   const place = safe((country ?? "").replace(/\s*·\s*/g, "-")).replace(/\s+/g, "");
-  return ["COI_제출서류", place, ymd(when), `${pad(when.getHours())}${pad(when.getMinutes())}${pad(when.getSeconds())}`].filter(Boolean).join("_");
+  return ["COI_제출서류", caseLabelPart(caseLabel), place, ymd(when), `${pad(when.getHours())}${pad(when.getMinutes())}${pad(when.getSeconds())}`].filter(Boolean).join("_");
 }
 
 /** 사용자가 고친 이름을 내려받을 파일 이름으로: 쓸 수 없는 문자를 바꾸고 .zip을 붙인다. 비어 있으면 기본 이름 */
@@ -286,6 +304,8 @@ export function buildEvidenceStatement(
   edits: EvidencePurposeEdits,
   when = new Date(),
   numbering = DEFAULT_EXHIBIT_NUMBERING,
+  /** 사건 구분값 — "사 건" 칸과 파일 이름에 넣는다. 비우면 칸을 비워 둔다 */
+  caseLabel?: string | null,
 ) {
   if (checkExhibitNumbering(items, numbering)) return { status: "invalid-numbering" as const };
   const rows = buildEvidenceStatementRows(items, edits, numbering);
@@ -297,7 +317,7 @@ export function buildEvidenceStatement(
   // 변호사가 사건 표시를 채우고 입증취지를 고쳐야 하므로 편집할 수 있는 Word 문서로 낸다.
   const blocks: WordBlock[] = [
     { text: "증 거 설 명 서", style: "title" },
-    { text: "사 건\n원 고\n피 고" },
+    { text: `사 건${caseLabel?.trim() ? `  ${caseLabel.trim()}` : ""}\n원 고\n피 고` },
     { table: {
       widths: [13, 21, 12, 14, 40],
       header: ["호증번호", "증거명칭", "작성일자", "작성자", "입증취지"],
@@ -316,7 +336,7 @@ export function buildEvidenceStatement(
   return {
     status: "download" as const,
     blob: createWordDocument(blocks, when, { left: 20, right: 20, top: 25, bottom: 20 }),
-    filename: `COI_증거설명서_초안_${ymd(when)}.docx`,
+    filename: ["COI_증거설명서_초안", caseLabelPart(caseLabel), ymd(when)].filter(Boolean).join("_") + ".docx",
   };
 }
 
@@ -331,11 +351,13 @@ export async function buildSubmissionZip(
   when = new Date(),
   numbering = DEFAULT_EXHIBIT_NUMBERING,
   pdfCopies?: PdfCopies,
+  caseLabel?: string | null,
 ) {
-  const statement = buildEvidenceStatement(items, edits, when, numbering);
+  const statement = buildEvidenceStatement(items, edits, when, numbering, caseLabel);
   if (statement.status !== "download") return statement;
+  const label = caseLabelPart(caseLabel);
   return buildExhibitZip(items, originals, when, numbering, {
-    extra: [{ name: "증거설명서_초안.docx", data: new Uint8Array(await statement.blob.arrayBuffer()) }],
+    extra: [{ name: label ? `증거설명서_초안_${label}.docx` : "증거설명서_초안.docx", data: new Uint8Array(await statement.blob.arrayBuffer()) }],
     filename: `COI_제출서류_${ymd(when)}.zip`,
     pdfCopies,
   });

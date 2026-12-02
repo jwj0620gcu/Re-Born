@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, checkExhibitNumbering, defaultPackageName, numberExhibits, packageFilename } from "@/components/research/evidencePackage";
-import { buildSubmissionCitationReview, buildSubmissionDraft } from "@/components/research/submissionDraft";
-import { checkSubmissionMetadata, withSubmissionCorrection } from "../submissionMetadata";
-import type { EvidenceCard } from "../types";
+import { buildEvidenceStatement, buildEvidenceStatementRows, buildEvidenceZip, buildExhibitZip, checkExhibitNumbering, defaultPackageName, numberExhibits, packageFilename } from "@/lib/submission/evidencePackage";
+import { buildSubmissionCitationReview, buildSubmissionDraft } from "@/lib/submission/submissionDraft";
+import { checkSubmissionMetadata, withSubmissionCorrection } from "@/lib/research/submissionMetadata";
+import type { EvidenceCard } from "@/lib/research/types";
 
 const card: EvidenceCard = {
   id: "d:1:3",
@@ -211,6 +211,16 @@ describe("증거설명서 초안", () => {
     for (const value of ["판정 부분", "불리·한정 근거", "전국 일반화 어려움", "과거 쟁점", "귀국 위험"]) expect(docx).not.toContain(value);
   });
 
+  it("사건 구분값을 증거설명서의 사건 칸과 파일 이름에 넣는다", async () => {
+    const result = buildEvidenceStatement([first], {}, new Date("2026-11-20T09:00:00"), undefined, "2025구단12345");
+    if (result.status !== "download") throw new Error("expected download");
+    expect(result.filename).toBe("COI_증거설명서_초안_2025구단12345_20261120.docx");
+    expect(await result.blob.text()).toContain("사 건  2025구단12345");
+    const blank = buildEvidenceStatement([first], {}, new Date("2026-11-20T09:00:00"));
+    if (blank.status !== "download") throw new Error("expected download");
+    expect(await blank.blob.text()).not.toContain("사 건  ");
+  });
+
   it("채택을 취소한 뒤 세 산출물에서 남은 원문 번호가 같고 취소한 입증취지는 빠진다", async () => {
     const [row] = buildEvidenceStatementRows([first, second, other], {});
     const edits = { [row.issues[0].entries[0].key]: "채택 취소한 문구" };
@@ -334,6 +344,13 @@ describe("제출 서류 파일 이름", () => {
     expect(defaultPackageName("이란", new Date(2026, 10, 26, 15, 9, 30))).not.toBe(first);
     expect(defaultPackageName("이란 · 이라크", new Date(2026, 10, 26, 15, 7, 4))).toBe("COI_제출서류_이란-이라크_20261126_150704");
     expect(defaultPackageName(null, new Date(2026, 10, 26, 15, 7, 4))).toBe("COI_제출서류_20261126_150704");
+  });
+
+  it("사건 구분값을 적으면 맨 앞에 넣는다 (쓸 수 없는 문자·띄어쓰기는 정리)", () => {
+    const when = new Date(2026, 10, 26, 15, 7, 4);
+    expect(defaultPackageName("이란", when, "2025구단12345")).toBe("COI_제출서류_2025구단12345_이란_20261126_150704");
+    expect(defaultPackageName("이란", when, " 2025구단 1/2 ")).toBe("COI_제출서류_2025구단1_2_이란_20261126_150704");
+    expect(defaultPackageName("이란", when, "   ")).toBe("COI_제출서류_이란_20261126_150704");
   });
 
   it("고친 이름은 쓸 수 없는 문자를 바꾸고 .zip을 한 번만 붙인다", () => {

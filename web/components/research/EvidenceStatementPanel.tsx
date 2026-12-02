@@ -1,7 +1,7 @@
 "use client";
 
 import { PRIMARY_SM_BTN } from "@/components/ui/outlineButton";
-import type { EvidenceStatementRows } from "./evidencePackage";
+import type { EvidenceStatementRows } from "@/lib/submission/evidencePackage";
 import SubmissionStep from "./SubmissionStep";
 
 export default function EvidenceStatementPanel({ rows, running, onEdit, onDownload }: {

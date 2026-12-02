@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { POST } from "@/app/api/interview/route";
-import { EMPTY_FACTS, parseNextQuestion, type HistoryItem, type InterviewRequest, type NextQuestion } from "@/lib/interviewApi";
+import { EMPTY_FACTS, parseNextQuestion, type HistoryItem, type InterviewRequest, type NextQuestion } from "@/lib/interview/api";
 
 function loadEnv() {
   try {

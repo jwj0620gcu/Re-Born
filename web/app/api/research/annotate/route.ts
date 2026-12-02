@@ -5,7 +5,7 @@
  * - 조사 때와 같은 검사(문단 수 일치·자리표시자 금지)를 통과한 항목만 돌려준다. 하나도 못 채우면 502.
  * - 쟁점 문장은 비식별된 값만 받는다(개인정보 후보가 남으면 400). 내용을 로그로 남기지 않는다.
  */
-import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
+import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/server/apiGuard";
 import { requireAccess } from "@/lib/access/server";
 import { MAX_ANNOTATE_BYTES, parseAnnotateRequest, type AnnotatePatch } from "@/lib/research/annotateApi";
 import { llmConfigFromEnv } from "@/lib/research/openai";
@@ -16,7 +16,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// 카드 한 장씩 누르는 요청: IP당 10분 40회 (메모리 방식 — 한계는 lib/apiGuard.ts 주석 참고)
+// 카드 한 장씩 누르는 요청: IP당 10분 40회 (메모리 방식 — 한계는 lib/server/apiGuard.ts 주석 참고)
 const rateLimited = createRateLimiter(10 * 60 * 1000, 40);
 
 export async function POST(request: Request): Promise<Response> {

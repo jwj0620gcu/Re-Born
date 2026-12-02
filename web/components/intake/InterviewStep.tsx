@@ -20,7 +20,7 @@ import {
   mentionsRegion,
   nextRuleIndex,
   type QuestionKind,
-} from "@/lib/interviewCheck";
+} from "@/lib/interview/questionCheck";
 import {
   EMPTY_FACTS,
   MAX_QUESTIONS,
@@ -30,14 +30,14 @@ import {
   fetchNextQuestion,
   mergeFacts,
   type InterviewFacts,
-} from "@/lib/interviewApi";
-import { askMissing, buildCaseConditions, type CaseConditions } from "@/lib/caseConditions";
-import { isRejected, type Verdict } from "@/lib/answerCheck";
+} from "@/lib/interview/api";
+import { askMissing, buildCaseConditions, type CaseConditions } from "@/lib/interview/caseConditions";
+import { isRejected, type Verdict } from "@/lib/interview/answerCheck";
 
 interface Question {
   q: string;
   ctx?: string;
-  /** 답변 확인 규칙 (lib/interviewCheck.ts) */
+  /** 답변 확인 규칙 (lib/interview/questionCheck.ts) */
   kind: QuestionKind;
   /** kind="confirm"일 때 제안한 조사 쟁점 (확정 화면 정리에 쓴다) */
   issue?: string;
@@ -520,7 +520,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
           {/* 히어로: AI 페르소나 오브가 먼저 말을 건다 */}
             {/* 가운데보다 조금 위에 둔다(아래 여백 22vh) — 첫 질문 말풍선과 입력창 사이가 비어 보이지 않게 */}
             <div className="flex flex-1 flex-col items-center justify-center pb-[22vh] text-center">
-              <PersonaOrb size={112} />
+              <PersonaOrb size={112} still />
               <p className="mt-6 text-[1.3rem] font-semibold tracking-[-0.03em] text-[#191f28]">인터뷰 어시스턴트</p>
               {!greeted ? (
                 // 인사말: 떠올랐다가 잠시 머문 뒤 사라진다. 높이를 말풍선만큼 잡아 구슬이 위아래로 움직이지 않게 한다
@@ -535,7 +535,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
               <div key={messages[0]?.text ?? "pending"} className="msg-in mt-7 flex min-h-[4.25rem] w-full items-start gap-2.5 text-left">
                 {/* 대화 화면과 같은 자리에 어시스턴트 프로필(작은 구슬) */}
                 <div className="w-8 flex-none pt-0.5">
-                  <PersonaOrb size={32} />
+                  <PersonaOrb size={32} still />
                 </div>
                 <div className="flex min-w-0 flex-col items-start">
                 {messages[0]?.ctx && <CtxTag text={messages[0].ctx} />}
@@ -610,7 +610,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
                   if (typingIdx >= 0 && i > typingIdx) return null;
                   return (
                     <div key={i} className={["flex items-start gap-2.5", firstOfGroup ? "mt-3" : "mt-1", i >= shownAtMount ? "bubble-in-ai" : ""].join(" ")}>
-                      <div className="w-8 flex-none pt-0.5">{firstOfGroup && <PersonaOrb size={32} />}</div>
+                      <div className="w-8 flex-none pt-0.5">{firstOfGroup && <PersonaOrb size={32} still />}</div>
                       <div className="max-w-[80%]">
                         {firstOfGroup && (
                           <p className="mb-1 pl-1 text-[0.78rem] font-semibold text-gray-500">인터뷰 어시스턴트</p>
@@ -640,7 +640,7 @@ export default function InterviewStep({ extracted, masks, docText, raw = false, 
                 // 어시스턴트가 생각하는 중: 점 세 개가 차례로 튄다
                 <div className="bubble-in-ai mt-3 flex items-start gap-2.5">
                   <div className="w-8 flex-none pt-0.5">
-                    <PersonaOrb size={32} />
+                    <PersonaOrb size={32} still />
                   </div>
                   <div className="inline-block rounded-2xl rounded-tl-sm bg-gray-100 px-4 py-2.5 text-[0.93rem] leading-relaxed">
                     <ThinkingDots label="다음 질문을 고르고 있어요" />

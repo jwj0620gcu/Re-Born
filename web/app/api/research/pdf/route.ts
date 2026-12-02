@@ -4,7 +4,7 @@
  * 받는 것은 공개 COI 문서의 HTML과 거기서 잘라낸 발췌문뿐이다(사건 정보 없음). 내용·주소를 로그로 남기지 않는다.
  * 응답: { pdf(base64), pages, missing } — missing은 사본에서 찾지 못한 발췌문 번호.
  */
-import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/apiGuard";
+import { clientKey, createRateLimiter, fail, sameOrigin } from "@/lib/server/apiGuard";
 import { requireAccess } from "@/lib/access/server";
 import { MAX_HTML_BYTES, renderPdfCopy } from "@/lib/research/pdfCopy";
 

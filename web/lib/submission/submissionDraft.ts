@@ -1,7 +1,6 @@
 import { checkSubmissionMetadata, SUBMISSION_FIELD_LABELS, withSubmissionCorrection, type SubmissionCorrection } from "@/lib/research/submissionMetadata";
-import { createWordDocument, type WordParagraph } from "@/lib/wordDocument";
-import { locationText } from "./EvidenceCard";
-import { checkExhibitNumbering, DEFAULT_EXHIBIT_NUMBERING, numberExhibits, ymd, type PackageItem } from "./evidencePackage";
+import { createWordDocument, type WordParagraph } from "./wordDocument";
+import { checkExhibitNumbering, DEFAULT_EXHIBIT_NUMBERING, locationText, numberExhibits, ymd, type PackageItem } from "./evidencePackage";
 
 export const PLEADING_FIELDS = {
   caseNumber: "사건 표시(사건번호·사건명)",

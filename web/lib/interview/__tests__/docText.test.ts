@@ -7,7 +7,7 @@ import {
   byteLength,
   cutDocText,
   parseInterviewRequest,
-} from "@/lib/interviewApi";
+} from "@/lib/interview/api";
 
 // 가짜 데이터만 쓴다
 const known = { country: null, region: null, period: null, profile: null };

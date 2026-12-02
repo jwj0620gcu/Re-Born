@@ -6,17 +6,6 @@ import { pctTone } from "@/lib/research/score";
 import { evidenceIdentity } from "@/lib/research/evidenceIdentity";
 import type { EvidenceCard as Card, TextRange } from "@/lib/research/types";
 
-export type Judgment = "equivalent" | "partial" | "irrelevant";
-export const JUDGMENT_LABEL: Record<Judgment, string> = { equivalent: "동등", partial: "부분", irrelevant: "무관" };
-
-export function locationText(c: Card): string {
-  const pages = c.original.flatMap((o) => (o.page ? [o.page, o.pageEnd ?? o.page] : []));
-  const lo = pages.length ? Math.min(...pages) : null;
-  const hi = pages.length ? Math.max(...pages) : null;
-  const where = lo === null ? "HTML 문서(쪽 없음)" : lo === hi ? `p.${lo}` : `pp.${lo}–${hi}`;
-  return `${where} · 문단 ${c.paraIds.map((i) => `#${i}`).join(", ")}`;
-}
-
 function ExternalIcon() {
   return (
     <svg className="size-3.5 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -68,12 +57,14 @@ function ScoreRing({ pct, label }: { pct: number; label: string }) {
   );
 }
 
-export default function EvidenceCard({ card, issueText, showIssue = true, adopted, running, onToggle, fill, onFill }: {
+export default function EvidenceCard({ card, issueText, showIssue = true, adopted, fresh = false, running, onToggle, fill, onFill }: {
   card: Card;
   issueText?: string;
   /** 카드 위 "쟁점 N 문장" 줄. 화면 위에 같은 쟁점 문장이 이미 있으면 끈다 */
   showIssue?: boolean;
   adopted: boolean;
+  /** 추가 조사에서 새로 찾은 근거인가 — 제목 위에 "새로 찾음"을 단다 */
+  fresh?: boolean;
   running?: boolean;
   onToggle: () => void;
   /** 조사 뒤에도 번역·설명이 빈 카드를 다시 채우는 중인지, 방금 실패했는지 */
@@ -103,6 +94,9 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
           </span>
         </p>
         )}
+        {fresh && (
+          <p className="mb-1.5"><span className="inline-flex rounded-full bg-secondary-50 px-2.5 py-0.5 text-xs font-bold text-secondary-800">새로 찾음</span></p>
+        )}
         <h3 className="break-keep text-lg font-bold leading-snug tracking-tight text-gray-900 [overflow-wrap:anywhere] sm:text-2xl">{m.title ?? "제목 미확인"}</h3>
         <p className="mt-2 break-keep text-sm leading-relaxed text-gray-700 [overflow-wrap:anywhere]">
           <strong>{m.publisher ?? "발행기관 미확인"}</strong>
@@ -120,13 +114,13 @@ export default function EvidenceCard({ card, issueText, showIssue = true, adopte
               <span aria-hidden="true">🔎</span>자료가 보여주는 점
               {card.annotationReview?.notes && <span className="font-medium text-gray-600">확인 필요</span>}
             </dt>
-            <dd className="mt-1">{card.relevance || "쟁점 설명 확인이 필요해요."}</dd>
+            <dd className="mt-1 font-bold">{card.relevance || "쟁점 설명 확인이 필요해요."}</dd>
           </div>
           <div className="rounded-xl bg-amber-50/70 px-4 py-3">
             <dt className="flex items-center gap-2 text-xs font-bold text-amber-900">
               <span aria-hidden="true">⚠️</span>인용할 때 유의할 점
             </dt>
-            <dd className="mt-1">{card.limits || "인용할 때의 유의점을 원문에서 확인해 주세요."}</dd>
+            <dd className="mt-1 font-bold">{card.limits || "인용할 때의 유의점을 원문에서 확인해 주세요."}</dd>
           </div>
         </dl>
         <div className="mt-4 flex flex-wrap items-center gap-2">

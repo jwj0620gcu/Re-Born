@@ -8,11 +8,11 @@
  *   찾지 못한 값은 추측하지 않고 비운다 → 호출부에서 '확인 필요'로 표시.
  */
 
-import { docxText, HwpLockedError, hwpText, hwpxText } from "./docText";
-import { imageCanvas, type FileOcr, type Ocr, type OcrPage } from "./ocr";
-import { findCountries, findCountry } from "./interviewCheck";
-import { transliteratedNames } from "./deidTranslit";
-import { FOREIGN_LETTERS, foreignValues, isForeignNamePart, toAsciiDigits } from "./deidForeign";
+import { docxText, HwpLockedError, hwpText, hwpxText } from "@/lib/docText";
+import { imageCanvas, type FileOcr, type Ocr, type OcrPage } from "@/lib/ocr";
+import { findCountries, findCountry } from "@/lib/interview/questionCheck";
+import { transliteratedNames } from "./translit";
+import { FOREIGN_LETTERS, foreignValues, isForeignNamePart, toAsciiDigits } from "./foreign";
 
 export const MASK_TYPES = ["이름", "연락처", "이메일", "주민번호", "생년월일", "여권번호", "사업자번호", "사건번호", "주소", "기타", "직접"] as const;
 

@@ -15,7 +15,7 @@ import SavedCases from "./SavedCases";
 import { loadLatestRun, type StoredRun } from "@/lib/caseStore/store";
 import { caseIdFromPath, casePath, HOME_PATH, setPath } from "@/lib/caseUrl";
 import type { AnalysisSource } from "@/lib/analyzeApi";
-import { EMPTY_FACTS, type InterviewFacts } from "@/lib/interviewApi";
+import { EMPTY_FACTS, type InterviewFacts } from "@/lib/interview/api";
 
 /** 분석 결과에 기대는 단계 — 가릴 내용이 바뀌면 다시 분석하기 전까지 잠근다 */
 const AFTER_ANALYSIS: StepKey[] = ["analyze", "interview", "confirm"];

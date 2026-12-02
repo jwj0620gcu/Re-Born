@@ -27,7 +27,28 @@ it("다른 쟁점에서 찾은 문서와 이전 실행의 시간 초과 문서�
     onReviewSource: () => undefined,
   }));
   expect(html).toContain("문서 2건 · 근거 3개");
-  expect(html).toContain("근거 2개 보기");
-  expect(html).toContain("근거 1개 보기");
+  expect(html).toContain("근거 2개");
+  expect(html).toContain("근거 1개");
   expect(html).not.toContain("함께 찾은 문서");
+});
+
+it("근거가 나온 문서는 칸 전체가 버튼이고, 외부 원문 링크 대신 오른쪽 근거를 연다", () => {
+  vi.stubGlobal("React", React);
+  const doc = (docId: string): DocRow => ({
+    docId, url: `https://example.org/${docId}`, title: `문서 ${docId}`, issueIds: ["1"], seriesId: null, level: { kind: "read", pct: 20 },
+  });
+  const card = (docId: string): Pick<EvidenceCard, "docId" | "url" | "issueId" | "meta"> => ({
+    docId, url: `https://example.org/${docId}`, issueId: "1", meta: { title: null, publisher: null, published: null, coverage: null },
+  });
+  const html = renderToStaticMarkup(React.createElement(ResearchProgress, {
+    documents: [doc("a"), doc("b")],
+    cards: [card("a"), card("b")],
+    issues: [{ id: "1", text: "쟁점" }],
+    running: false,
+    selected: { docId: "b", issueId: "1" },
+    onReviewSource: () => undefined,
+  }));
+  expect(html).not.toContain("href=");
+  expect(html.match(/aria-pressed="false"/g)).toHaveLength(1);
+  expect(html).toMatch(/aria-pressed="true"[^>]*>.*?문서 b/);
 });

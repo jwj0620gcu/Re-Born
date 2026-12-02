@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyMasks, detectMasks } from "@/lib/deid";
-import { toAsciiDigits } from "@/lib/deidForeign";
+import { toAsciiDigits } from "@/lib/deid/foreign";
 
 // 모두 지어낸 값이다
 const found = (text: string) => detectMasks(text).map((m) => [m.type, m.original]);
