@@ -117,11 +117,12 @@ export default function StepShell({
       <div
         aria-hidden="true"
         className={[
-          "pointer-events-none absolute inset-0",
+          "pointer-events-none absolute",
           // 첫 화면(hero): 위쪽 왼편 파랑 + 오른편 노랑 빛. 그 밖의 단계: 아래쪽 노랑 빛
+          // hero 빛은 좌우로 ±2.5% 흔들리므로(glowDrift) 양옆을 3%씩 넓혀 가장자리 흰 띠가 드러나지 않게 한다
           hero
-            ? "hero-glow bg-[radial-gradient(ellipse_48%_30%_at_24%_0%,rgb(37_99_235/0.17),transparent_72%),radial-gradient(ellipse_34%_28%_at_74%_0%,rgb(255_216_96/0.42),transparent_74%)]"
-            : "step-glow bg-[radial-gradient(ellipse_62%_44%_at_50%_86%,rgb(255_216_96/0.22),rgb(255_216_96/0.08)_46%,transparent_72%)]",
+            ? "inset-y-0 -inset-x-[3%] hero-glow bg-[radial-gradient(ellipse_48%_30%_at_24%_0%,rgb(37_99_235/0.17),transparent_72%),radial-gradient(ellipse_34%_28%_at_74%_0%,rgb(255_216_96/0.42),transparent_74%)]"
+            : "inset-0 step-glow bg-[radial-gradient(ellipse_62%_44%_at_50%_86%,rgb(255_216_96/0.22),rgb(255_216_96/0.08)_46%,transparent_72%)]",
         ].join(" ")}
       />
 
